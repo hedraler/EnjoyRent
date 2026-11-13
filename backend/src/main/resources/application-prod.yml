@@ -1,0 +1,9 @@
+server:
+  address: 0.0.0.0
+
+app:
+  auth:
+    issuer: ${JWT_ISSUER}
+    audience: ${JWT_AUDIENCE}
+    key-id: ${JWT_KEY_ID}
+    key-directory: ${JWT_KEY_DIRECTORY}

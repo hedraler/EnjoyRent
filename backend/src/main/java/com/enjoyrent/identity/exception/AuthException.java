@@ -1,0 +1,20 @@
+package com.enjoyrent.identity.exception;
+
+import lombok.Getter;
+
+/** 只使用固定提示，不将密码、Token或底层异常发送给客户端。 */
+@Getter
+public class AuthException extends RuntimeException {
+    private final int code;
+
+    /**
+     * 创建携带业务错误码和固定提示的认证异常，供全局异常处理器转换为HTTP 401。
+     *
+     * @param code 项目定义的认证错误码
+     * @param message 可向客户端展示的错误提示，不应包含凭证
+     */
+    public AuthException(int code, String message) {
+        super(message);
+        this.code = code;
+    }
+}

@@ -1,0 +1,59 @@
+spring:
+  application:
+    name: enjoy-rent-backend
+
+  datasource:
+    # Java 运行在 Windows 上，连接宿主机映射端口 13306。
+    # sslMode、allowPublicKeyRetrieval 仅用于当前本机开发环境。
+    # 驱动按 UTC 处理连接时区，并将数据库连接的会话时区设置为 UTC。
+    url: "jdbc:mysql://127.0.0.1:13306/${MYSQL_DATABASE:enjoy_rent}?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=5000&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+    username: ${MYSQL_USER:enjoy_rent_app}
+
+    # 从运行环境读取密码，不将密码直接写入配置文件。
+    password: ${MYSQL_PASSWORD}
+
+    hikari:
+      # 获取连接时最多等待 3 秒。
+      connection-timeout: 3000
+      maximum-pool-size: 5
+
+  data:
+    redis:
+      host: 127.0.0.1
+      port: 16379
+      connect-timeout: 2s
+      timeout: 2s
+
+server:
+  address: 127.0.0.1
+  port: 8088
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # HTTP 只开放健康检查端点。
+        include: health
+
+  endpoint:
+    health:
+      # 显示组件名称和 UP/DOWN，隐藏具体异常等详情。
+      show-components: always
+      show-details: never
+
+      group:
+        # 自定义 infra 健康检查组，必须检查这两个组件。
+        infra:
+          include:
+            - db
+            - redis
+
+app:
+  auth:
+    issuer: ${JWT_ISSUER:enjoy-rent}
+    audience: ${JWT_AUDIENCE:enjoy-rent-web}
+    key-id: ${JWT_KEY_ID:enjoy-rent-local-1}
+    key-directory: ${JWT_KEY_DIRECTORY:.local/keys}
+    access-ttl: 15m
+    refresh-ttl: 7d
+    redis-namespace: ${AUTH_REDIS_NAMESPACE:enjoy-rent:auth}

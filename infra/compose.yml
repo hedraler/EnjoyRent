@@ -1,0 +1,63 @@
+name: enjoy-rent
+
+services:
+  namesrv:
+    image: apache/rocketmq:5.3.4
+    command: ["sh", "mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m"
+    ports:
+      - "127.0.0.1:9876:9876"
+
+  broker:
+    image: apache/rocketmq:5.3.4
+    command:
+      - sh
+      - mqbroker
+      - -n
+      - namesrv:9876
+      - -c
+      - /home/rocketmq/broker.conf
+    environment:
+      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn128m"
+    depends_on:
+      - namesrv
+    ports:
+      - "127.0.0.1:10911:10911"
+      - "127.0.0.1:10909:10909"
+    volumes:
+      - ./rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
+      - mq-data:/home/rocketmq/store
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      # ${变量名:?提示}：变量未设置或为空时，直接报错。
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在.env中设置管理员密码}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?请在.env中设置数据库名}
+      MYSQL_USER: ${MYSQL_USER:?请在.env中设置应用账号}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在.env中设置应用账号密码}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+    ports:
+      # Windows 使用 13306，降低与本机已有 MySQL 的端口冲突概率。
+      - "127.0.0.1:13306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+
+  redis:
+    image: redis:7.4
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+    ports:
+      - "127.0.0.1:16379:6379"
+    volumes:
+      - redis-data:/data
+
+volumes:
+  mq-data:
+  mysql-data:
+  redis-data:

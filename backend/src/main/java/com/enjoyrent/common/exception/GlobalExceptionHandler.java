@@ -12,12 +12,55 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
+import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MultipartException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 
 /**
- * 统一处理 MVC 请求过程中的已知异常。
+ * MVC层的全局异常处理器，负责将参数校验、请求解析、已知业务及数据访问异常转换为统一错误响应。
+ * 按异常类型设置HTTP状态和业务错误码，避免向客户端暴露密码等输入值或底层异常详情；安全过滤链的错误由其专用处理器处理。
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    /** 将并发唯一约束冲突统一转换为409，避免暴露数据库键或材料信息。 */
+    @ExceptionHandler(org.springframework.dao.DuplicateKeyException.class)
+    @ResponseStatus(HttpStatus.CONFLICT)
+    public ApiResponse<Void> handleConcurrentConflict(org.springframework.dao.DuplicateKeyException exception) {
+        return ApiResponse.failure(40901, "记录已变化或重复提交，请刷新后重试");
+    }
+
+    /** 将缺少文件、缺少用途及非法枚举或路径参数统一转换为HTTP 400，不回显用户输入。 */
+    @ExceptionHandler({MissingServletRequestPartException.class, MissingServletRequestParameterException.class,
+            MethodArgumentTypeMismatchException.class})
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse<Void> handleFileParameters(Exception exception) {
+        return ApiResponse.failure(40001, "请求参数不合法");
+    }
+
+    /** 处理Servlet在进入控制器前发现的multipart请求大小超限。 */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    @ResponseStatus(HttpStatus.PAYLOAD_TOO_LARGE)
+    public ApiResponse<Void> handleUploadLimit(MaxUploadSizeExceededException exception) {
+        return ApiResponse.failure(41301, "上传文件或请求体超过大小限制");
+    }
+
+    /** 将缺失boundary等无法解析的multipart请求转换为固定参数错误，不暴露解析器细节。 */
+    @ExceptionHandler(MultipartException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse<Void> handleMultipart(MultipartException exception) {
+        return ApiResponse.failure(40001, "上传请求格式不合法");
+    }
+
+    /** 请求Content-Type不符合接口要求时返回统一HTTP 415响应。 */
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    @ResponseStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE)
+    public ApiResponse<Void> handleUnsupportedContentType(HttpMediaTypeNotSupportedException exception) {
+        return ApiResponse.failure(41501, "请求内容类型不受支持");
+    }
 
     /**
      * 将登录或刷新凭证异常转换为HTTP 401统一响应，并禁止缓存认证错误。

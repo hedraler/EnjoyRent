@@ -4,7 +4,8 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 /**
- * 享租客 HTTP 应用入口。
+ * 享租客后端应用的启动类，作为Spring Boot的主入口和默认组件扫描起点。
+ * 负责通过SpringApplication创建应用上下文、装配组件并启动内嵌HTTP服务器。
  */
 @SpringBootApplication
 public class EnjoyRentApplication {

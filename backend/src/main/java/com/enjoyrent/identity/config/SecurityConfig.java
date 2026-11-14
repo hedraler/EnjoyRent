@@ -14,8 +14,9 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 
 /**
- * 配置无HTTP会话的双Token认证：公开登录、刷新等端点，保护业务API并统一认证授权错误。
- * 所有凭证均由客户端显式提交，不使用认证Cookie，因而关闭CSRF校验。
+ * HTTP接口的安全配置类，负责创建认证端点和业务接口两条安全过滤链。
+ * 配置接口访问权限、Bearer JWT认证、自定义基础设施过滤器以及统一的认证授权错误响应。
+ * 登录身份不保存在HttpSession中；所有认证凭证由客户端显式提交，不使用认证Cookie，因此关闭CSRF校验。
  */
 @Configuration
 @EnableWebSecurity
@@ -48,6 +49,11 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health", "/actuator/health",
                                 "/actuator/health/infra").permitAll()
+                        // 公开图片可匿名获取；私有文件仍由FileService逐次校验归属。
+                        .requestMatchers(HttpMethod.GET, "/api/files/*/content").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/api/files/*/content").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/properties", "/api/properties/*").permitAll()
+                        .requestMatchers("/api/owner/**").hasRole("OWNER")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(new AuthInfrastructureFilter(writer), BearerTokenAuthenticationFilter.class)

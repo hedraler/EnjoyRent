@@ -15,8 +15,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 /**
- * 提供JWT登录、刷新、退出及当前用户查询接口，将双Token通过禁止缓存的JSON响应返回客户端。
- * 刷新与退出只读取JSON请求体中的Refresh Token，不读写认证Cookie。
+ * 双Token认证控制器，提供登录、刷新、退出和当前用户查询接口。
+ * 负责校验请求参数、在登录前检查请求频率，并调用TokenLoginService处理认证业务，使用禁止缓存的统一响应返回结果。
+ * 刷新与退出读取JSON请求体中的Refresh Token，不读写认证Cookie。
  */
 @RestController
 @RequiredArgsConstructor

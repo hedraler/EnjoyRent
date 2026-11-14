@@ -21,8 +21,9 @@ import java.util.HexFormat;
 import java.util.UUID;
 
 /**
- * 双Token认证业务服务：验证账号密码，创建登录，轮换刷新凭证，查询当前用户并撤销登录。
- * 配合Redis保证即时退出和刷新重用检测，凭证只通过方法结果交给控制器返回。
+ * 双Token认证业务服务，负责验证账号密码、创建登录、轮换刷新凭证、查询当前用户和撤销登录。
+ * 协调账号及角色查询、JwtTokenService和Redis登录状态存储，生成交给控制器的认证结果。
+ * 刷新保持该次登录的原始有效期，配合登录存储实现刷新重用检测和退出后的凭证失效。
  */
 @Service
 @RequiredArgsConstructor

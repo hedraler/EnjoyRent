@@ -2,6 +2,10 @@ server:
   address: 0.0.0.0
 
 app:
+  owner:
+    identity-key-file: ${OWNER_IDENTITY_KEY_FILE}
+  files:
+    storage-root: ${FILE_STORAGE_ROOT}
   auth:
     issuer: ${JWT_ISSUER}
     audience: ${JWT_AUDIENCE}

@@ -1,7 +1,8 @@
 package com.enjoyrent.common.api;
 
 /**
- * 统一业务接口响应。
+ * 业务接口的统一响应载体，承载业务状态码、结果说明和返回数据。
+ * 供控制器及错误处理组件构造一致的JSON响应，HTTP状态由响应写出方另行设置。
  *
  * @param code    业务状态码，0表示成功
  * @param message 结果说明

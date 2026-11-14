@@ -2,7 +2,10 @@ package com.enjoyrent.identity.exception;
 
 import lombok.Getter;
 
-/** 只使用固定提示，不将密码、Token或底层异常发送给客户端。 */
+/**
+ * 认证业务异常，负责携带登录或刷新失败的业务错误码及可公开的提示信息。
+ * 由GlobalExceptionHandler转换为HTTP 401响应，提示中不得包含密码、Token或底层异常详情。
+ */
 @Getter
 public class AuthException extends RuntimeException {
     private final int code;

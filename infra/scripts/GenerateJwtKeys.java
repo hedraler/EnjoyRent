@@ -5,7 +5,11 @@ import java.nio.file.StandardOpenOption;
 import java.security.KeyPairGenerator;
 import java.util.Base64;
 
-/** 从项目根执行：java infra/scripts/GenerateJwtKeys.java。仅生成本机开发密钥，不覆盖已有文件。 */
+/**
+ * 本机开发用JWT密钥生成工具，负责生成3072位RSA密钥对并以PEM格式写入被Git忽略的本地目录。
+ * 仅在显式运行时执行，已有密钥文件时拒绝覆盖；应用启动配置负责加载密钥，不调用本工具自动生成。
+ * 从项目根执行：java infra/scripts/GenerateJwtKeys.java。
+ */
 public class GenerateJwtKeys {
     /**
      * 生成本地开发用3072位RSA公私钥并写入被Git忽略的目录，已有密钥文件时拒绝覆盖。

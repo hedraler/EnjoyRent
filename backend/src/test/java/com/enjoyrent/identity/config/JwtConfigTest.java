@@ -18,7 +18,8 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.*;
 
 /**
- * 独立验证RSA访问JWT签发与声明校验规则，不启动Spring后端或连接中间件。
+ * JWT配置与签发服务的独立测试，负责验证真实RS256签名、声明内容和无效凭证拒绝规则。
+ * 使用测试生成的RSA密钥直接构造编码器及解码器，不启动Spring后端或连接中间件。
  */
 class JwtConfigTest {
     private JwtEncoder encoder;

@@ -7,7 +7,8 @@ import org.apache.ibatis.annotations.Select;
 import java.util.List;
 
 /**
- * 用户角色的数据库访问入口。
+ * 用户角色表user_role的数据访问接口，负责按用户ID查询角色列表和新增角色关联。
+ * 为注册时授予默认角色，以及登录响应和实时权限检查读取最新角色提供数据库操作。
  */
 @Mapper
 public interface UserRoleMapper {

@@ -14,7 +14,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 账号认证接口。
+ * 账号注册控制器，负责接收和校验注册请求，调用AuthService创建账号并返回统一响应。
+ * 注册成功使用HTTP 201，不自动登录；登录、刷新和退出接口由TokenController提供。
  */
 @RestController
 @RequestMapping("/api/auth")

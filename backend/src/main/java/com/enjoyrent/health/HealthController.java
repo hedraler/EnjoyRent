@@ -5,7 +5,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 应用存活检查接口。
+ * 应用存活检查控制器，提供公开的HTTP健康检查接口。
+ * 负责返回固定的存活状态和应用名称，用于确认请求能够到达应用；不检查MySQL、Redis等依赖的健康状态。
  */
 @RestController
 @RequestMapping("/api")
@@ -21,10 +22,8 @@ public class HealthController {
     }
 
     /**
-     * 接口响应对象。
-     *
-     * record 适合声明简单、不可变的数据载体。
-     * Java 自动生成构造方法和字段访问方法等代码。
+     * 应用存活检查的响应数据，承载状态标识和应用名称。
+     * 由HealthController返回给Spring MVC，序列化为健康检查接口的JSON正文。
      */
     public record HealthResponse(
             String status,

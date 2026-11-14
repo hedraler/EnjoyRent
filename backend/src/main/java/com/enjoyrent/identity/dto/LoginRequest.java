@@ -4,7 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * 登录接口请求体，接收用户名和密码并限制输入长度；密码不参与对象的字符串展示。
+ * 账号登录的请求数据，负责承载用户名和明文密码，并声明必填及长度校验规则。
+ * 供TokenLoginService验证本次登录使用，字符串展示会隐藏密码。
  *
  * @param username 登录用户名
  * @param password 用户输入的明文密码，仅用于本次验证

@@ -22,8 +22,9 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
 
 /**
- * JWT密码组件配置：加载部署提供的RSA密钥，注册签发编码器与验证解码器。
- * 固定使用RS256，并校验签发者、接收方、有效期及访问凭证用途；不在启动时生成密钥。
+ * JWT签发与验证组件的配置类，负责加载并校验外部提供的RSA密钥，注册JwtEncoder和JwtDecoder。
+ * 配置RS256签名算法及签发者、接收方、有效期和访问凭证用途等校验规则，供Token签发服务和安全过滤链使用。
+ * 本类只加载已有密钥，不在应用启动时生成密钥；登录撤销和账号状态由后续身份转换器检查。
  */
 @Configuration
 @EnableConfigurationProperties(JwtProperties.class)

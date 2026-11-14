@@ -11,7 +11,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-/** 认证依赖数据库或Redis不可用时拒绝放行，并返回503而不是误报密码错误。 */
+/**
+ * 认证基础设施异常过滤器，负责捕获后续过滤链向外传播的数据库或Redis访问异常。
+ * 在响应尚未提交时通过SecurityResponseWriter返回统一的503响应，避免将服务故障误报为凭证错误；响应已提交时继续抛出异常。
+ */
 @RequiredArgsConstructor
 final class AuthInfrastructureFilter extends OncePerRequestFilter {
     private final SecurityResponseWriter writer;

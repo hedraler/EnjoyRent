@@ -6,7 +6,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 /**
- * 密码哈希配置。
+ * 账号密码编码组件的配置类，负责注册BCrypt实现的PasswordEncoder。
+ * 为注册服务生成密码哈希、为登录服务验证密码提供统一的密码处理组件。
  */
 @Configuration
 public class PasswordConfig {

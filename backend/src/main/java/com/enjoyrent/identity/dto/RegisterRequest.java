@@ -5,8 +5,8 @@ import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 /**
- * 注册请求。
- * 只接收用户名和密码，用户ID、角色由后端决定。
+ * 账号注册的请求数据，负责承载用户名和明文密码，并声明必填、长度和字符范围校验规则。
+ * 仅接收注册所需的账号凭证，用户ID及初始角色由后端决定；字符串展示会隐藏密码。
  */
 public record RegisterRequest(
 

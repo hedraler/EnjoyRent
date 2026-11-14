@@ -11,8 +11,8 @@ import lombok.Getter;
 import lombok.Setter;
 
 /**
- * 用户账号实体，对应 app_user 表。
- * 密码字段只保存哈希，不能保存明文。
+ * 用户账号的持久化实体，对应app_user表，承载账号ID、用户名、密码哈希、启用状态和时间信息。
+ * 作为Mapper与账号业务服务之间的数据载体，密码字段只保存哈希，创建及更新时间由数据库维护。
  */
 @Getter
 @Setter

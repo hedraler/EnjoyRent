@@ -15,7 +15,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.util.List;
 
 /**
- * 注册、登录相关的业务服务。
+ * 账号注册业务服务，负责对密码进行哈希处理、保存账号并授予默认TENANT角色。
+ * 将账号和角色写入放在同一数据库事务内，并把用户名唯一约束冲突转换为业务异常；返回结果不包含密码信息。
  */
 @Service
 @RequiredArgsConstructor

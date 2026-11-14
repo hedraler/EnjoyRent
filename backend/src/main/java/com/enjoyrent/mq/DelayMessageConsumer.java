@@ -14,8 +14,9 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 
 /**
- * RocketMQ延时消息消费演示入口，打印消息标识、业务Key、消费时间和正文，供真实Broker链路验收。
- * 本演示不关闭预约、不修改资金，仅在显式运行main时连接MQ。
+ * RocketMQ延时消息消费演示程序，用于验证真实Broker的延时投递链路。
+ * 负责订阅演示主题、打印消息标识、业务Key、消费时间和正文，并管理消费者生命周期。
+ * 仅在显式运行main时连接MQ，不处理预约关单或资金业务。
  */
 public class DelayMessageConsumer {
     /**

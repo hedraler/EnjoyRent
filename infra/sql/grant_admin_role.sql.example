@@ -1,0 +1,12 @@
+-- 管理员由部署负责人单独授予，不提供网页自行申请管理员的接口。
+-- 先通过注册接口创建账号，人工核实后替换以下用户名，再在enjoy_rent显式执行。
+-- 本模板不会由应用启动或本轮开发自动执行；不设置或重置账号密码。
+SET @admin_username = '替换为已注册的管理员用户名';
+START TRANSACTION;
+SELECT id, username, enabled FROM app_user WHERE username=@admin_username FOR UPDATE;
+INSERT INTO user_role(user_id,role)
+SELECT id,'ADMIN' FROM app_user WHERE username=@admin_username AND enabled=TRUE
+ON DUPLICATE KEY UPDATE role='ADMIN';
+SELECT u.id,u.username,r.role FROM app_user u JOIN user_role r ON r.user_id=u.id
+WHERE u.username=@admin_username AND r.role='ADMIN';
+COMMIT;

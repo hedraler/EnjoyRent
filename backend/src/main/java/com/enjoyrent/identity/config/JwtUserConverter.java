@@ -13,7 +13,10 @@ import org.springframework.security.oauth2.server.resource.InvalidBearerTokenExc
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
-/** 每次检查撤销状态和最新账号、角色，避免旧JWT保留已撤销权限。 */
+/**
+ * JWT身份转换器，负责将已经验签并通过声明校验的JWT转换为Spring Security认证对象。
+ * 结合Redis登录记录检查撤销状态，查询数据库中的最新账号状态和角色，为后续接口授权提供当前用户身份与权限。
+ */
 @Component
 @RequiredArgsConstructor
 public class JwtUserConverter implements Converter<Jwt, AbstractAuthenticationToken> {

@@ -2,6 +2,11 @@ spring:
   application:
     name: enjoy-rent-backend
 
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   datasource:
     # Java 运行在 Windows 上，连接宿主机映射端口 13306。
     # sslMode、allowPublicKeyRetrieval 仅用于当前本机开发环境。
@@ -49,6 +54,14 @@ management:
             - redis
 
 app:
+  owner:
+    identity-key-file: ${OWNER_IDENTITY_KEY_FILE:.local/keys/owner-identity.key}
+  files:
+    storage-root: ${FILE_STORAGE_ROOT:.local/uploads}
+    max-bytes: 5242880
+    max-width: 6000
+    max-height: 6000
+    max-pixels: 12000000
   auth:
     issuer: ${JWT_ISSUER:enjoy-rent}
     audience: ${JWT_AUDIENCE:enjoy-rent-web}

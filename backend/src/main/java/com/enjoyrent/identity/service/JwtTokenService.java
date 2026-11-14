@@ -11,8 +11,9 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * 访问JWT签发服务：组织用户ID、登录标识、签发时间和有效期等声明，使用RSA私钥签名。
- * 刷新凭证由TokenLoginService单独生成，退出状态由Redis登录记录控制。
+ * 访问JWT签发服务，负责组织用户ID、登录标识、签发时间、有效期及凭证用途等声明。
+ * 使用JwtEncoder按RS256算法签发Access Token，供TokenLoginService构造登录和刷新结果。
+ * 刷新凭证由TokenLoginService单独生成，登录撤销状态由Redis登录记录控制。
  */
 @Service
 @RequiredArgsConstructor

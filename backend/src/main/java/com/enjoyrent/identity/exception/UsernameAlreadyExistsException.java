@@ -1,8 +1,8 @@
 package com.enjoyrent.identity.exception;
 
 /**
- * 用户名重复时抛出的业务异常。
- * 后续由全局异常处理器转换为 HTTP 409。
+ * 账号注册时用户名已存在的业务异常，负责将数据库唯一约束冲突表达为明确的注册失败原因。
+ * 保留原始异常供内部诊断，由GlobalExceptionHandler转换为HTTP 409响应。
  */
 public class UsernameAlreadyExistsException extends RuntimeException {
 

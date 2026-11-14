@@ -7,6 +7,13 @@ import com.enjoyrent.identity.dto.*;
 import com.enjoyrent.identity.mapper.*;
 import com.enjoyrent.identity.model.AppUser;
 import com.enjoyrent.identity.service.*;
+import com.enjoyrent.infrastructure.file.controller.FileController;
+import com.enjoyrent.infrastructure.file.dto.FileResponse;
+import com.enjoyrent.infrastructure.file.model.FileActor;
+import com.enjoyrent.infrastructure.file.model.FilePurpose;
+import com.enjoyrent.infrastructure.file.service.FileService;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.mock.web.MockMultipartFile;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,8 +42,11 @@ import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-/** 真实RSA签名与Security过滤链；数据库和登录存储使用隔离替身。 */
-@WebMvcTest(controllers = {AuthController.class, TokenController.class})
+/**
+ * 认证及文件接口的MVC安全测试，负责验证双Token协议、接口权限、参数校验和统一错误响应。
+ * 使用真实RSA签名、安全过滤链及部分认证服务，通过MockMvc模拟请求；数据库、登录存储和文件服务等依赖使用隔离替身，不启动HTTP服务器。
+ */
+@WebMvcTest(controllers = {AuthController.class, TokenController.class, FileController.class})
 @Import({SecurityConfig.class, JwtConfig.class, JwtUserConverter.class,
         SecurityResponseWriter.class, TokenLoginService.class, JwtTokenService.class, PasswordConfig.class})
 class AuthWebTest {
@@ -48,15 +58,18 @@ class AuthWebTest {
     @MockitoBean LoginSessionStore sessions;
     @MockitoBean LoginRateLimiter limiter;
     @MockitoBean AuthService registration;
+    @MockitoBean FileService files;
 
     private AppUser user;
     private final Map<String, State> states = new ConcurrentHashMap<>();
     /**
-     * 测试用登录状态，保存用户ID、刷新哈希和到期毫秒值，用于模拟Redis行为。
+     * 认证Web测试的内存登录记录，承载用户ID、刷新凭证哈希及到期时间。
+     * 供LoginSessionStore测试替身模拟登录创建、状态检查、轮换和撤销行为。
      */
     private record State(long uid, String hash, long expires) { }
     /**
-     * 测试调用得到的访问和刷新凭证组合，仅在当前隔离测试中使用。
+     * 认证Web测试的双Token结果载体，保存测试登录获得的访问凭证和刷新凭证。
+     * 供同一用例中的业务访问、刷新及退出请求复用，不参与实际应用业务。
      */
     private record Login(String access, String refresh) { }
 
@@ -340,6 +353,70 @@ class AuthWebTest {
         assertThat(new RefreshTokenRequest("refresh-secret").toString()).doesNotContain("refresh-secret");
         assertThat(new TokenResponse("access-secret", "refresh-secret", "Bearer", 900, null).toString())
                 .doesNotContain("access-secret", "refresh-secret");
+    }
+
+    /** 验证匿名上传与元数据查询被安全链拒绝，公开内容仍可经文件服务授权后读取。 */
+    @Test
+    void fileEndpointsRequireLoginExceptAuthorizedPublicContent() throws Exception {
+        mvc.perform(multipart("/api/files").file(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1}))
+                        .param("purpose", "OWNER_IDENTITY"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/files/7")).andExpect(status().isUnauthorized());
+        when(files.content(eq(7L), isNull())).thenReturn(new FileService.Download(
+                new ByteArrayResource(new byte[]{1, 2, 3}), "image/png", "public.png", 3, true));
+        mvc.perform(get("/api/files/7/content")).andExpect(status().isOk())
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        mvc.perform(head("/api/files/7/content")).andExpect(status().isOk());
+    }
+
+    /** 验证上传者只能来自已验JWT，额外提交的用户ID或公开标志不能覆盖服务端身份。 */
+    @Test
+    void fileUploadUsesAuthenticatedUserInsteadOfRequestOwnerFields() throws Exception {
+        Login login = login();
+        var actor = new FileActor(42L, false);
+        when(files.upload(any(), eq(FilePurpose.OWNER_IDENTITY), eq(actor))).thenReturn(
+                new FileResponse(7L, "proof.png", "image/png", 3, "OWNER_IDENTITY", "PRIVATE", "READY", "/api/files/7/content"));
+        mvc.perform(multipart("/api/files").file(new MockMultipartFile("file", "proof.png", "image/png", new byte[]{1}))
+                        .param("purpose", "OWNER_IDENTITY").param("uploaderUserId", "999").param("visibility", "PUBLIC")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + login.access))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.visibility").value("PRIVATE"))
+                .andExpect(jsonPath("$.data.storageKey").doesNotExist());
+        verify(files).upload(any(), eq(FilePurpose.OWNER_IDENTITY), eq(actor));
+    }
+
+    /** 验证缺少文件或用途、非法枚举以及非法文件ID都返回统一参数错误。 */
+    @Test
+    void invalidFileRequestParametersReturn400() throws Exception {
+        Login login = login();
+        String bearer = "Bearer " + login.access;
+        mvc.perform(multipart("/api/files").param("purpose", "OWNER_IDENTITY")
+                        .header(HttpHeaders.AUTHORIZATION, bearer)).andExpect(status().isBadRequest());
+        for (String purpose : List.of("", "INVALID")) {
+            mvc.perform(multipart("/api/files").file(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1}))
+                            .param("purpose", purpose).header(HttpHeaders.AUTHORIZATION, bearer))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40001));
+        }
+        mvc.perform(get("/api/files/not-a-number").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isBadRequest());
+    }
+
+    /** 验证不支持的请求类型、请求过大和multipart解析异常各自返回固定JSON错误。 */
+    @Test
+    void multipartAndMediaTypeErrorsUseUniformResponses() throws Exception {
+        Login login = login();
+        String bearer = "Bearer " + login.access;
+        mvc.perform(post("/api/files").contentType("application/json").content("{}")
+                        .header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isUnsupportedMediaType()).andExpect(jsonPath("$.code").value(41501));
+        when(files.upload(any(), any(), any())).thenThrow(new org.springframework.web.multipart.MaxUploadSizeExceededException(1));
+        mvc.perform(multipart("/api/files").file(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1}))
+                        .param("purpose", "OWNER_IDENTITY").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isPayloadTooLarge()).andExpect(jsonPath("$.code").value(41301));
+        doThrow(new org.springframework.web.multipart.MultipartException("bad boundary")).when(files).upload(any(), any(), any());
+        mvc.perform(multipart("/api/files").file(new MockMultipartFile("file", "a.png", "image/png", new byte[]{1}))
+                        .param("purpose", "OWNER_IDENTITY").header(HttpHeaders.AUTHORIZATION, bearer))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40001));
     }
 
     /**

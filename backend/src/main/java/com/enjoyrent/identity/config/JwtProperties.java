@@ -5,7 +5,10 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import java.nio.file.Path;
 import java.time.Duration;
 
-/** 密钥由部署环境提供，应用启动时不自动重建。 */
+/**
+ * JWT认证配置载体，负责绑定并校验app.auth下的签发者、接收方、密钥、Token有效期和Redis命名空间参数。
+ * 为密钥加载、Token签发、登录状态存储和登录限流提供统一配置；密钥文件由运行环境预先提供。
+ */
 @ConfigurationProperties("app.auth")
 public record JwtProperties(
         String issuer, String audience, String keyId, Path keyDirectory,

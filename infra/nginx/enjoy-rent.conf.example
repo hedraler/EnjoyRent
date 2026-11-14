@@ -1,0 +1,19 @@
+# 示例：将frontend/dist部署到/srv/enjoy-rent/frontend；后端监听同机127.0.0.1:8088。
+# 仅作同源路由示例，实际公网入口另行配置HTTPS证书，不将本文件视为已部署。
+server {
+    listen 80;
+    server_name localhost;
+    root /srv/enjoy-rent/frontend;
+    index index.html;
+    client_max_body_size 6m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy same-origin always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" always;
+    location /api/ {
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+    }
+    location /assets/ { try_files $uri =404; }
+    location / { try_files $uri $uri/ /index.html; }
+}

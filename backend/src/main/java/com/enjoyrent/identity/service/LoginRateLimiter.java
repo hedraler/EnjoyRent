@@ -11,7 +11,11 @@ import org.springframework.http.HttpStatus;
 import java.util.List;
 import java.util.Locale;
 
-/** 只使用实际连接地址，不信任客户端自行提交的X-Forwarded-For。 */
+/**
+ * 登录请求限流组件，负责使用Redis原子计数限制来源IP以及来源IP与账号组合的请求频率。
+ * 由TokenController在验证账号密码前调用，超限时拒绝请求。
+ * 仅使用实际连接地址，不信任客户端自行提交的X-Forwarded-For，账号维度不区分用户名大小写。
+ */
 @Component
 @RequiredArgsConstructor
 public class LoginRateLimiter {

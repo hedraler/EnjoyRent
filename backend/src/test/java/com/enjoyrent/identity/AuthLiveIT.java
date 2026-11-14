@@ -18,7 +18,11 @@ import java.util.*;
 
 import static org.assertj.core.api.Assertions.*;
 
-/** 显式运行的本机集成验收：真实HTTP、MySQL和Redis；仅清理本测试创建的数据。 */
+/**
+ * 账号认证的真实HTTP集成测试，负责验证注册、登录、刷新、退出以及退出后凭证失效的完整流程。
+ * 连接本机MySQL和Redis，使用随机账号及独立Redis命名空间，并仅清理本测试创建的数据。
+ * 本测试会启动临时HTTP后端，只能在用户明确批准后显式运行。
+ */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuthLiveIT {
     private static final String NAMESPACE = "enjoy-rent:test:" + UUID.randomUUID();

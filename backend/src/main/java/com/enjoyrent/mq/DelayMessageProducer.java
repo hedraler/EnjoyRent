@@ -11,8 +11,9 @@ import java.time.Instant;
 import java.util.UUID;
 
 /**
- * RocketMQ延时消息发送演示入口，发送一条计划在十秒后投递的消息并记录发送结果。
- * 延时由Broker执行，本类用于技术链路验证，不代表预约超时业务已经完成。
+ * RocketMQ延时消息发送演示程序，用于验证真实Broker的定时投递能力。
+ * 负责构造带唯一业务Key和十秒后投递时间的消息，同步发送、检查结果并释放生产者资源。
+ * 延时由Broker执行，发送成功不代表消费者处理成功或预约超时业务已经完成。
  */
 public class DelayMessageProducer {
     /**

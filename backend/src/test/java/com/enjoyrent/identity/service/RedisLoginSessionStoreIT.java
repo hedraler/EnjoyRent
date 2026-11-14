@@ -12,7 +12,11 @@ import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.*;
 
-/** 显式执行 -Dtest=RedisLoginSessionStoreIT，连接独立Redis测试命名空间。 */
+/**
+ * Redis认证组件的集成测试，负责验证刷新原子轮换、并发重用、登录过期和账号限流行为。
+ * 连接本机Redis并为每个用例使用独立命名空间，清理自身数据后关闭连接，不启动HTTP后端。
+ * 通过-Dtest=RedisLoginSessionStoreIT显式选择运行。
+ */
 class RedisLoginSessionStoreIT {
     private LettuceConnectionFactory factory;
     private LoginSessionStore store;

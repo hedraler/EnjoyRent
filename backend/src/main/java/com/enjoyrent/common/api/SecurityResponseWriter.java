@@ -7,7 +7,10 @@ import tools.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 
-/** Security过滤器和MVC共享ApiResponse格式，不拼接JSON。 */
+/**
+ * 安全过滤链的错误响应写出器，供认证、授权及基础设施异常处理使用。
+ * 负责将调用方给出的HTTP状态、业务错误码和提示写成ApiResponse格式的JSON，并设置编码和禁止缓存的响应头。
+ */
 @Component
 @RequiredArgsConstructor
 public class SecurityResponseWriter {

@@ -22,12 +22,14 @@ import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.nio.file.*;
@@ -37,6 +39,7 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -157,7 +160,10 @@ class AuthWebTest {
     @Test
     void anonymousAndMalformedBearerReturn401Json() throws Exception {
         mvc.perform(get("/api/me")).andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value(40101));
+                .andExpect(jsonPath("$.code").value(40101))
+                .andExpect(jsonPath("$.message").isNotEmpty())
+                .andExpect(jsonPath("$.data").hasJsonPath())
+                .andExpect(jsonPath("$.data").value(nullValue()));
         mvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, "Bearer broken"))
                 .andExpect(status().isUnauthorized());
     }
@@ -171,8 +177,10 @@ class AuthWebTest {
     void loginReturnsBothTokensWithoutCsrfCookieOrHttpSession() throws Exception {
         MvcResult result = mvc.perform(post("/api/auth/login")
                         .contentType("application/json").content(credentials("RentDemo123!")))
-                .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(status().isOk())
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.message").value("成功"))
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
                 .andExpect(jsonPath("$.data.expiresIn").value(900))
                 .andExpect(jsonPath("$.data.user.roles[0]").value("TENANT"))
@@ -196,7 +204,10 @@ class AuthWebTest {
         when(registration.register(any())).thenReturn(new RegisterResponse(43L, "new_user", List.of("TENANT")));
         mvc.perform(post("/api/auth/register").contentType("application/json")
                         .content("{\"username\":\"new_user\",\"password\":\"RentDemo123!\"}"))
-                .andExpect(status().isCreated());
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.code").value(0))
+                .andExpect(jsonPath("$.message").value("成功"))
+                .andExpect(jsonPath("$.data.id").value(43));
     }
 
     /**
@@ -290,7 +301,11 @@ class AuthWebTest {
         Login login = login();
         for (int attempt = 0; attempt < 2; attempt++) {
             mvc.perform(post("/api/auth/logout").contentType("application/json").content(tokenBody(login.refresh)))
-                    .andExpect(status().isOk()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                    .andExpect(status().isOk()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+                    .andExpect(jsonPath("$.code").value(0))
+                    .andExpect(jsonPath("$.message").value("成功"))
+                    .andExpect(jsonPath("$.data").hasJsonPath())
+                    .andExpect(jsonPath("$.data").value(nullValue()));
         }
         mvc.perform(get("/api/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + login.access))
                 .andExpect(status().isUnauthorized());
@@ -366,8 +381,23 @@ class AuthWebTest {
                 new ByteArrayResource(new byte[]{1, 2, 3}), "image/png", "public.png", 3, true));
         mvc.perform(get("/api/files/7/content")).andExpect(status().isOk())
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-                .andExpect(header().string("Cache-Control", "no-store"));
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(new byte[]{1, 2, 3}));
         mvc.perform(head("/api/files/7/content")).andExpect(status().isOk());
+    }
+
+    /** 验证业务异常在保留HTTP 404的同时写出统一JSON错误体。 */
+    @Test
+    void fileNotFoundReturnsUniform404() throws Exception {
+        when(files.content(eq(7L), isNull()))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "文件不存在"));
+
+        mvc.perform(get("/api/files/7/content"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value(40401))
+                .andExpect(jsonPath("$.message").value("文件不存在"))
+                .andExpect(jsonPath("$.data").hasJsonPath())
+                .andExpect(jsonPath("$.data").value(nullValue()));
     }
 
     /** 验证上传者只能来自已验JWT，额外提交的用户ID或公开标志不能覆盖服务端身份。 */
@@ -380,7 +410,8 @@ class AuthWebTest {
         mvc.perform(multipart("/api/files").file(new MockMultipartFile("file", "proof.png", "image/png", new byte[]{1}))
                         .param("purpose", "OWNER_IDENTITY").param("uploaderUserId", "999").param("visibility", "PUBLIC")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + login.access))
-                .andExpect(status().isCreated()).andExpect(jsonPath("$.data.visibility").value("PRIVATE"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.visibility").value("PRIVATE"))
                 .andExpect(jsonPath("$.data.storageKey").doesNotExist());
         verify(files).upload(any(), eq(FilePurpose.OWNER_IDENTITY), eq(actor));
     }

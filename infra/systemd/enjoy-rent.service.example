@@ -1,0 +1,27 @@
+# 安装前核对JDK21、服务用户、外部配置及文件目录；本文件未实际部署。
+[Unit]
+Description=EnjoyRent backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=enjoy-rent
+Group=enjoy-rent
+WorkingDirectory=/srv/enjoy-rent/backend
+EnvironmentFile=/etc/enjoy-rent/backend.env
+Environment=SPRING_PROFILES_ACTIVE=prod
+Environment=SERVER_ADDRESS=127.0.0.1
+ExecStart=/usr/bin/java -jar /srv/enjoy-rent/backend/enjoy-rent-backend.jar
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=45
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/enjoy-rent/uploads
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

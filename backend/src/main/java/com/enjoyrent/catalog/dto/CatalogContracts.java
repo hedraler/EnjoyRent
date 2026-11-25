@@ -31,7 +31,11 @@ public final class CatalogContracts {
                         @NotBlank @Size(max=2000) String description,
                         @NotNull @Positive Long ownershipFileId,
                         @NotEmpty @Size(max=10) List<@NotNull @Positive Long> photoFileIds,
-                        @NotEmpty @Size(max=20) List<@NotNull @Valid UnitInput> units) { }
+                        @NotEmpty @Size(max=20) List<@NotNull @Valid UnitInput> units,
+                        @Size(max=50) String province) {
+        /** 兼容历史房源输入，缺失省份保留为空而不推测地区。 */
+        public Write(RentalMode rentalMode,String title,String city,String district,String community,String address,String description,Long ownershipFileId,List<Long> photoFileIds,List<UnitInput> units){this(rentalMode,title,city,district,community,address,description,ownershipFileId,photoFileIds,units,"");}
+    }
 
     /** 房源更新输入，将完整内容与客户端读取的并发版本一并提交。 */
     public record Edit(@NotNull @Min(0) Long version, @NotNull @Valid Write content) { }
@@ -55,7 +59,7 @@ public final class CatalogContracts {
     public record View(Long id, long version, int revisionNumber, RentalMode rentalMode, String status,
                        boolean published, String title, String city, String district, String community,
                        String address, String description, Long ownershipFileId, List<Long> photoFileIds,
-                       List<UnitView> units, List<ReviewEvent> history, Instant updatedAt) { }
+                       List<UnitView> units, List<ReviewEvent> history, Instant updatedAt, String province) { }
 
     /** 历史房源版本的管理响应，供房东及管理员核对不可变内容与审核事件。 */
     public record RevisionView(int revisionNumber, Snapshot snapshot, Instant createdAt) { }

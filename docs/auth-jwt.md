@@ -72,7 +72,7 @@ GET /api/me
 Authorization: Bearer <accessToken>
 ```
 
-`expiresIn`为Access Token有效期秒数。Token响应带有`Cache-Control: no-store`，不会发送`Set-Cookie`。
+`expiresIn`为Access Token有效期秒数。认证接口直接返回`ApiResponse`格式的JSON，缓存响应头使用Spring Security默认配置，不发送`Set-Cookie`。
 
 ## 刷新和退出
 

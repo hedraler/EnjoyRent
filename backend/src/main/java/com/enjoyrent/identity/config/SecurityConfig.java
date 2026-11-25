@@ -49,11 +49,20 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/health", "/actuator/health",
                                 "/actuator/health/infra").permitAll()
+                        // 浏览器握手后由第一条AUTH消息验证访问凭证，业务消息仍须逐次授权。
+                        .requestMatchers(HttpMethod.GET, "/ws/conversations").permitAll()
                         // 公开图片可匿名获取；私有文件仍由FileService逐次校验归属。
                         .requestMatchers(HttpMethod.GET, "/api/files/*/content").permitAll()
                         .requestMatchers(HttpMethod.HEAD, "/api/files/*/content").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/properties", "/api/properties/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/properties/*/availability").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/properties/*/social", "/api/properties/*/comments").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/posts", "/api/posts/*").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/discovery/posts", "/api/discovery/location/status").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/discovery/location").permitAll()
+                        .requestMatchers("/api/creator/**").hasRole("CREATOR")
                         .requestMatchers("/api/owner/**").hasRole("OWNER")
+                        .requestMatchers("/api/demo/wallet/**").hasRole("OWNER")
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(new AuthInfrastructureFilter(writer), BearerTokenAuthenticationFilter.class)

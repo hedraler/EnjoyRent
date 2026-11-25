@@ -2,6 +2,10 @@ server:
   address: 0.0.0.0
 
 app:
+  conversations:
+    allowed-origins: ${WS_ALLOWED_ORIGINS:}
+  booking:
+    mq-enabled: true
   owner:
     identity-key-file: ${OWNER_IDENTITY_KEY_FILE}
   files:

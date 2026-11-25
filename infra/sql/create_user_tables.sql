@@ -34,7 +34,7 @@ CREATE TABLE user_role (
     CONSTRAINT fk_user_role_user
         FOREIGN KEY (user_id) REFERENCES app_user (id),
     CONSTRAINT ck_user_role_role
-        CHECK (role IN ('TENANT', 'OWNER', 'PROMOTER', 'ADMIN'))
+        CHECK (role IN ('TENANT', 'OWNER', 'CREATOR', 'ADMIN'))
 ) ENGINE = InnoDB
   DEFAULT CHARSET = utf8mb4
   COLLATE = utf8mb4_0900_ai_ci

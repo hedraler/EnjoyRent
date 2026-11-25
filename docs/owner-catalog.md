@@ -80,7 +80,7 @@ WHOLE须且只能有一个code=WHOLE的对象；ROOM支持1至20个不同编码�
 
 修改请求：`{"version":当前并发版本,"content":完整房源内容}`。提交请求：`{"version":当前并发版本}`。上下架请求：`{"version":当前并发版本,"published":true}`。审核请求：`{"version":当前并发版本,"approve":true,"reason":"核验说明"}`。使用GET结果中的version，不用revisionNumber替代。所有修改持有数据库行锁并检查版本，陈旧页面返回409。
 
-公开响应的address、ownershipFileId为null，history为空；不返回核实姓名、证件摘要或产权材料。管理端可查看详细地址、证明和审核历史。所有房源响应no-store；内容只按纯文本展示，不支持HTML描述。
+公开响应的address、ownershipFileId为null，history为空，且不返回核实姓名、证件摘要或产权材料。管理端可查看详细地址、证明和审核历史。房源响应统一使用ApiResponse，内容按纯文本展示。
 
 ## 数据与运行配置
 

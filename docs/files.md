@@ -55,7 +55,7 @@
 }
 ```
 
-文件内容接口成功时返回图片二进制，而非ApiResponse。私有材料使用attachment下载，公开图片使用inline；均设置no-store、nosniff及限制内容执行的响应头。
+文件元数据使用ApiResponse，文件内容接口成功时返回图片二进制。私有材料使用attachment下载，公开图片使用inline。文件内容响应设置nosniff及限制内容执行的响应头。
 
 ## Apifox 验证约定
 

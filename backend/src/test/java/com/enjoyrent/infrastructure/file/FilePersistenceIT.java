@@ -32,6 +32,7 @@ import static org.assertj.core.api.Assertions.*;
  * 使用本机MySQL、随机测试账号及临时存储目录，仅加载数据访问和事务组件，不加载Spring Boot或启动HTTP后端。
  */
 @SpringJUnitConfig(FilePersistenceIT.Config.class)
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 class FilePersistenceIT {
     @Autowired DataSource dataSource;
     @Autowired FileMetadataService metadata;
@@ -125,24 +126,16 @@ class FilePersistenceIT {
      * 文件持久化集成测试的Spring配置，负责创建数据库连接池、MyBatis映射组件和事务管理器，并导入元数据服务。
      * 从本地环境读取测试连接参数，不扫描Web控制器或启动服务器。
      */
-    @Configuration
+    @org.springframework.boot.test.context.TestConfiguration
     @EnableTransactionManagement
     @Import(FileMetadataService.class)
     static class Config {
-        /** 以本机项目数据库变量创建测试连接池，凭据不进入日志或源码。 */
-        @Bean(destroyMethod = "close")
-        HikariDataSource dataSource() throws Exception {
-            Map<String, String> env = environment();
-            String database = env.getOrDefault("MYSQL_DATABASE", "enjoy_rent");
-            if (!database.matches("[a-zA-Z0-9_]+")) throw new IllegalArgumentException("数据库名不合法");
-            HikariConfig config = new HikariConfig();
-            config.setJdbcUrl("jdbc:mysql://127.0.0.1:13306/" + database
-                    + "?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true");
-            config.setUsername(env.getOrDefault("MYSQL_USER", "enjoy_rent_app"));
-            config.setPassword(env.get("MYSQL_PASSWORD"));
-            config.setMaximumPoolSize(3); config.setConnectionTimeout(3000); config.setPoolName("file-module-test");
-            return new HikariDataSource(config);
+        /** 为文件事务回归创建随机独立数据库，不写业务元数据。 */
+        @Bean(destroyMethod="close") com.enjoyrent.wallet.WalletTestDatabase database() throws Exception {
+            return new com.enjoyrent.wallet.WalletTestDatabase("create_file_object_table.sql");
         }
+        /** 连接池由测试库统一关闭后清理，不重复关闭同一数据源。 */
+        @Bean(destroyMethod="") HikariDataSource dataSource(com.enjoyrent.wallet.WalletTestDatabase database){return database.source();}
 
         /** 创建真实MyBatis-Plus映射工厂，验证BaseMapper及自定义SQL均可执行。 */
         @Bean

@@ -1,0 +1,338 @@
+/* 桌面全局框架：侧栏只挂载一次，页面内容在右下方滚动。 */
+body {
+  overflow: hidden;
+}
+.workspace-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin-left: 220px;
+  overflow: hidden;
+  background: #fff;
+}
+.workspace-shell > .discovery-top {
+  flex-shrink: 0;
+}
+.workspace-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.workspace-main.is-feed {
+  overflow: hidden;
+}
+.workspace-shell .discovery-main {
+  margin-left: 0;
+  height: auto;
+}
+.workspace-main > .page {
+  min-height: 100%;
+}
+.discovery-nav-item.router-link-active {
+  background: #ededee;
+  font-weight: 700;
+}
+.discovery-nav-item[aria-label='首页'].router-link-active:not(.is-current),
+.discovery-nav-item[aria-label='消息']:not(.is-current),
+.discovery-nav-item[aria-label='我']:not(.is-current) {
+  background: transparent;
+}
+.activity-page {
+  --activity-width: 860px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  color: #292929;
+  background: #fff;
+}
+.activity-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  width: min(var(--activity-width), calc(100% - 100px));
+  min-height: 72px;
+  margin: 0 auto;
+  border-bottom: 1px solid #eee;
+}
+.activity-tabs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+.activity-tabs button {
+  min-height: 42px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 24px;
+  background: transparent;
+  color: #6c6c6c;
+  font-size: 16px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.activity-tabs button:hover {
+  background: #f7f7f7;
+}
+.activity-tabs button[aria-selected='true'] {
+  color: #242424;
+  background: #f1f3f2;
+  font-weight: 700;
+}
+.activity-tabs button:focus-visible {
+  outline-color: #82c7bc;
+}
+.activity-tools {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-bottom: 14px;
+  font-size: 12px;
+  color: #8b8b8b;
+  white-space: nowrap;
+}
+.activity-tools a:hover {
+  color: #147d73;
+}
+.activity-tools button {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #8b8b8b;
+}
+.activity-tools button:hover {
+  color: #147d73;
+  background: #edf7f4;
+}
+.activity-scroll {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable both-edges;
+}
+.activity-scroll:focus-visible {
+  outline: 2px solid #82c7bc;
+  outline-offset: -2px;
+}
+.activity-list {
+  width: min(var(--activity-width), calc(100% - 100px));
+  margin: 0 auto;
+  padding-bottom: 40px;
+}
+.activity-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 18px;
+  min-height: 114px;
+  padding: 27px 0;
+  border-bottom: 1px solid #eee;
+}
+.activity-avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  border: 1px solid #00000005;
+  border-radius: 50%;
+  background: hsl(var(--avatar-hue) 30% 93%);
+  color: hsl(var(--avatar-hue) 32% 38%);
+  font-size: 20px;
+  font-weight: 500;
+}
+.activity-copy {
+  flex: 1;
+  min-width: 0;
+}
+.activity-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.activity-unread {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #147d73;
+}
+.activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+  margin: 2px 0 7px;
+  color: #999;
+  font-size: 12px;
+}
+.activity-meta time {
+  white-space: nowrap;
+}
+.activity-body {
+  margin: 6px 0 12px;
+  font-size: 14px;
+  line-height: 1.8;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.activity-body.is-unavailable {
+  color: #999;
+}
+.activity-reply-button {
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 13px;
+  border: 1px solid #e8e8e8;
+  border-radius: 18px;
+  color: #777;
+  background: #fff;
+  font-size: 12px;
+}
+.activity-reply-button:hover {
+  color: #147d73;
+  background: #edf7f4;
+  border-color: #cce3dc;
+}
+.activity-thumbnail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 66px;
+  height: 66px;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 7px;
+  color: #b6bfbb;
+  background: #f3f5f4;
+}
+.activity-thumbnail:hover {
+  background: #edf7f4;
+}
+.activity-thumbnail:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.activity-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.activity-reply-form {
+  margin-top: 14px;
+}
+.activity-reply-form textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 78px;
+  max-height: 190px;
+  padding: 12px 14px;
+  border: 1px solid #e4e9e6;
+  border-radius: 12px;
+  background: #fafcfb;
+  font-size: 13px;
+}
+.activity-reply-form > div {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 18px;
+  margin-top: 9px;
+}
+.activity-send {
+  min-height: 32px;
+  padding: 5px 16px;
+  border-radius: 20px;
+  border-color: #147d73;
+  background: #147d73;
+  font-size: 12px;
+}
+.activity-send:hover {
+  background: #0c665e;
+}
+.activity-success {
+  margin: 10px 0 0;
+  color: #147d73;
+  font-size: 12px;
+}
+.activity-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 110px 20px;
+  text-align: center;
+  color: #999;
+}
+.activity-state h2 {
+  margin: 4px 0 0;
+  color: #555;
+  font-size: 16px;
+  font-weight: 500;
+}
+.activity-state p {
+  margin: 0;
+  font-size: 13px;
+}
+.activity-state svg {
+  color: #c2cfc9;
+}
+.follow-control {
+  flex-shrink: 0;
+  position: relative;
+  align-self: flex-start;
+  padding-top: 4px;
+}
+.follow-button {
+  min-width: 104px;
+  min-height: 38px;
+  padding: 5px 21px;
+  border: 1px solid #e5e8e6;
+  border-radius: 22px;
+  color: #147d73;
+  background: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+.follow-button:hover {
+  border-color: #b6d3c9;
+  background: #edf7f4;
+}
+.follow-button.is-following {
+  color: #888;
+  background: #fafafa;
+  font-weight: 400;
+}
+.follow-error {
+  display: block;
+  max-width: 180px;
+  padding-top: 5px;
+  color: #a24435;
+  font-size: 11px;
+}
+.post-owner .follow-button {
+  min-width: 72px;
+  padding-inline: 13px;
+  font-size: 12px;
+}
+@media (max-width: 1190px) {
+  .workspace-shell {
+    margin-left: 190px;
+  }
+  .activity-toolbar,
+  .activity-list {
+    width: calc(100% - 64px);
+  }
+}

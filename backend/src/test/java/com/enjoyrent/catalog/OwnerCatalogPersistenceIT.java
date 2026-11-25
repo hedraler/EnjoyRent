@@ -34,8 +34,9 @@ import java.util.*;
 import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 
-/** 房东认证及房源的真实数据库集成测试，验证身份复用、审核原子性、并发、版本与访问边界。只加载数据和事务组件，使用随机测试数据，不启动HTTP后端。 */
+/** 房东认证及房源的真实数据库集成测试，验证身份复用、审核原子性、并发、版本与访问边界。只加载数据和事务组件，使用随机独立库和虚构数据，关闭上下文即销毁测试库，不启动HTTP后端。 */
 @SpringJUnitConfig(OwnerCatalogPersistenceIT.Config.class)
+@org.springframework.test.annotation.DirtiesContext(classMode=org.springframework.test.annotation.DirtiesContext.ClassMode.AFTER_CLASS)
 class OwnerCatalogPersistenceIT {
     @Autowired OwnerApplicationService owners;
     @Autowired PropertyService properties;
@@ -240,23 +241,15 @@ class OwnerCatalogPersistenceIT {
     }
 
     /** 数据库测试配置，注册真实Mapper、事务和业务服务，以隔离密钥处理虚构身份。无组件扫描及Web服务器。 */
-    @Configuration @EnableTransactionManagement
+    @org.springframework.boot.test.context.TestConfiguration @EnableTransactionManagement
     @Import({OwnerApplicationService.class,ReviewAuditService.class,PropertyService.class,FileReferenceValidator.class})
     static class Config {
-        /** 从本地变量创建有界连接池，仅用于显式数据库集成测试。 */
-        @Bean(destroyMethod="close")
-        HikariDataSource source() throws Exception {
-            Map<String,String> env=new HashMap<>();Path file=Files.exists(Path.of(".env"))?Path.of(".env"):Path.of("../.env");
-            if(Files.exists(file))for(String line:Files.readAllLines(file)){
-                String text=line.trim();int split=text.indexOf('=');if(split<1||text.startsWith("#"))continue;
-                String key=text.substring(0,split).trim();if(!Set.of("MYSQL_DATABASE","MYSQL_USER","MYSQL_PASSWORD").contains(key))continue;
-                String value=text.substring(split+1).trim();if(value.length()>=2&&((value.startsWith("\"")&&value.endsWith("\""))||(value.startsWith("'")&&value.endsWith("'"))))value=value.substring(1,value.length()-1);env.put(key,value);
-            }
-            for(String key:Set.of("MYSQL_DATABASE","MYSQL_USER","MYSQL_PASSWORD"))if(System.getenv(key)!=null)env.put(key,System.getenv(key));
-            String database=env.getOrDefault("MYSQL_DATABASE","enjoy_rent");if(!database.matches("[a-zA-Z0-9_]+"))throw new IllegalArgumentException("数据库名不合法");
-            HikariConfig config=new HikariConfig();config.setJdbcUrl("jdbc:mysql://127.0.0.1:13306/"+database+"?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true");
-            config.setUsername(env.getOrDefault("MYSQL_USER","enjoy_rent_app"));config.setPassword(env.get("MYSQL_PASSWORD"));config.setMaximumPoolSize(5);config.setConnectionTimeout(3000);return new HikariDataSource(config);
+        /** 在随机独立库安装完整正式结构，避免回归写入业务库。 */
+        @Bean(destroyMethod="close") com.enjoyrent.wallet.WalletTestDatabase database() throws Exception {
+            return new com.enjoyrent.wallet.WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","create_promotion_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql");
         }
+        /** 连接池由隔离库对象在测试上下文关闭时统一释放。 */
+        @Bean(destroyMethod="") HikariDataSource source(com.enjoyrent.wallet.WalletTestDatabase database){return database.source();}
 
         /** 注册本模块全部真实MyBatis映射，保留数据库约束和行锁语义。 */
         @Bean

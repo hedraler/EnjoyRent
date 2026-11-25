@@ -54,6 +54,10 @@ public class PropertyService {
             throw fail(HttpStatus.CONFLICT, "本阶段不支持切换出租模式");
         }
         validate(input.content(), actor.userId());
+        Write previous=snapshot(property).input();
+        if((!addressKey(previous).equals(addressKey(input.content())) || !sameStructure(previous,input.content())) && properties.protectedUses(id)>0) {
+            throw fail(HttpStatus.CONFLICT,"存在有效预约或租赁，请先处理后再调整地址或住房结构");
+        }
         property.setAddressKey(addressKey(input.content()));
         property.setRevisionNumber(property.getRevisionNumber()+1); property.setStatus("DRAFT");
         property.setPublished(false); saveRevision(property, input.content()); advance(property);
@@ -222,6 +226,12 @@ public class PropertyService {
         return json.readValue(revision.getSnapshotJson(), Snapshot.class);
     }
 
+    /** 比较稳定房间编码、名称与面积，租金或文字说明变化不视为拆改住房结构。 */
+    private boolean sameStructure(Write left,Write right){
+        return left.units().stream().map(u->u.code()+"|"+u.name()+"|"+u.area().stripTrailingZeros()).sorted().toList()
+                .equals(right.units().stream().map(u->u.code()+"|"+u.name()+"|"+u.area().stripTrailingZeros()).sorted().toList());
+    }
+
     /** 规范化位置字段并生成同产权人内唯一的住房标识，避免同套住房重复创建整租与分间房源。 */
     private String addressKey(Write input) {
         String text = java.text.Normalizer.normalize(String.join("|", input.city(), input.district(), input.community(), input.address()),
@@ -238,7 +248,7 @@ public class PropertyService {
         return new View(property.getId(), property.getVersion(), property.getRevisionNumber(), data.rentalMode(),
                 property.getStatus(), Boolean.TRUE.equals(property.getPublished()), data.title(), data.city(), data.district(), data.community(),
                 managed ? data.address() : null, data.description(), managed ? data.ownershipFileId() : null, data.photoFileIds(),
-                snapshot.units(), managed ? audit.history("PROPERTY", property.getId()) : List.of(), property.getUpdatedAt());
+                snapshot.units(), managed ? audit.history("PROPERTY", property.getId()) : List.of(), property.getUpdatedAt(), data.province()==null?"":data.province());
     }
 
     /** 对不存在或无权读取的房源返回相同提示。 */

@@ -31,12 +31,12 @@ class OwnerCatalogWebTest {
     @MockitoBean JwtDecoder decoder;
     @MockitoBean JwtUserConverter converter;
 
-    /** 公开浏览不要求登录，并设置禁止缓存头以反映下架状态。 */
+    /** 公开浏览接受匿名请求，并返回统一格式的分页响应。 */
     @Test
     void publicBrowseIsAnonymous() throws Exception {
         when(properties.browse("","","",1,12)).thenReturn(new PageResult<>(List.of(),1,12,0));
         mvc.perform(get("/api/properties")).andExpect(status().isOk()).andExpect(jsonPath("$.data.items").isEmpty())
-                .andExpect(header().string("Cache-Control","no-store"));
+                .andExpect(jsonPath("$.code").value(0));
     }
 
     /** 匿名请求无法查询本人材料、房源管理或管理员队列。 */
@@ -54,6 +54,19 @@ class OwnerCatalogWebTest {
             mvc.perform(get(path).with(jwt().jwt(t->t.subject("42")).authorities(new SimpleGrantedAuthority("ROLE_TENANT"))))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(40301));
         verifyNoInteractions(owners,properties);
+    }
+
+    /** 发布接口仅向房东开放，匿名、租客以及未兼任房东的管理员均不能创建房源。 */
+    @Test
+    void publishingRequiresOwnerRole() throws Exception {
+        mvc.perform(post("/api/owner/properties").contentType("application/json").content("{}"))
+                .andExpect(status().isUnauthorized());
+        for (String role : List.of("ROLE_TENANT", "ROLE_ADMIN")) {
+            mvc.perform(post("/api/owner/properties").with(jwt().jwt(t -> t.subject("42")).authorities(new SimpleGrantedAuthority(role)))
+                    .contentType("application/json").content("{}"))
+                    .andExpect(status().isForbidden());
+        }
+        verifyNoInteractions(properties);
     }
 
     /** 只有对应角色的请求被转交给管理服务，服务仍需检查具体对象归属。 */

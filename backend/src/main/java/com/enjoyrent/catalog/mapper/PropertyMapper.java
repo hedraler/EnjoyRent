@@ -8,6 +8,9 @@ import java.util.List;
 /** 房源主表的数据访问接口，提供归属记录持久化、状态行锁和公开列表查询。公开查询只包含当前已批准且上架的版本，筛选值全部参数化绑定。 */
 @Mapper
 public interface PropertyMapper extends BaseMapper<RentalProperty> {
+    /** 检查结构或地址变更是否会影响有效预约和租赁，调用方已持房源行锁。 */
+    @Select("SELECT (SELECT COUNT(*) FROM booking WHERE property_id=#{id} AND (status IN ('REQUESTED','ACCEPTED','PAID','REVIEW') OR (status='ARRIVED' AND arrived_at>UTC_TIMESTAMP(3)-INTERVAL 7 DAY))) + (SELECT COUNT(*) FROM lease_intent i JOIN rental_unit u ON u.id=i.unit_id WHERE u.property_id=#{id} AND i.status IN ('DRAFT','REVIEW','DISPUTED','ACTIVE'))")
+    long protectedUses(long id);
     String PUBLIC_FILTER = " FROM rental_property p JOIN property_revision r ON r.property_id=p.id AND r.revision_number=p.revision_number "
             + "WHERE p.published=TRUE AND p.status='APPROVED' "
             + "AND (#{city}='' OR JSON_UNQUOTE(JSON_EXTRACT(r.snapshot_json,'$.input.city'))=#{city}) "

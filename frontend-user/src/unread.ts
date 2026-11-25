@@ -1,0 +1,38 @@
+import { reactive } from 'vue'
+import { post, request, user } from './api'
+export const unread = reactive({ notifications: 0, messages: 0 })
+let generation = 0
+let ownerId: number | undefined
+/** 失败时不伪造计数，也不阻止主体页面。 */
+export async function refreshUnread() {
+  const current = ++generation,
+    id = user.value?.id
+  if (id !== ownerId) {
+    unread.notifications = 0
+    unread.messages = 0
+    ownerId = id
+  }
+  if (!id) {
+    unread.notifications = 0
+    unread.messages = 0
+    return
+  }
+  try {
+    const value = await request<{ notifications: number; messages: number }>('/api/me/unread-counts')
+    if (current === generation && user.value?.id === id && value) {
+      unread.notifications = value.notifications
+      unread.messages = value.messages
+    }
+  } catch {
+    /* 下次进入页面重新查询。 */
+  }
+}
+/** 只在后端确认本人参与的会话后刷新角标。 */
+export async function readConversation(id: number) {
+  try {
+    await post(`/api/me/conversations/${id}/read`, {})
+    await refreshUnread()
+  } catch {
+    /* 不干扰发送和草稿。 */
+  }
+}

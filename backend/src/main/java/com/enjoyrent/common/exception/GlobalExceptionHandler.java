@@ -3,8 +3,8 @@ package com.enjoyrent.common.exception;
 import com.enjoyrent.common.api.ApiResponse;
 import com.enjoyrent.identity.exception.UsernameAlreadyExistsException;
 import com.enjoyrent.identity.exception.AuthException;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.dao.DataAccessException;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -63,28 +63,29 @@ public class GlobalExceptionHandler {
     }
 
     /**
-     * 将登录或刷新凭证异常转换为HTTP 401统一响应，并禁止缓存认证错误。
+     * 将登录或刷新凭证异常转换为HTTP 401统一响应。
      *
      * @param exception 包含固定业务错误码与提示的认证异常
      * @return HTTP 401及不含敏感凭证的错误响应
      */
     @ExceptionHandler(AuthException.class)
-    public ResponseEntity<ApiResponse<Void>> handleAuth(AuthException exception) {
-        return ResponseEntity.status(401).header("Cache-Control", "no-store")
-                .body(ApiResponse.failure(exception.getCode(), exception.getMessage()));
+    @ResponseStatus(HttpStatus.UNAUTHORIZED)
+    public ApiResponse<Void> handleAuth(AuthException exception) {
+        return ApiResponse.failure(exception.getCode(), exception.getMessage());
     }
 
     /**
      * 保留业务显式指定的HTTP状态，并生成对应的统一业务错误码。
      *
      * @param exception 指定了HTTP状态与错误原因的异常
-     * @return 使用原HTTP状态的统一错误响应
+     * @param response 用于设置异常指定的HTTP状态
+     * @return 统一格式的错误响应体
      */
     @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<ApiResponse<Void>> handleStatus(ResponseStatusException exception) {
+    public ApiResponse<Void> handleStatus(ResponseStatusException exception, HttpServletResponse response) {
         int status = exception.getStatusCode().value();
-        return ResponseEntity.status(status)
-                .body(ApiResponse.failure(status * 100 + 1, exception.getReason()));
+        response.setStatus(status);
+        return ApiResponse.failure(status * 100 + 1, exception.getReason());
     }
 
     /**

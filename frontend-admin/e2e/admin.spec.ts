@@ -1,0 +1,353 @@
+import { test, expect, type Page } from '@playwright/test'
+import { existsSync, readFileSync } from 'node:fs'
+import { mockConversationSocket } from './conversation-fixture'
+
+const user = { id: 99, username: 'desktop_review', roles: ['TENANT', 'OWNER', 'ADMIN', 'CREATOR'] }
+const time = '2026-11-19T04:00:00Z'
+const tinyPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64',
+)
+const photos = ['home-a-photo.jpg', 'home-a-bedroom.jpg', 'home-a-interior.jpg'].map((name) => {
+  const path = `../.local/${name}`
+  return {
+    body: existsSync(path) ? readFileSync(path) : tinyPng,
+    contentType: existsSync(path) ? 'image/jpeg' : 'image/png',
+  }
+})
+const property = {
+  id: 7,
+  version: 2,
+  revisionNumber: 1,
+  rentalMode: 'ROOM',
+  status: 'APPROVED',
+  published: true,
+  title: '阳光花园，明亮舒适的独立房间',
+  city: '杭州',
+  district: '西湖区',
+  community: '阳光花园',
+  address: null,
+  description: '客厅采光充足，生活空间整洁。\n房间独立出租，共享客厅与厨房，可直接与房东沟通看房时间。',
+  ownershipFileId: null,
+  photoFileIds: [11, 21, 31],
+  units: [
+    { id: 101, code: 'ROOM_A', name: '朝南主卧', area: 22, monthlyRentFen: 180000 },
+    { id: 102, code: 'ROOM_B', name: '安静次卧', area: 14.5, monthlyRentFen: 150000 },
+  ],
+  history: [],
+  updatedAt: time,
+}
+const owned = { ...property, address: '示例街道3号2单元（虚构）', ownershipFileId: 91 }
+const application = {
+  id: 3,
+  applicantUserId: 42,
+  legalName: '林女士（示例）',
+  identityFileIds: [91],
+  status: 'PENDING',
+  reviewReason: null,
+  createdAt: time,
+  history: [],
+}
+const coop = {
+  id: 3,
+  unitId: 101,
+  ownerUserId: 99,
+  creatorUserId: 42,
+  arrivalFen: 2000,
+  dealFen: 100000,
+  arrivalFeeFen: 12,
+  arrivalNetFen: 1988,
+  dealFeeFen: 600,
+  dealNetFen: 99400,
+  expiresAt: time,
+  status: 'PENDING',
+  version: 1,
+  reason: '待房东确认合作',
+  rulesVersion: 'v1',
+}
+const post = {
+  id: 5,
+  authorUserId: 42,
+  title: '在城西找到一处安静的住处',
+  body: '采光、公共空间和日常生活便利，是我看房时最关心的事。\n分享这次看房的体验，也欢迎留言交流。',
+  photoFileIds: [11, 21],
+  cooperationId: 3,
+  unitId: 101,
+  propertyId: 7,
+  cardActive: true,
+  status: 'PUBLIC',
+  version: 0,
+  createdAt: time,
+}
+const booking = {
+  id: 8,
+  unitId: 101,
+  propertyId: 7,
+  tenantUserId: 99,
+  ownerUserId: 77,
+  title: property.title,
+  address: null,
+  startsAt: '2026-11-20T06:00:00Z',
+  status: 'ACCEPTED',
+  version: 1,
+  source: null,
+  arrivalReservationId: 1,
+  paymentDeadline: time,
+  paymentStatus: 'NONE',
+  arrivedAt: null,
+  reviewReason: '',
+  createdAt: time,
+}
+
+async function fixture(
+  page: Page,
+  { login = true, contactFailure = false, availabilityFailure = false } = {},
+) {
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  if (login)
+    await page.addInitScript(
+      (person) =>
+        localStorage.setItem(
+          'enjoy-rent.admin.tokens',
+          JSON.stringify({
+            accessToken: 'design-access',
+            refreshToken: 'design-refresh',
+            tokenType: 'Bearer',
+            expiresIn: 900,
+            user: person,
+          }),
+        ),
+      user,
+    )
+  const calls: { path: string; method: string; body: unknown }[] = []
+  await mockConversationSocket(page, user.id, (body) =>
+    calls.push({ path: '/ws/conversations', method: 'WS', body }),
+  )
+  await page.route('**/api/**', async (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = url.pathname
+    const send = (data: unknown, status = 200) =>
+      route.fulfill({
+        status,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          code: status === 200 ? 0 : 50301,
+          message: status === 200 ? '成功' : '服务暂不可用',
+          data,
+        }),
+      })
+    const list = (items: unknown[]) =>
+      send({ items, page: Number(url.searchParams.get('page') ?? 1), size: 10, total: items.length })
+    if (req.method() !== 'GET')
+      calls.push({ path, method: req.method(), body: req.postData() ? req.postDataJSON() : null })
+    if (/^\/api\/files\/\d+\/content$/.test(path))
+      return route.fulfill({
+        status: 200,
+        ...(photos[Math.floor(Number(path.split('/')[3]) / 10) - 1] ?? photos[0]!),
+      })
+    if (path === '/api/me') return send(user)
+    if (path === '/api/auth/login')
+      return send({
+        accessToken: 'design-access',
+        refreshToken: 'design-refresh',
+        tokenType: 'Bearer',
+        expiresIn: 900,
+        user,
+      })
+    if (path === '/api/auth/register' || path === '/api/auth/logout') return send(null)
+    if (path === '/api/properties/7/availability')
+      return availabilityFailure
+        ? send(null, 503)
+        : send([
+            { unitId: 101, status: 'AVAILABLE' },
+            { unitId: 102, status: 'RENTED' },
+          ])
+    if (path === '/api/properties/7') return send(property)
+    if (path === '/api/properties') return list([property])
+    if (path === '/api/owner/properties/7') return send(owned)
+    if (path.endsWith('/revisions'))
+      return list([
+        { revisionNumber: 1, snapshot: { input: { ...owned }, units: property.units }, createdAt: time },
+      ])
+    if (path === '/api/owner/properties')
+      return list([
+        owned,
+        {
+          ...owned,
+          id: 8,
+          title: '城西小筑，整套住房待提交',
+          status: 'DRAFT',
+          published: false,
+          rentalMode: 'WHOLE',
+          units: [{ id: 201, code: 'WHOLE', name: '整套房屋', area: 60, monthlyRentFen: 320000 }],
+        },
+      ])
+    if (path === '/api/admin/owner-applications')
+      return list([application, { ...application, id: 4, applicantUserId: 43, legalName: '周先生（示例）' }])
+    if (path === '/api/owner-applications') return list([])
+    if (path === '/api/admin/properties')
+      return list([
+        { ...owned, status: 'PENDING', published: false },
+        {
+          ...owned,
+          id: 8,
+          title: '城西小筑，安静的整套住房',
+          status: 'PENDING',
+          published: false,
+          rentalMode: 'WHOLE',
+        },
+      ])
+    if (path === '/api/posts' || path === '/api/favorites') return list([post])
+    if (path === '/api/cooperations') return list([coop])
+    if (path === '/api/bookings') return list([booking])
+    if (path === '/api/intents') return list([])
+    if (path === '/api/rewards') return list([])
+    if (path === '/api/wallet')
+      return send({ accountId: 11, currency: 'CNY', availableFen: 800000, frozenFen: 200000, version: 2 })
+    if (path === '/api/wallet/top-up-options') return send({ enabled: false, packages: [] })
+    if (path === '/api/wallet/transactions')
+      return list([
+        {
+          id: 1,
+          kind: 'RESERVE',
+          businessType: 'ARRIVAL_REWARD',
+          businessKey: 'booking:8',
+          amountFen: 200000,
+          availableAfter: 800000,
+          frozenAfter: 200000,
+          note: '预约对应的推广奖励资金预留',
+          createdAt: time,
+          entries: [
+            { bucket: 'AVAILABLE', deltaFen: -200000, balanceAfter: 800000 },
+            { bucket: 'FROZEN', deltaFen: 200000, balanceAfter: 200000 },
+          ],
+        },
+      ])
+    if (path === '/api/wallet/reservations')
+      return list([
+        {
+          id: 3,
+          purpose: 'ARRIVAL_REWARD',
+          businessKey: 'booking:8',
+          amountFen: 200000,
+          status: 'RESERVED',
+          reserveTransactionId: 1,
+          releaseTransactionId: null,
+          createdAt: time,
+          releasedAt: null,
+        },
+      ])
+    if (path === '/api/notifications')
+      return list([
+        {
+          id: 1,
+          title: '房东已接受你的看房预约',
+          subjectType: 'BOOKING',
+          subjectId: 8,
+          createdAt: time,
+          readAt: null,
+        },
+        {
+          id: 2,
+          title: '你的房源资料审核已通过',
+          subjectType: 'PROPERTY',
+          subjectId: 7,
+          createdAt: time,
+          readAt: time,
+        },
+      ])
+    if (path === '/api/conversations' && req.method() === 'POST')
+      return contactFailure ? send(null, 503) : send({ id: 2 })
+    if (path === '/api/conversations')
+      return list([{ id: 2, otherUserId: 42, contextType: 'PROPERTY', contextId: 7, createdAt: time }])
+    if (path === '/api/conversations/2/messages')
+      return list([
+        { id: 2, senderUserId: 99, body: '可以，我们可以在预约中确认具体时间。', createdAt: time },
+        { id: 1, senderUserId: 42, body: '你好，这周六下午方便看房吗？', createdAt: time },
+      ])
+    if (path === '/api/support-cases')
+      return list([
+        {
+          id: 4,
+          reporterUserId: 99,
+          subjectType: 'BOOKING',
+          subjectId: 8,
+          reason: '希望核对预约时间与房东沟通记录。',
+          evidenceFileIds: [],
+          status: 'OPEN',
+          version: 0,
+          resolution: '',
+          createdAt: time,
+        },
+      ])
+    if (path === '/api/deposit-transactions')
+      return list([
+        { id: 1, bookingId: 8, kind: 'PAY', amountFen: 5000, reason: '预约款模拟付款', createdAt: time },
+      ])
+    if (path === '/api/profile') return send({ displayName: '城西租客', bio: '记录我的租房生活。' })
+    if (path === '/api/admin/operation-events')
+      return list([
+        {
+          id: 1,
+          actorUserId: 99,
+          actorKind: 'USER',
+          subjectType: 'PROPERTY',
+          subjectId: 7,
+          action: 'REVIEW',
+          detail: '房源材料审核通过',
+          createdAt: time,
+        },
+      ])
+    return req.method() === 'GET' ? list([]) : send(null)
+  })
+  return calls
+}
+
+async function screenshot(page: Page, name: string) {
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: `../.local/desktop-${name}.png`, fullPage: true })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+}
+
+test.describe('批次三：审核工作台', () => {
+  test('身份申请队列选择、材料预览与必填校验', async ({ page }) => {
+    const calls = await fixture(page)
+    await page.goto('/admin')
+    await expect(page.getByRole('heading', { name: '林女士（示例）', exact: true })).toBeVisible()
+    await screenshot(page, 'admin-identities')
+    await page.getByRole('button', { name: '查看材料 #91' }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.getByRole('button', { name: '关闭预览' }).click()
+    await page.getByRole('button', { name: '通过并授予房东身份' }).click()
+    await expect(page.getByRole('alert')).toHaveText('请填写审核说明')
+    await page.getByLabel('审核说明', { exact: true }).fill('材料姓名与申请姓名一致')
+    await page.getByRole('button', { name: '通过并授予房东身份' }).click()
+    await expect(page.getByRole('alert')).toContainText('18位身份证号码')
+    await page.getByRole('button', { name: /周先生（示例）/ }).click()
+    await expect(page.getByRole('heading', { name: '周先生（示例）', exact: true })).toBeVisible()
+    await expect(page.getByLabel('审核说明', { exact: true })).toHaveValue('')
+    await page.getByRole('button', { name: /林女士（示例）/ }).click()
+    await expect(page.getByLabel('审核说明', { exact: true })).toHaveValue('材料姓名与申请姓名一致')
+    expect(calls.filter((call) => call.path.endsWith('/review'))).toHaveLength(0)
+  })
+  test('房源审核展示私有地址且提交所见版本与结论', async ({ page }) => {
+    const calls = await fixture(page)
+    await page.goto('/admin')
+    await page.getByRole('button', { name: '房源资料', exact: true }).click()
+    await expect(page.getByRole('heading', { name: property.title, exact: true })).toBeVisible()
+    await expect(page.getByText('杭州 西湖区 阳光花园 示例街道3号2单元（虚构）')).toBeVisible()
+    await screenshot(page, 'admin-properties')
+    await page.getByLabel('审核说明', { exact: true }).fill('产权材料仍需补充，请房东补齐后重新提交。')
+    page.on('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: '拒绝此版本', exact: true }).click()
+    await expect
+      .poll(() => calls.filter((call) => call.path === '/api/admin/properties/7/review').length)
+      .toBe(1)
+    expect(calls.find((call) => call.path === '/api/admin/properties/7/review')!.body).toMatchObject({
+      version: 2,
+      approve: false,
+      reason: '产权材料仍需补充，请房东补齐后重新提交。',
+    })
+  })
+})

@@ -1,0 +1,16 @@
+# 管理端独立域名示例；与用户端共用后端，不表示已配置公网域名和HTTPS。
+server {
+    listen 80;
+    server_name admin.enjoy-rent.local;
+    root /srv/enjoy-rent/frontend-admin;
+    index index.html;
+    client_max_body_size 6m;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Content-Security-Policy "default-src 'self'; img-src 'self' blob:; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; object-src 'none'" always;
+    location /api/ {
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+    }
+    location / { try_files $uri $uri/ /index.html; }
+}

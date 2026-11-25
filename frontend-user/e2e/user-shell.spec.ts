@@ -1,0 +1,297 @@
+import { test, expect, type Page } from '@playwright/test'
+const person = { id: 42, username: '小林同学', roles: ['TENANT'] }
+const time = '2026-11-24T08:00:00Z'
+const postItem = {
+  id: 5,
+  authorUserId: 42,
+  title: '在窗边，收藏一点阳光',
+  body: '分享我的租住日常，周末整理了家里的小角落。',
+  photoFileIds: [],
+  cooperationId: null,
+  unitId: null,
+  propertyId: null,
+  cardActive: false,
+  status: 'PUBLIC',
+  version: 0,
+  createdAt: time,
+}
+const home = {
+  id: 7,
+  title: '朝南明亮的小家',
+  city: '杭州',
+  district: '西湖区',
+  community: '向阳里',
+  rentalMode: 'WHOLE',
+  description: '周末可以提前预约。',
+  photoFileIds: [],
+  units: [{ id: 71, code: 'WHOLE', name: '整套', area: 60, monthlyRentFen: 320000 }],
+  history: [],
+  status: 'APPROVED',
+  published: true,
+  version: 1,
+  revisionNumber: 1,
+}
+async function fixture(page: Page, roles = ['TENANT']) {
+  const viewer = { ...person, roles },
+    writes: { path: string; body: any; method: string }[] = [],
+    queries: URL[] = []
+  await page.addInitScript(
+    (user) =>
+      localStorage.setItem(
+        'enjoy-rent.tokens',
+        JSON.stringify({ accessToken: 'fixture-access', refreshToken: 'fixture-refresh', user }),
+      ),
+    viewer,
+  )
+  await page.route('**/api/**', (route) => {
+    const req = route.request(),
+      url = new URL(req.url()),
+      path = url.pathname
+    queries.push(url)
+    if (req.method() !== 'GET')
+      writes.push({ path, method: req.method(), body: req.postData() ? req.postDataJSON() : null })
+    const send = (data: unknown) => route.fulfill({ json: { code: 0, message: '成功', data } })
+    const list = (items: unknown[]) =>
+      send({ items, total: items.length, page: Number(url.searchParams.get('page') || 1), size: 12 })
+    if (path === '/api/discovery/location/status') return send({ enabled: false })
+    if (path === '/api/discovery/posts')
+      return list([
+        {
+          ...postItem,
+          id: 6,
+          title: '散步经过的一处好房',
+          cooperationId: 1,
+          propertyId: 7,
+          cardActive: true,
+          photoFileIds: [11],
+        },
+      ])
+    if (path === '/api/me') return send(viewer)
+    if (path === '/api/me/creator-enrollment' && req.method() === 'POST') {
+      viewer.roles = [...new Set([...viewer.roles, 'CREATOR'])]
+      return send(null)
+    }
+    if (path === '/api/me/unread-counts') return send({ notifications: 3, messages: 2 })
+    if (path === '/api/posts')
+      return req.method() === 'POST'
+        ? send(postItem)
+        : list([
+            postItem,
+            {
+              ...postItem,
+              id: 6,
+              authorUserId: 99,
+              title: '散步经过的一处好房',
+              cooperationId: 1,
+              propertyId: 7,
+              cardActive: true,
+            },
+          ])
+    if (/^\/api\/posts\/\d+$/.test(path)) return send(postItem)
+    if (path === '/api/me/posts') return list([postItem])
+    if (path === '/api/profile') return send({ displayName: '小林同学', bio: '喜欢有阳光的日常。' })
+    if (path === '/api/favorites') return list([postItem])
+    if (path === '/api/me/favorite-properties') return list([home])
+    if (path === '/api/properties') return list([home])
+    if (path === '/api/owner/properties') return list([home])
+    if (
+      path === '/api/cooperations' ||
+      path === '/api/bookings' ||
+      path === '/api/intents' ||
+      path === '/api/rewards' ||
+      path === '/api/contracts' ||
+      path === '/api/owner-applications'
+    )
+      return list([])
+    if (path === '/api/wallet/top-up-options') return send({ enabled: false, packages: [] })
+    return send(null)
+  })
+  return { writes, queries }
+}
+test('首页包含用户及推广帖子，找房只展示推广帖，主导航只有六项', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/')
+  const nav = page.getByRole('navigation', { name: '主导航', exact: true })
+  await expect(nav.locator(':scope > a, :scope > button')).toHaveCount(6)
+  await expect(page.getByRole('button', { name: '阅读帖子：在窗边，收藏一点阳光' })).toBeVisible()
+  await expect(page.getByText('推广帖', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('3条未读通知')).toBeVisible()
+  await expect(page.getByLabel('2个未读会话')).toBeVisible()
+  await page.getByRole('button', { name: '阅读帖子：在窗边，收藏一点阳光' }).click()
+  await expect(page.getByRole('dialog')).toContainText(postItem.body)
+  await page.getByRole('button', { name: '关闭帖子详情' }).click()
+  await page.screenshot({ path: '../docs/designs/enjoy-rent-home-desktop.png', animations: 'disabled' })
+  await page.getByRole('link', { name: '找房', exact: true }).click()
+  await expect(page.getByRole('region', { name: '推荐内容', exact: true })).toContainText(
+    '散步经过的一处好房',
+  )
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+test('我的悬浮到浮层不消失，Escape回到触发项，更多固定在窗口内且只开一个', async ({ page }) => {
+  await fixture(page, ['TENANT', 'OWNER'])
+  await page.goto('/')
+  const mine = page.getByRole('button', { name: '我的', exact: true }),
+    more = page.getByRole('button', { name: '更多', exact: true })
+  await mine.hover()
+  const personal = page.getByRole('navigation', { name: '个人菜单', exact: true })
+  await personal.getByRole('link', { name: '我的收藏', exact: true }).hover()
+  await expect(personal).toBeVisible()
+  await page.screenshot({ path: '../docs/designs/enjoy-rent-user-menu-desktop.png', animations: 'disabled' })
+  await page.keyboard.press('Escape')
+  await expect(personal).toHaveCount(0)
+  await expect(mine).toBeFocused()
+  await mine.press('Enter')
+  await expect(personal).toBeVisible()
+  await more.hover()
+  await expect(personal).toHaveCount(0)
+  const popup = page.getByRole('navigation', { name: '更多菜单', exact: true })
+  await expect(popup.getByRole('link', { name: '房东工作台' })).toBeVisible()
+  const box = await popup.boundingBox()
+  expect(box!.y).toBeGreaterThanOrEqual(0)
+  expect(box!.y + box!.height).toBeLessThanOrEqual(1040)
+  await page.screenshot({ path: '../docs/designs/enjoy-rent-user-more-desktop.png', animations: 'disabled' })
+  await page.getByRole('heading', { name: '发现生活里的好去处' }).click()
+  await expect(popup).toHaveCount(0)
+})
+test('普通用户可以发布管理帖子，房东管理入口及直接访问仍受限制', async ({ page }) => {
+  const api = await fixture(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '更多', exact: true }).hover()
+  await expect(page.getByRole('link', { name: '房东认证', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '房东工作台', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: '申请成为创作者', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '创作者工作台', exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: '申请成为创作者', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '申请成为创作者', exact: true })).toBeVisible()
+  await page.goto('/me')
+  await expect(page.getByRole('heading', { name: postItem.title, exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '发布帖子', exact: true }).first().click()
+  await page.getByLabel('标题', { exact: true }).fill('周末的日常')
+  await page.getByLabel('分享内容', { exact: true }).fill('记录租住生活里的小片段。')
+  await page.getByLabel('省份', { exact: true }).fill('浙江省')
+  await page.getByRole('main').getByLabel('城市', { exact: true }).fill('杭州市')
+  await page.getByLabel('区县', { exact: true }).fill('西湖区')
+  await expect(page.getByLabel('关联推广房源')).toHaveCount(0)
+  await page.getByRole('button', { name: '发布帖子', exact: true }).click()
+  await expect(page).toHaveURL('/posts/5')
+  expect(api.writes.find((x) => x.path === '/api/posts')!.body.cooperationId).toBeNull()
+  await page.goto('/owner/properties/new')
+  await expect(page).toHaveURL('/owner-application')
+})
+test('未开通用户从更多申请成为创作者，成功后进入工作台并更新菜单', async ({ page }) => {
+  const api = await fixture(page)
+  await page.goto('/')
+  await page.getByRole('button', { name: '更多', exact: true }).hover()
+  await expect(page.getByRole('link', { name: '创作者工作台', exact: true })).toHaveCount(0)
+  await page.getByRole('link', { name: '申请成为创作者', exact: true }).click()
+  await expect(page).toHaveURL('/creator-application')
+  await expect(page.getByRole('heading', { name: '申请成为创作者', exact: true })).toBeVisible()
+  expect(api.writes.filter((x) => x.path === '/api/me/creator-enrollment')).toHaveLength(0)
+  await page.getByLabel('展示名称', { exact: true }).fill('示例创作者')
+  await page.getByLabel('个人介绍', { exact: true }).fill('分享租住生活。')
+  await page.getByRole('checkbox', { name: /我确认：只推广已授权房源/ }).check()
+  await page.screenshot({ path: '../.local/creator-application.png', animations: 'disabled' })
+  await page.getByRole('button', { name: '确认申请', exact: true }).click()
+  await expect(page).toHaveURL('/creator/cooperations')
+  await expect(page.getByText('申请推广合作', { exact: true })).toBeVisible()
+  expect(api.writes.find((x) => x.path === '/api/me/creator-enrollment')).toMatchObject({
+    method: 'POST',
+    body: { displayName: '示例创作者', bio: '分享租住生活。', agreeRules: true },
+  })
+  await page.getByRole('button', { name: '更多', exact: true }).hover()
+  await expect(page.getByRole('link', { name: '创作者工作台', exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: '申请成为创作者', exact: true })).toHaveCount(0)
+})
+test('已开通创作者可展开推广合作表单并提交报价', async ({ page }) => {
+  const api = await fixture(page, ['TENANT', 'CREATOR'])
+  await page.goto('/creator-application')
+  await expect(page).toHaveURL('/creator/cooperations')
+  await expect(page.getByText('开通创作者身份', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('申请推广合作', { exact: true })).toBeVisible()
+  await page.getByText('申请推广合作', { exact: true }).click()
+  await page.getByLabel('出租对象编号', { exact: true }).fill('71')
+  await page.getByLabel('到场奖励（元）', { exact: true }).fill('20')
+  await page.getByLabel('独立成交奖励（元）', { exact: true }).fill('1000')
+  await page.getByLabel('授权到期时间', { exact: true }).fill('2026-12-01T18:00')
+  await page.screenshot({ path: '../.local/creator-cooperation-fixed.png', animations: 'disabled' })
+  await page.getByRole('button', { name: '提交报价', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('操作已完成')
+  expect(api.writes.find((x) => x.path === '/api/cooperations')).toMatchObject({
+    method: 'POST',
+    body: { unitId: 71, arrivalFen: 2000, dealFen: 100000, requestId: expect.any(String) },
+  })
+})
+for (const roles of [['TENANT'], ['TENANT', 'OWNER']]) {
+  test(`${roles.join('+')} 无创作者角色时直接访问工作台各栏目均转入申请页`, async ({ page }) => {
+    const api = await fixture(page, roles)
+    for (const path of ['/creator', '/creator/cooperations', '/creator/rewards', '/creator/wallet']) {
+      await page.goto(path)
+      await expect(page).toHaveURL('/creator-application')
+      await expect(page.getByRole('heading', { name: '申请成为创作者', exact: true })).toBeVisible()
+    }
+    expect(
+      api.queries.some((x) => ['/api/cooperations', '/api/rewards', '/api/wallet'].includes(x.pathname)),
+    ).toBe(false)
+    expect(api.writes).toHaveLength(0)
+  })
+}
+test('申请入口要求登录，申请失败不更新角色或进入工作台', async ({ page }) => {
+  await page.goto('/creator-application')
+  await expect(page).toHaveURL('/login?redirect=/creator-application')
+  await fixture(page)
+  await page.route('**/api/me/creator-enrollment', (route) =>
+    route.fulfill({
+      status: 503,
+      json: { code: 50301, message: '服务暂不可用，请稍后重试', data: null },
+    }),
+  )
+  await page.goto('/creator-application')
+  await page.getByLabel('展示名称', { exact: true }).fill('示例创作者')
+  await page.getByRole('checkbox', { name: /我确认：只推广已授权房源/ }).check()
+  await page.getByRole('button', { name: '确认申请', exact: true }).click()
+  await expect(page.getByRole('alert')).toHaveText('服务暂不可用，请稍后重试')
+  await expect(page).toHaveURL('/creator-application')
+  await page.getByRole('button', { name: '更多', exact: true }).hover()
+  await expect(page.getByRole('link', { name: '申请成为创作者', exact: true })).toBeVisible()
+})
+test('收藏分帖子和房源，订单按租客视角查询，工作台另按房东视角查询', async ({ page }) => {
+  const api = await fixture(page, ['TENANT', 'OWNER'])
+  await page.goto('/favorites')
+  await expect(page.getByRole('heading', { name: postItem.title, exact: true })).toBeVisible()
+  await page.getByRole('button', { name: '房源', exact: true }).click()
+  await expect(page.getByRole('heading', { name: home.title, exact: true })).toBeVisible()
+  await page.goto('/orders')
+  await expect(page.getByRole('heading', { name: '我的订单', exact: true })).toBeVisible()
+  await expect
+    .poll(() =>
+      api.queries.some(
+        (x) => x.pathname === '/api/bookings' && x.searchParams.get('perspective') === 'tenant',
+      ),
+    )
+    .toBe(true)
+  await page.getByRole('button', { name: '租赁订单', exact: true }).click()
+  await expect
+    .poll(() =>
+      api.queries.some(
+        (x) => x.pathname === '/api/contracts' && x.searchParams.get('perspective') === 'tenant',
+      ),
+    )
+    .toBe(true)
+  await page.goto('/owner/bookings')
+  await expect
+    .poll(() =>
+      api.queries.some(
+        (x) => x.pathname === '/api/bookings' && x.searchParams.get('perspective') === 'owner',
+      ),
+    )
+    .toBe(true)
+})
+test('用户端即使有管理员角色，也没有审核入口或管理接口调用', async ({ page }) => {
+  const api = await fixture(page, ['TENANT', 'OWNER', 'ADMIN'])
+  await page.goto('/owner/properties')
+  await page.getByRole('button', { name: '更多', exact: true }).hover()
+  await expect(page.getByRole('link', { name: /审核|管理端|审计/ })).toHaveCount(0)
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: '这个页面还没有入住' })).toBeVisible()
+  expect(api.queries.filter((x) => x.pathname.startsWith('/api/admin/'))).toHaveLength(0)
+})

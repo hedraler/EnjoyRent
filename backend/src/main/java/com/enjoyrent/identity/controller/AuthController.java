@@ -29,9 +29,7 @@ public class AuthController {
      */
     @PostMapping("/register")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<RegisterResponse> register(
-            @Valid @RequestBody RegisterRequest request
-    ) {
+    public ApiResponse<RegisterResponse> register(@Valid @RequestBody RegisterRequest request) {
         RegisterResponse response = authService.register(request);
         return ApiResponse.success(response);
     }

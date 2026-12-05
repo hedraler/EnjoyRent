@@ -83,7 +83,7 @@ async function submit() {
             </svg>
             <div>
               <dt>房东认证与发布</dt>
-              <dd>完成身份审核后，创建并管理自己的房源。</dd>
+              <dd>身份和首套住房审核通过后，即可发布房源。</dd>
             </div>
           </div>
         </dl>

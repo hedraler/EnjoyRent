@@ -8,10 +8,10 @@ spring:
       max-request-size: 6MB
 
   datasource:
-    # Java 运行在 Windows 上，连接宿主机映射端口 13306。
-    # sslMode、allowPublicKeyRetrieval 仅用于当前本机开发环境。
+    # Windows 后端通过虚拟机发布的 13306 端口连接开发库。
+    # sslMode、allowPublicKeyRetrieval 用于当前开发私网。
     # 驱动按 UTC 处理连接时区，并将数据库连接的会话时区设置为 UTC。
-    url: "jdbc:mysql://127.0.0.1:13306/${MYSQL_DATABASE:enjoy_rent}?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=5000&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+    url: "jdbc:mysql://${app.infra.host}:13306/${MYSQL_DATABASE:enjoy_rent}?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=5000&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
     username: ${MYSQL_USER:enjoy_rent_app}
 
     # 从运行环境读取密码，不将密码直接写入配置文件。
@@ -24,7 +24,7 @@ spring:
 
   data:
     redis:
-      host: 127.0.0.1
+      host: ${app.infra.host}
       port: 16379
       connect-timeout: 2s
       timeout: 2s
@@ -54,16 +54,55 @@ management:
             - redis
 
 app:
+  phase3:
+    enabled: ${PHASE3_ENABLED:false}
+    send-window-seconds: ${WORKFLOW_TIMER_WINDOW_SECONDS:86400}
+    topic:
+      social: ${SOCIAL_EVENTS_TOPIC:enjoy-rent-social-events}
+      post: ${POST_EVENTS_TOPIC:enjoy-rent-post-events}
+      workflow: ${WORKFLOW_DUE_TOPIC:enjoy-rent-workflow-due}
+  business-cache:
+    mode: ${BUSINESS_CACHE_MODE:TWO_LEVEL}
+    redis-prefix: "${BUSINESS_CACHE_REDIS_PREFIX:enjoy-rent:biz:v1:}"
+    max-fallback-loads: ${BUSINESS_CACHE_MAX_FALLBACK_LOADS:2}
+    hot-ids: "${BUSINESS_CACHE_HOT_IDS:}"
+    warmup-enabled: ${BUSINESS_CACHE_WARMUP_ENABLED:false}
+    public-miss-limit-enabled: ${BUSINESS_CACHE_PUBLIC_MISS_LIMIT_ENABLED:true}
+  cache:
+    property-events:
+      enabled: ${PROPERTY_EVENTS_ENABLED:false}
+      topic: ${PROPERTY_EVENTS_TOPIC:enjoy-rent-property-events}
+      group: ${PROPERTY_EVENTS_GROUP:enjoy-rent-property-bloom-v2}
+    property-bloom:
+      # 在所有房源写入端部署共享锁协议并结束旧事务后，再开启判否。
+      enabled: ${PROPERTY_BLOOM_ENABLED:false}
+      mode: ${PROPERTY_BLOOM_MODE:}
+      expected-insertions: ${PROPERTY_BLOOM_CAPACITY:100000}
+      probability: ${PROPERTY_BLOOM_PROBABILITY:0.01}
+      build-lease: ${PROPERTY_BLOOM_BUILD_LEASE:30m}
+      retire-grace: ${PROPERTY_BLOOM_RETIRE_GRACE:10m}
+      maintenance-enabled: ${PROPERTY_BLOOM_MAINTENANCE_ENABLED:true}
+      interval-ms: ${PROPERTY_BLOOM_INTERVAL_MS:60000}
+      batch-size: ${PROPERTY_BLOOM_BATCH_SIZE:256}
+      bitmap-bytes: ${PROPERTY_BLOOM_BITMAP_BYTES:119816}
+      hashes: ${PROPERTY_BLOOM_HASHES:7}
+  infra:
+    # MySQL、Redis 和 RocketMQ 共用的 Docker 虚拟机内网 IP。
+    host: 192.168.100.90
   location:
     amap-key: ${AMAP_WEB_SERVICE_KEY:}
   conversations:
     allowed-origins: ${WS_ALLOWED_ORIGINS:http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:4173,http://localhost:4173}
   booking:
     jobs-enabled: true
-    mq-enabled: ${BOOKING_MQ_ENABLED:false}
-    namesrv: ${ROCKETMQ_NAMESRV:127.0.0.1:9876}
+    mq-enabled: ${BOOKING_MQ_ENABLED:true}
+    async-accept-notice-enabled: ${BOOKING_ASYNC_ACCEPT_NOTICE:true}
+    namesrv: "${ROCKETMQ_NAMESRV:${app.infra.host}:9876}"
     topic: ${BOOKING_MQ_TOPIC:enjoy-rent-booking-payment-timeout}
     group-prefix: ${BOOKING_MQ_GROUP:enjoy-rent-booking-v1}
+    notice-topic: ${BOOKING_NOTICE_TOPIC:enjoy-rent-booking-events}
+    notice-group: ${BOOKING_NOTICE_GROUP:enjoy-rent-business-notice-v1}
+    notice-consumer-enabled: ${BOOKING_NOTICE_CONSUMER_ENABLED:true}
   owner:
     identity-key-file: ${OWNER_IDENTITY_KEY_FILE:.local/keys/owner-identity.key}
   files:

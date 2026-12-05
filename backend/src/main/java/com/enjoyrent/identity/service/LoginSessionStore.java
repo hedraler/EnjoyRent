@@ -1,10 +1,13 @@
 package com.enjoyrent.identity.service;
 
 import com.enjoyrent.identity.config.JwtProperties;
+import com.enjoyrent.infrastructure.cache.CacheMasterFence;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 import java.time.Duration;
 import java.util.List;
@@ -19,15 +22,19 @@ import java.util.List;
 public class LoginSessionStore {
     private final StringRedisTemplate redis;
     private final JwtProperties properties;
+    @Autowired(required = false)
+    private CacheMasterFence fence;
+    private static final String GUARD = CacheMasterFence.LUA_GUARD
+            + "if not permitted(ARGV[#ARGV]) then return redis.error_reply('SESSION_PRIMARY_CHANGED') end\n";
 
-    private static final DefaultRedisScript<Long> CREATE = new DefaultRedisScript<>("""
+    private static final DefaultRedisScript<Long> CREATE = new DefaultRedisScript<>(GUARD + """
             if redis.call('EXISTS', KEYS[1]) == 1 then return 0 end
             redis.call('HSET', KEYS[1], 'uid', ARGV[1], 'refresh', ARGV[2])
             redis.call('PEXPIRE', KEYS[1], ARGV[3])
             return 1
             """, Long.class);
 
-    private static final DefaultRedisScript<String> ROTATE = new DefaultRedisScript<>("""
+    private static final DefaultRedisScript<String> ROTATE = new DefaultRedisScript<>(GUARD + """
             local uid = redis.call('HGET', KEYS[1], 'uid')
             if not uid then return '' end
             if redis.call('HGET', KEYS[1], 'refresh') ~= ARGV[1] then
@@ -37,6 +44,9 @@ public class LoginSessionStore {
             redis.call('HSET', KEYS[1], 'refresh', ARGV[2])
             return uid
             """, String.class);
+    private static final DefaultRedisScript<String> OWNER = new DefaultRedisScript<>(GUARD + "return redis.call('HGET',KEYS[1],'uid')", String.class);
+    private static final DefaultRedisScript<Long> REVOKE = new DefaultRedisScript<>(GUARD + "return redis.call('DEL',KEYS[1])", Long.class);
+    private static final DefaultRedisScript<Long> REMAINING = new DefaultRedisScript<>(GUARD + "return redis.call('PTTL',KEYS[1])", Long.class);
 
     /**
      * 原子创建登录记录及其过期时间，保存用户ID和刷新凭证哈希，不保存明文刷新凭证。
@@ -48,8 +58,9 @@ public class LoginSessionStore {
      * @throws IllegalStateException 登录标识已存在或脚本未确认创建成功
      */
     public void create(String sid, long userId, String refreshHash, Duration ttl) {
-        Long result = redis.execute(CREATE, List.of(key(sid)), Long.toString(userId),
-                refreshHash, Long.toString(ttl.toMillis()));
+        var login = session(sid);
+        Long result = redis.execute(CREATE, List.of(login.key()), Long.toString(userId),
+                refreshHash, Long.toString(ttl.toMillis()), login.runId());
         if (!Long.valueOf(1).equals(result)) {
             throw new IllegalStateException("创建登录状态失败");
         }
@@ -65,7 +76,8 @@ public class LoginSessionStore {
      * @return 校验成功时返回用户ID字符串，否则为空字符串
      */
     public String rotate(String sid, String oldHash, String newHash) {
-        return redis.execute(ROTATE, List.of(key(sid)), oldHash, newHash);
+        var login = session(sid);
+        return redis.execute(ROTATE, List.of(login.key()), oldHash, newHash, login.runId());
     }
 
     /**
@@ -76,7 +88,9 @@ public class LoginSessionStore {
      * @return 登录记录属于该用户且仍存在时为true
      */
     public boolean active(String sid, long userId) {
-        Object owner = redis.opsForHash().get(key(sid), "uid");
+        var login = session(sid);
+        Object owner = login.runId().isEmpty() ? redis.opsForHash().get(login.key(), "uid")
+                : redis.execute(OWNER, List.of(login.key()), login.runId());
         return Long.toString(userId).equals(owner);
     }
 
@@ -86,7 +100,9 @@ public class LoginSessionStore {
      * @param sid 要撤销的登录标识
      */
     public void revoke(String sid) {
-        redis.delete(key(sid));
+        var login = session(sid);
+        if (login.runId().isEmpty()) redis.delete(login.key());
+        else redis.execute(REVOKE, List.of(login.key()), login.runId());
     }
 
     /**
@@ -96,7 +112,9 @@ public class LoginSessionStore {
      * @return 剩余时长；记录不存在、无有效TTL或已过期时返回零
      */
     public Duration remaining(String sid) {
-        Long milliseconds = redis.getExpire(key(sid), java.util.concurrent.TimeUnit.MILLISECONDS);
+        var login = session(sid);
+        Long milliseconds = login.runId().isEmpty() ? redis.getExpire(login.key(), java.util.concurrent.TimeUnit.MILLISECONDS)
+                : redis.execute(REMAINING, List.of(login.key()), login.runId());
         return Duration.ofMillis(milliseconds == null ? 0 : Math.max(0, milliseconds));
     }
 
@@ -106,7 +124,12 @@ public class LoginSessionStore {
      * @param sid 本次登录唯一标识
      * @return 当前项目命名空间内的登录记录键
      */
-    private String key(String sid) {
-        return properties.redisNamespace() + ":login:{" + sid + "}";
+    private record Session(String key, String runId) {}
+
+    private Session session(String sid) {
+        String suffix = ":login:{" + sid + "}";
+        if (fence == null || !fence.managed()) return new Session(properties.redisNamespace() + suffix, "");
+        var permit = fence.current().orElseThrow(() -> new DataAccessResourceFailureException("登录状态待核对"));
+        return new Session(properties.redisNamespace() + ":" + permit.token() + suffix, permit.runId());
     }
 }

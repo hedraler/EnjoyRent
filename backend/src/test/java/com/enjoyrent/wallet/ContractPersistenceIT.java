@@ -4,7 +4,10 @@ import com.enjoyrent.booking.dto.BookingContracts.*;
 import com.enjoyrent.booking.dto.ContractContracts.*;
 import com.enjoyrent.booking.service.*;
 import com.enjoyrent.common.security.BusinessActor;
-import com.enjoyrent.promotion.*;
+import com.enjoyrent.owner.workspace.OwnerWorkspaceService;
+import com.enjoyrent.promotion.dto.*;
+import com.enjoyrent.promotion.service.*;
+import com.enjoyrent.support.notice.BusinessNoticeService;
 import com.enjoyrent.wallet.dto.WalletContracts.TopUp;
 import com.enjoyrent.wallet.service.WalletDemoService;
 import org.junit.jupiter.api.*;
@@ -22,13 +25,16 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.*;
 
 /** 在随机独立MySQL库验证合同签署、日历分期和租金支付。覆盖真实角色、幂等、并发与整笔事务回滚，不启动HTTP服务器或操作业务库。 */
-@SpringJUnitConfig(WorkflowPersistenceIT.Config.class)
+@SpringJUnitConfig({WorkflowPersistenceIT.Config.class, BusinessNoticeService.class, OwnerWorkspaceService.class})
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class ContractPersistenceIT {
     @Autowired ContractService contracts;
+    @Autowired BusinessNoticeService inbox;
+    @Autowired OwnerWorkspaceService workspace;
     @Autowired RentService rents;
     @Autowired BookingService bookings;
     @Autowired LeaseService leases;
+    @Autowired RewardService rewardService;
     @Autowired PromotionService promotion;
     @Autowired WalletDemoService demo;
     @Autowired DataSource source;
@@ -92,6 +98,12 @@ class ContractPersistenceIT {
     /** 合同仅向双方和管理员开放，只有指定租客可签署付款，合同摘要也必须一致。 */
     @Test void signaturesAndPaymentsCannotBeForged(){
         Contract contract=invite(arrived(false),3,1,100000);
+        long billId = contract.bills().getFirst().id();
+        Contract tenantBill = contracts.tenantBill(billId, tenant);
+        assertThat(tenantBill.id()).isEqualTo(contract.id());
+        assertThat(tenantBill.home().title()).isEqualTo("合同测试房源");
+        status(404, () -> contracts.tenantBill(billId, owner));
+        status(404, () -> contracts.tenantBill(billId, other));
         status(404,()->contracts.detail(contract.id(),other));assertThat(contracts.list(other,1,10).total()).isZero();
         status(404,()->contracts.sign(contract.id(),new Sign(contract.version(),contract.bodySha256()),owner));
         status(409,()->contracts.sign(contract.id(),new Sign(contract.version(),"0".repeat(64)),tenant));
@@ -146,8 +158,17 @@ class ContractPersistenceIT {
             var b=pool.submit(()->{start.await();bookings.refundDue(signed.bookingId());return true;});start.countDown();
             Contract paid=a.get(10,TimeUnit.SECONDS);b.get(10,TimeUnit.SECONDS);
             String status=bookings.detail(signed.bookingId(),tenant).paymentStatus();
+            assertThat(status).isIn("REFUNDED","RENT_CREDIT");
+            assertThat(count("""
+                    SELECT COUNT(*) FROM deposit_transaction t JOIN deposit_entry e ON e.transaction_id=t.id
+                    WHERE t.booking_id=? AND t.kind IN ('REFUND','RENT_CREDIT')
+                      AND e.kind=t.kind AND e.amount_fen=t.amount_fen AND t.amount_fen=5000
+                    """, signed.bookingId())).isOne();
+            assertThat(count("SELECT COUNT(*) FROM deposit_transaction WHERE booking_id=? AND kind<>'PAY'", signed.bookingId())).isOne();
             assertThat(paid.bills().getFirst().creditFen()).isEqualTo(status.equals("REFUNDED")?0:5000);
             assertThat(paid.bills().getFirst().paidFen()).isEqualTo(status.equals("REFUNDED")?100000:95000);
+            System.out.printf("WORKFLOW_REFUND_CREDIT disposal=%s dispositionRows=1 amountFen=5000 firstRentPaidFen=%d%n",
+                    status,paid.bills().getFirst().paidFen());
         }
     }
 
@@ -188,9 +209,153 @@ class ContractPersistenceIT {
         Contract paid=rents.pay(sign(invite(arrived(false),3,1,100000)).bills().getFirst().id(),new Pay(UUID.randomUUID()),tenant);long bill=paid.bills().get(1).id();
         jdbc.update("UPDATE rent_bill SET due_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?",bill);rents.remind(bill);rents.remind(bill);
         assertThat(count("SELECT COUNT(*) FROM operation_event WHERE subject_type='RENT_BILL' AND subject_id=? AND action='DUE'",bill)).isEqualTo(1);
-        jdbc.update("UPDATE lease_contract SET start_date=DATE(UTC_TIMESTAMP())-INTERVAL 4 MONTH,end_date=DATE(UTC_TIMESTAMP())-INTERVAL 1 DAY WHERE id=?",paid.id());rents.endDue(paid.id());rents.endDue(paid.id());
+        assertThat(count("SELECT COUNT(*) FROM rent_bill WHERE id=? AND status='PENDING' AND notified_at IS NOT NULL",bill)).isOne();
+        LocalDate today = LocalDate.now(ContractService.RENT_ZONE);
+        jdbc.update("UPDATE lease_contract SET start_date=?,end_date=? WHERE id=?",java.sql.Date.valueOf(today.minusMonths(4)),java.sql.Date.valueOf(today.plusDays(1)),paid.id());
+        rents.endDue(paid.id());
+        assertThat(contracts.detail(paid.id(),owner).status()).isEqualTo("ACTIVE");
+        jdbc.update("UPDATE lease_contract SET end_date=? WHERE id=?",java.sql.Date.valueOf(today),paid.id());
+        rents.endDue(paid.id());rents.endDue(paid.id());
         assertThat(contracts.detail(paid.id(),owner).status()).isEqualTo("ENDED");assertThat(leases.detail(paid.intentId(),owner).status()).isEqualTo("ENDED");
         assertThat(bookings.availability(property).getFirst().status()).isEqualTo("AVAILABLE");
+        assertThat(count("SELECT COUNT(*) FROM rent_bill WHERE contract_id=?",paid.id())).isEqualTo(3);
+        assertThat(count("SELECT COUNT(*) FROM rent_payment WHERE bill_id=?",paid.bills().getFirst().id())).isOne();
+    }
+
+    /** 同一事件的标题保留原意，只有该租客可读取关联记录；首期抵扣发生变化时拒绝过时确认。 */
+    @Test void businessLettersKeepTheirEventAndResolveOnlyTheRecipientsCurrentRecord(){
+        Contract invited=invite(arrived(true),3,1,100000);
+        var before=inbox.inbox(tenant,1,50,true);
+        var invitation=before.items().stream().filter(n->n.title().equals("收到租赁合同签署邀请")).findFirst().orElseThrow();
+        assertThat(invitation.intro()).isEqualTo("您有来自【合同测试房源】的合同签署邀请");
+        assertThat(inbox.detail(invitation.id(),tenant).contract().id()).isEqualTo(invited.id());
+        assertThat(before.total()).isEqualTo(before.unreadTotal());
+        jdbc.update("UPDATE notification SET read_at=UTC_TIMESTAMP(3) WHERE id=?",invitation.id());
+        assertThat(inbox.inbox(tenant,1,1,true).total()).isEqualTo(before.total()-1);
+        assertThat(inbox.inbox(tenant,1,1,false).total()).isEqualTo(before.total());
+        for(var actor:List.of(owner,creator)){
+            var item=inbox.inbox(actor,1,50,false).items().getFirst();
+            assertThat(item.workspace()).isEqualTo(actor==owner?"房东工作台":"创作者工作台");
+            assertThat(item.kind()).isEqualTo("WORKSPACE");
+            status(404,()->inbox.detail(item.id(),actor));
+        }
+        status(404,()->inbox.detail(invitation.id(),other));
+        sign(invited);
+        assertThat(inbox.detail(invitation.id(),tenant).contract().status()).isEqualTo("SIGNED");
+        status(409,()->rents.pay(invited.bills().getFirst().id(),new Pay(UUID.randomUUID(), false),tenant));
+        assertThat(inbox.detail(invitation.id(),tenant).contract().availableCreditFen()).isEqualTo(5000);
+        rents.pay(invited.bills().getFirst().id(),new Pay(UUID.randomUUID(),true),tenant);
+        var original=inbox.detail(invitation.id(),tenant);
+        assertThat(original.notice().title()).isEqualTo(invitation.title());
+        assertThat(original.contract().status()).isEqualTo("ACTIVE");
+        long second=invited.bills().get(1).id();
+        jdbc.update("UPDATE rent_bill SET due_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?",second);
+        rents.remind(second);
+        var due=inbox.inbox(tenant,1,1,true).items().getFirst();
+        assertThat(inbox.detail(due.id(),tenant).billId()).isEqualTo(second);
+        jdbc.update("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'历史预约通知','BOOKING',?)",tenant.userId(),invited.bookingId());
+        assertThat(inbox.inbox(tenant,1,1,false).items().getFirst().title()).isEqualTo("历史预约通知");
+    }
+
+    /** 房东按原报价授权，通知已读、授权和接待预留是三个独立步骤；多角色不能越过记录归属。 */
+    @Test void ownerTasksAndBudgetFollowBusinessDecisionsOnly() {
+        var original = promotion.offer(new PromotionContracts.Offer(unit, 2000, 100000,
+                Instant.now().plus(Duration.ofDays(10)), UUID.randomUUID()), creator);
+        var outsider = new BusinessActor(creator.userId(), Set.of("ROLE_CREATOR", "ROLE_OWNER", "ROLE_ADMIN"));
+        assertThat(workspace.offers(outsider, "all", 1, 5).total()).isZero();
+        assertThat(inbox.ownerInbox(outsider, 1, 5).notices().total()).isZero();
+        status(404, () -> workspace.offer(outsider, original.id()));
+        status(403, () -> workspace.overview(tenant, 0, 1, 3));
+        var notice = inbox.ownerInbox(owner, 1, 1);
+        assertThat(notice.unreadTotal()).isEqualTo(1);
+        var entry = notice.notices().items().getFirst();
+        assertThat(entry.recordId()).isEqualTo(original.id());
+        assertThat(entry.kind()).isEqualTo("COOPERATION");
+        jdbc.update("UPDATE notification SET read_at=UTC_TIMESTAMP(3) WHERE id=?", entry.id());
+        assertThat(inbox.ownerInbox(owner, 1, 1).unreadTotal()).isZero();
+        assertThat(workspace.overview(owner, 0, 1, 3).pendingOffers()).isEqualTo(1);
+        assertThat(workspace.offer(owner, original.id()).quote().arrivalFeeFen()).isEqualTo(12);
+        assertThat(workspace.offer(owner, original.id()).quote().dealNetFen()).isEqualTo(99400);
+
+        demo.topUp(new TopUp("LARGE", UUID.randomUUID()), owner);
+        var budget = workspace.overview(owner, 0, 1, 3).budget();
+        var approved = promotion.decide(original.id(), new PromotionContracts.Decision(original.version(), true, "核对后授权"), owner);
+        var after = workspace.overview(owner, 0, 1, 3);
+        assertThat(after.pendingOffers()).isZero();
+        assertThat(after.budget()).isEqualTo(budget);
+        var post = promotion.publish(new PromotionContracts.PostInput("房东接待测试", "预约来源", List.of(publicPhoto(creator)), approved.id()), creator);
+        promotion.touch(post.id(), tenant);
+        var booking = created();
+        assertThat(workspace.requests(owner, 1, 1).items().getFirst().arrivalFen()).isEqualTo(2000);
+        status(404, () -> workspace.visit(new BusinessActor(tenant.userId(), Set.of("ROLE_OWNER")), booking.id()));
+        bookings.accept(booking.id(), new Action(booking.version(), "已核对预约时间和接待地址"), owner);
+        var accepted = workspace.overview(owner, 0, 1, 3);
+        assertThat(accepted.pendingVisits()).isZero();
+        assertThat(accepted.budget().availableFen()).isEqualTo(budget.availableFen() - 2000);
+        assertThat(accepted.budget().frozenFen()).isEqualTo(budget.frozenFen() + 2000);
+    }
+
+    /** 上海零点切分日程，日期与稳定分页先过滤后计数；预约固定原房间快照，下一场只取未来已付款记录。 */
+    @Test void ownerScheduleUsesShanghaiMidnightAndOriginalUnit() {
+        long second = insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'ROOM_B')", property);
+        String snapshot = "{\"input\":{\"title\":\"接待时的房源\",\"photoFileIds\":[45]},\"units\":["
+                + "{\"id\":" + second + ",\"name\":\"北卧\",\"monthlyRentFen\":100000},"
+                + "{\"id\":" + unit + ",\"name\":\"南卧\",\"area\":22,\"monthlyRentFen\":220000}]}";
+        jdbc.update("UPDATE property_revision SET snapshot_json=? WHERE property_id=?", snapshot, property);
+        var a = created();
+        var b = bookings.create(new Create(unit, Instant.now().plus(Duration.ofHours(4)), UUID.randomUUID()), other);
+        var c = bookings.create(new Create(second, Instant.now().plus(Duration.ofHours(5)), UUID.randomUUID()), tenant);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        var midnight = today.plusDays(1).atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant();
+        arrive(a);
+        bookings.pay(bookings.accept(b.id(), new Action(b.version(), "核对次日的接待时间"), owner).id(), other);
+        bookings.pay(bookings.accept(c.id(), new Action(c.version(), "核对次日的接待时间"), owner).id(), tenant);
+        jdbc.update("UPDATE booking SET starts_at=? WHERE id=?", java.sql.Timestamp.from(midnight.minusMillis(1)), a.id());
+        jdbc.update("UPDATE booking SET starts_at=? WHERE id IN (?,?)", java.sql.Timestamp.from(midnight), b.id(), c.id());
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_SET(snapshot_json,'$.input.title','更新后的房源') WHERE property_id=?", property);
+        var current = workspace.overview(owner, 0, 1, 1);
+        assertThat(current.today()).isEqualTo(today);
+        assertThat(current.schedule().items().getFirst().id()).isEqualTo(a.id());
+        assertThat(current.nextVisit().id()).isEqualTo(b.id());
+        assertThat(current.nextVisit().home().title()).isEqualTo("接待时的房源");
+        assertThat(current.nextVisit().home().unit()).isEqualTo("南卧");
+        assertThat(current.nextVisit().home().rentFen()).isEqualTo(220000);
+        assertThat(current.nextVisit().home().photoId()).isEqualTo(45);
+        assertThat(current.homes().getFirst().title()).isEqualTo("更新后的房源");
+        assertThat(current.homes().getFirst().rentFen()).isEqualTo(100000);
+        var tomorrow = workspace.overview(owner, 1, 2, 1);
+        assertThat(tomorrow.schedule().total()).isEqualTo(2);
+        assertThat(tomorrow.schedule().items().getFirst().id()).isEqualTo(c.id());
+        status(400, () -> workspace.overview(owner, 2, 1, 3));
+    }
+
+    /** 已到期报价筛选发生在计数和分页前；存储的待审状态不会在只读查询中被改写。 */
+    @Test void ownerOfferFiltersCountActiveDeadlinesBeforePaging() {
+        var first = promotion.offer(new PromotionContracts.Offer(unit, 2000, 0, Instant.now().plus(Duration.ofDays(1)), UUID.randomUUID()), creator);
+        var second = promotion.offer(new PromotionContracts.Offer(unit, 3000, 0, Instant.now().plus(Duration.ofDays(2)), UUID.randomUUID()), user("CREATOR"));
+        jdbc.update("UPDATE cooperation SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?", second.id());
+        assertThat(workspace.offers(owner, "all", 2, 1).total()).isEqualTo(2);
+        assertThat(workspace.offers(owner, "PENDING", 1, 1).items().getFirst().quote().id()).isEqualTo(first.id());
+        assertThat(workspace.overview(owner, 0, 1, 3).pendingOffers()).isEqualTo(1);
+        assertThat(workspace.offers(owner, "EXPIRED", 1, 1).items().getFirst().quote().status()).isEqualTo("EXPIRED");
+        assertThat(jdbc.queryForObject("SELECT status FROM cooperation WHERE id=?", String.class, second.id())).isEqualTo("PENDING");
+    }
+
+    /** 从房东工作台打开预约、意向、合同与奖励时，兼任管理员的租客也无法以出租方身份取得详情。 */
+    @Test void ownerRecordLinksEnforceTheOwnersParticipation() {
+        var arrived = arrived(true);
+        var contract = invite(arrived, 3, 1, 100000);
+        var active = rents.pay(sign(contract).bills().getFirst().id(), new Pay(UUID.randomUUID()), tenant);
+        long reward = rewardService.personalList(owner, "owner", 1, 5).items().getFirst().id();
+        var otherRoles = new BusinessActor(tenant.userId(), Set.of("ROLE_OWNER", "ROLE_TENANT", "ROLE_ADMIN"));
+        assertThat(bookings.ownerDetail(arrived.id(), owner).id()).isEqualTo(arrived.id());
+        assertThat(leases.ownerDetail(active.intentId(), owner).id()).isEqualTo(active.intentId());
+        assertThat(contracts.ownerDetail(active.id(), owner).bills()).hasSize(3);
+        assertThat(rewardService.ownerDetail(reward, owner).bookingId()).isEqualTo(arrived.id());
+        status(404, () -> bookings.ownerDetail(arrived.id(), otherRoles));
+        status(404, () -> leases.ownerDetail(active.intentId(), otherRoles));
+        status(404, () -> contracts.ownerDetail(active.id(), otherRoles));
+        status(404, () -> rewardService.ownerDetail(reward, otherRoles));
     }
 
     /** 生成模板合同邀请。 */

@@ -4,7 +4,6 @@ import { useRoute } from 'vue-router'
 import { post, request } from '../api'
 import { localTime, type Page, type Property } from '../types'
 import type { ActivityCategory, ActivityNotice, FollowState } from '../social'
-import SupportPage from './SupportPage.vue'
 import { refreshUnread } from '../unread'
 import FollowButton from '../components/FollowButton.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
@@ -16,7 +15,6 @@ const tabs: { id: ActivityCategory; name: string }[] = [
   { id: 'reactions', name: '赞和收藏' },
   { id: 'follows', name: '新增关注' },
 ]
-const business = ref(false)
 const initial = useRoute().query.category
 const category = ref<ActivityCategory>(tabs.find((item) => item.id === initial)?.id ?? 'comments')
 const result = ref<Page<ActivityNotice>>({ items: [], page: 1, size: 20, total: 0 })
@@ -157,7 +155,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section v-if="!business" class="activity-page" aria-labelledby="activity-heading">
+  <section class="activity-page" aria-labelledby="activity-heading">
     <h1 id="activity-heading" class="visually-hidden">通知</h1>
     <div class="activity-toolbar">
       <nav class="activity-tabs" role="tablist" aria-label="通知分类">
@@ -338,11 +336,5 @@ onBeforeUnmount(() => {
       :property="selectedPost"
       @close="selectedPost = null"
     />
-  </section>
-  <section v-else class="business-notifications">
-    <div class="activity-toolbar">
-      <strong>业务通知</strong><button class="text-button" @click="business = false">返回互动通知</button>
-    </div>
-    <SupportPage initial-tab="notifications" notifications-only />
   </section>
 </template>

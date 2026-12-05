@@ -2,7 +2,17 @@ param([switch]$IncludeDatabase)
 $ErrorActionPreference = 'Stop'
 $taskRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $taskTests = @('AuthWebTest','JwtConfigTest','ImageUploadValidatorTest','LocalFileStorageTest','FileServiceTest','OwnerIdentityHasherTest','OwnerCatalogWebTest','PropertyPostWebTest','SocialWebTest','UserHubWebTest','SupportMessageTransactionTest','WalletSimulationPolicyTest','WalletWebTest','WorkflowWebTest','GeolocationServiceTest','ContractWebTest')
+$taskTests += 'PostCommentWebTest'
+$taskTests += 'BookingOutboxAdminWebTest'
+$taskTests += 'PostShareWebTest'
+$taskTests += 'UserHomeWebTest'
+$taskTests += 'CreatorWorkspaceWebTest'
+$taskTests += @('BusinessCacheTest','PublicCacheRepairTest','VersionedCacheFallbackTest')
 if ($IncludeDatabase) { $taskTests += @('FilePersistenceIT','OwnerCatalogPersistenceIT','PropertyPostPersistenceIT','WalletPersistenceIT','WorkflowPersistenceIT','CreatorRoleMigrationIT','DepositEntryMigrationIT','ContractPersistenceIT') }
+if ($IncludeDatabase) { $taskTests += 'PostCommentPersistenceIT' }
+if ($IncludeDatabase) { $taskTests += 'BookingDeliveryPersistenceIT' }
+if ($IncludeDatabase) { $taskTests += 'PostSharePersistenceIT' }
+if ($IncludeDatabase) { $taskTests += 'UserHomePersistenceIT' }
 Push-Location -LiteralPath $taskRoot
 try {
     # 显式白名单排除所有会启动真实HTTP服务器的LiveIT。

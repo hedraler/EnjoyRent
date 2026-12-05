@@ -10,6 +10,8 @@ CREATE TABLE booking (
  arrival_code_hash CHAR(64) NULL, code_expires_at TIMESTAMP(3) NULL,
  review_reason VARCHAR(1000) NOT NULL DEFAULT '', no_show_reported_at TIMESTAMP(3) NULL,
  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ status_changed_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+ KEY idx_booking_property_change(owner_user_id,property_id,status_changed_at DESC,id DESC),
  UNIQUE KEY uk_booking_request(tenant_user_id,request_id), KEY idx_booking_tenant(tenant_user_id,id),
  KEY idx_booking_owner(owner_user_id,id), KEY idx_booking_due(status,payment_deadline),
  KEY idx_booking_attribution(tenant_user_id,unit_id,status,created_at,id),
@@ -19,6 +21,11 @@ CREATE TABLE booking (
  CHECK(tenant_user_id<>owner_user_id), CHECK(status IN ('REQUESTED','ACCEPTED','PAID','ARRIVED','CANCELLED','EXPIRED','REVIEW','NO_SHOW')),
  CHECK(version>=0), CHECK(status<>'ACCEPTED' OR payment_deadline IS NOT NULL), CHECK(status<>'ARRIVED' OR arrived_at IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TRIGGER IF NOT EXISTS booking_status_time_insert BEFORE INSERT ON booking FOR EACH ROW
+ SET NEW.status_changed_at = NEW.created_at;
+CREATE TRIGGER IF NOT EXISTS booking_status_time_update BEFORE UPDATE ON booking FOR EACH ROW
+ SET NEW.status_changed_at = IF(NEW.status <> OLD.status, CURRENT_TIMESTAMP(3), COALESCE(OLD.status_changed_at, NEW.status_changed_at));
+
 CREATE TABLE booking_payment (
  booking_id BIGINT PRIMARY KEY, amount_fen BIGINT NOT NULL DEFAULT 5000, status VARCHAR(16) NOT NULL,
  paid_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), disposed_at TIMESTAMP(3) NULL,
@@ -88,6 +95,15 @@ CREATE TABLE reward_claim (
 CREATE TABLE booking_outbox (
  booking_id BIGINT PRIMARY KEY, deliver_at TIMESTAMP(3) NOT NULL, sent BOOLEAN NOT NULL DEFAULT FALSE,
  attempts INT NOT NULL DEFAULT 0, sent_at TIMESTAMP(3) NULL,
+ accept_notice_event_id BIGINT NULL, accept_notice_status VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NULL,
+ UNIQUE KEY uk_booking_accept_event (accept_notice_event_id),
+ KEY idx_booking_notice_pending (accept_notice_status, booking_id),
+ KEY idx_booking_timeout_pending (sent, booking_id),
+ CONSTRAINT fk_booking_accept_event FOREIGN KEY (accept_notice_event_id) REFERENCES operation_event(id),
+ CONSTRAINT ck_booking_accept_notice CHECK (
+   (accept_notice_event_id IS NULL AND accept_notice_status IS NULL)
+   OR (accept_notice_event_id IS NOT NULL AND accept_notice_status IS NOT NULL
+       AND CAST(accept_notice_status AS BINARY) IN ('PENDING','SENT'))),
  FOREIGN KEY(booking_id) REFERENCES booking(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TRIGGER deposit_transaction_no_update BEFORE UPDATE ON deposit_transaction FOR EACH ROW

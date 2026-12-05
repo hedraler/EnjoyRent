@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { positiveId } from '../business-notices'
+import { unitPath } from '../unit-details'
 import { post, request, user } from '../api'
 import { money, localTime, type Page } from '../types'
 import { emptyPage, stateName, type Booking, type Intent, type Reward } from '../journey'
@@ -11,7 +13,7 @@ const props = withDefaults(
   defineProps<{ perspective?: 'tenant' | 'owner' | 'creator'; initialTab?: string }>(),
   { perspective: 'tenant' },
 )
-const route = useRoute(),
+const route = useRoute(), router = useRouter(),
   tab = ref(
     ['bookings', 'intents', 'rewards'].includes(String(props.initialTab ?? route.query.tab))
       ? String(props.initialTab ?? route.query.tab)
@@ -26,7 +28,8 @@ const error = ref(''),
   reason = ref(''),
   code = ref(''),
   issued = ref<{ code: string; expiresAt: string; bookingId: number } | null>(null)
-const unit = ref(Number(route.query.unitId) || null),
+const linkedUnit = positiveId(route.query.unitId)
+const unit = ref(linkedUnit || null),
   starts = ref(''),
   requestId = ref(crypto.randomUUID()),
   demo = ref(false),
@@ -36,22 +39,45 @@ const unit = ref(Number(route.query.unitId) || null),
   rentPaid = ref(false),
   uploading = ref(false)
 const paymentOptionsReady = ref(false)
+const recordId = positiveId(route.query.id)
+const contractPath = props.perspective === 'owner' ? '/owner/contracts' : '/contracts'
+function single<T>(item: T): Page<T> {
+  return { items: [item], total: 1, page: 1, size: 10 }
+}
 async function load(page = 1) {
+  error.value = ''
   try {
-    if (tab.value === 'bookings')
-      bookings.value = await request<Page<Booking>>(
+    if (tab.value === 'bookings') {
+      if (props.perspective === 'owner' && recordId) {
+        const item = await request<Booking>(`/api/owner/workspace/bookings/${recordId}`)
+        if (item.ownerUserId !== user.value?.id) throw new Error('此预约不属于当前房东')
+        bookings.value = single(item)
+      } else bookings.value = await request<Page<Booking>>(
         `/api/bookings?page=${page}&perspective=${props.perspective}`,
       )
-    if (tab.value === 'intents')
-      intents.value = await request<Page<Intent>>(
+    }
+    if (tab.value === 'intents') {
+      if (props.perspective !== 'creator' && recordId) {
+        const prefix = props.perspective === 'owner' ? '/api/owner/workspace' : '/api'
+        const item = await request<Intent>(`${prefix}/intents/${recordId}`)
+        const party = props.perspective === 'owner' ? item.ownerUserId : item.tenantUserId
+        if (party !== user.value?.id) throw new Error('此成交意向不属于当前身份')
+        intents.value = single(item)
+      } else intents.value = await request<Page<Intent>>(
         `/api/intents?page=${page}&perspective=${props.perspective}`,
       )
-    if (tab.value === 'rewards')
-      rewards.value = await request<Page<Reward>>(
+    }
+    if (tab.value === 'rewards') {
+      if (props.perspective === 'owner' && recordId) {
+        rewards.value = single(await request<Reward>(`/api/owner/workspace/rewards/${recordId}`))
+      } else rewards.value = await request<Page<Reward>>(
         `/api/rewards?page=${page}&perspective=${props.perspective}`,
       )
-    demo.value = (await request<{ enabled: boolean }>('/api/wallet/top-up-options')).enabled
-    paymentOptionsReady.value = true
+    }
+    if (tab.value === 'bookings') {
+      demo.value = (await request<{ enabled: boolean }>('/api/wallet/top-up-options')).enabled
+      paymentOptionsReady.value = true
+    }
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -78,7 +104,7 @@ function action(version: number) {
 function create() {
   return act(async () => {
     await post('/api/bookings', {
-      unitId: unit.value,
+      unitId: linkedUnit || unit.value,
       startsAt: new Date(starts.value).toISOString(),
       requestId: requestId.value,
     })
@@ -122,6 +148,10 @@ function beginConfirmation(value: Intent) {
   rentPaid.value = false
 }
 function switchTab(value: string) {
+  if (recordId) {
+    void router.push({ path:route.path, query:{ tab:value } })
+    return
+  }
   tab.value = value
   error.value = ''
   confirmation.value = null
@@ -133,7 +163,7 @@ onMounted(() => load())
   <section class="container page bookings-page">
     <header class="page-heading">
       <div>
-        <h1>我的看房与合作进度</h1>
+        <h1>{{ props.perspective === 'owner' ? '接待预约' : '我的看房与合作进度' }}</h1>
         <p class="muted">查看预约、到场与成交进度，按当前状态办理下一步。</p>
       </div>
     </header>
@@ -143,7 +173,7 @@ onMounted(() => load())
           { id: 'bookings', name: '看房预约' },
           { id: 'intents', name: '成交意向' },
           { id: 'rewards', name: '奖励与收益' },
-        ].filter((item) => (props.initialTab ? item.id === props.initialTab : item.id !== 'rewards'))"
+        ].filter((item) => (props.initialTab ? item.id === props.initialTab : item.id !== 'rewards' || (props.perspective === 'owner' && tab === 'rewards')))"
         :key="item.id"
         :aria-pressed="tab === item.id"
         @click="switchTab(item.id)"
@@ -170,7 +200,7 @@ onMounted(() => load())
               v-if="paymentOptionsReady && !demo && b.tenantUserId === user?.id && b.status === 'ACCEPTED'"
               class="quiet-note"
             >
-              当前环境未开放模拟付款。<RouterLink :to="`/homes/${b.propertyId}`" class="text-link"
+              当前环境未开放模拟付款。<RouterLink :to="unitPath(b.propertyId, b.unitId)" class="text-link"
                 >查看房源并咨询房东</RouterLink
               >，或取消后重新安排。
             </p>
@@ -228,7 +258,7 @@ onMounted(() => load())
               ><RouterLink
                 v-if="b.ownerUserId === user?.id && b.status === 'ARRIVED'"
                 class="button"
-                :to="`/contracts?bookingId=${b.id}&version=${b.version}`"
+                :to="`${contractPath}?bookingId=${b.id}&version=${b.version}`"
               >
                 发送合同签约邀请</RouterLink
               ><button
@@ -249,7 +279,7 @@ onMounted(() => load())
               <p>有效至 {{ localTime(issued.expiresAt) }}，重新生成会使旧码失效。</p>
             </div>
           </article>
-          <p v-if="!bookings.items.length" class="empty-state">暂无预约。可从房源详情选择出租对象。</p>
+          <p v-if="!error && !bookings.items.length" class="empty-state">{{ props.perspective === 'owner' ? '暂无接待预约。' : '暂无预约。可从房源详情选择出租对象。' }}</p>
           <PaginationBar :page="bookings.page" :size="bookings.size" :total="bookings.total" @change="load"
         /></template>
         <template v-if="tab === 'intents'"
@@ -260,7 +290,7 @@ onMounted(() => load())
             <p>固定到场预约 #{{ i.bookingId }} · 出租对象 #{{ i.unitId }}</p>
             <p>办理截止：{{ localTime(i.deadline) }}；争议中预算继续冻结。</p>
             <p v-if="i.contractId">
-              <RouterLink :to="`/contracts?id=${i.contractId}`" class="button"
+              <RouterLink :to="`${contractPath}?id=${i.contractId}`" class="button"
                 >查看线上合同与租金账单</RouterLink
               >
             </p>
@@ -315,7 +345,7 @@ onMounted(() => load())
             /><button :disabled="busy || uploading || !evidence.length">提交本人确认</button
             ><button type="button" class="secondary" @click="confirmation = null">收起</button>
           </form>
-          <p v-if="!intents.items.length" class="empty-state">暂无成交意向。</p>
+          <p v-if="!error && !intents.items.length" class="empty-state">暂无成交意向。</p>
           <PaginationBar :page="intents.page" :size="intents.size" :total="intents.total" @change="load"
         /></template>
         <template v-if="tab === 'rewards'"
@@ -343,7 +373,7 @@ onMounted(() => load())
               </button>
             </div>
           </article>
-          <p v-if="!rewards.items.length" class="empty-state">暂无奖励记录。</p>
+          <p v-if="!error && !rewards.items.length" class="empty-state">暂无奖励记录。</p>
           <PaginationBar :page="rewards.page" :size="rewards.size" :total="rewards.total" @change="load"
         /></template>
       </div>
@@ -352,7 +382,7 @@ onMounted(() => load())
           <details :open="!!unit">
             <summary>预约看房</summary>
             <form class="form-stack" @submit.prevent="create">
-              <label>出租对象编号<input v-model.number="unit" type="number" min="1" required /></label
+              <label>出租对象编号<input v-model.number="unit" :readonly="!!linkedUnit" type="number" min="1" required /></label
               ><label>希望看房时间<input v-model="starts" type="datetime-local" required /></label>
               <p class="hint">
                 房东接受后15分钟内支付50元。到场不租可全退；临近取消须协商核查。推广来源在创建时固定。

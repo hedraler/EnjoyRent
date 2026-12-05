@@ -4,6 +4,23 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#147d73" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      // 在加载应用样式前恢复外观，避免刷新时短暂显示另一套主题。
+      (() => {
+        let preference
+        try {
+          preference = localStorage.getItem('enjoy-rent.theme')
+        } catch {}
+        const dark = preference === 'dark' ||
+          (preference !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+      })()
+    </script>
+    <style>
+      :root[data-theme='dark'] { color-scheme: dark; background-color: #151d1a; }
+      :root[data-theme='light'] { color-scheme: light; }
+    </style>
     <title>享租客 · 好房，直接相遇</title>
   </head>
   <body>

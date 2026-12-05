@@ -7,6 +7,8 @@
 **/node_modules/
 **/dist/
 *.log
-/docs/开发流程记录.md
-
+/docs
 **/.vite/
+/infra
+.agents/
+

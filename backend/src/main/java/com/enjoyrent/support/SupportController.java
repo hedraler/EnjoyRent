@@ -3,7 +3,7 @@ import com.enjoyrent.support.SupportContracts.*;
 import com.enjoyrent.common.api.ApiResponse;
 import com.enjoyrent.common.api.PageResult;
 import com.enjoyrent.common.security.BusinessActor;
-import com.enjoyrent.promotion.PromotionContracts.Post;
+import com.enjoyrent.promotion.dto.PromotionContracts.Post;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.Authentication;
@@ -18,17 +18,67 @@ public class SupportController {
     /** 更新本人资料，不接受角色或实名字段。 */
     @PutMapping("/api/profile") public ApiResponse<Void> profile(@Valid @RequestBody Profile body,Authentication auth){service.updateProfile(body,actor(auth));return ApiResponse.success();}
     /** 分页查询本人通知。 */
-    @GetMapping("/api/notifications") public ApiResponse<PageResult<Notice>> notices(Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size){return ApiResponse.success(service.notices(actor(auth),page,size));}
+    @GetMapping("/api/notifications")
+    public ApiResponse<PageResult<Notice>> notices(@RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth,
+            @RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="10") int size) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        return ApiResponse.success(service.notices(actor,page,size,scope));
+    }
     /** 标记本人通知已读。 */
-    @PostMapping("/api/notifications/{id}/read") public ApiResponse<Void> read(@PathVariable long id,Authentication auth){service.read(id,actor(auth));return ApiResponse.success();}
+    @PostMapping("/api/notifications/{id}/read")
+    public ApiResponse<Void> read(@PathVariable long id,
+            @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        service.read(id,actor,scope);
+        return ApiResponse.success();
+    }
     /** 从公开内容建立文字咨询。 */
-    @PostMapping("/api/conversations") public ApiResponse<Conversation> contact(@Valid @RequestBody Contact body,Authentication auth){return ApiResponse.success(service.contact(body,actor(auth)));}
+    @PostMapping("/api/conversations")
+    public ApiResponse<Conversation> contact(@Valid @RequestBody Contact body,
+            @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        return ApiResponse.success(service.contact(body,actor,scope));
+    }
     /** 查询本人会话。 */
-    @GetMapping("/api/conversations") public ApiResponse<PageResult<Conversation>> conversations(Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size){return ApiResponse.success(service.conversations(actor(auth),page,size));}
+    @GetMapping("/api/conversations")
+    public ApiResponse<PageResult<Conversation>> conversations(@RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth,
+            @RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="10") int size) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        return ApiResponse.success(service.conversations(actor,page,size,scope));
+    }
+    /** 按ID读取本人参与的会话摘要。 */
+    @GetMapping("/api/conversations/{id}")
+    public ApiResponse<Conversation> conversation(@PathVariable long id,
+            @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        return ApiResponse.success(service.conversationDetail(id,actor,scope));
+    }
     /** 查询本人参与会话中的消息。 */
-    @GetMapping("/api/conversations/{id}/messages") public ApiResponse<PageResult<Message>> messages(@PathVariable long id,Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="20") int size){return ApiResponse.success(service.messages(id,actor(auth),page,size));}
+    @GetMapping("/api/conversations/{id}/messages")
+    public ApiResponse<PageResult<Message>> messages(@PathVariable long id,
+            @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth,
+            @RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="20") int size) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        return ApiResponse.success(service.messages(id,actor,page,size,scope));
+    }
     /** 幂等发送纯文字咨询。 */
-    @PostMapping("/api/conversations/{id}/messages") public ApiResponse<Void> send(@PathVariable long id,@Valid @RequestBody Send body,Authentication auth){service.send(id,body,actor(auth));return ApiResponse.success();}
+    @PostMapping("/api/conversations/{id}/messages")
+    public ApiResponse<Void> send(@PathVariable long id,@Valid @RequestBody Send body,
+            @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
+        BusinessActor actor = actor(auth);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
+        service.send(id,body,actor,scope);
+        return ApiResponse.success();
+    }
     /** 收藏公开帖子。 */
     @PutMapping("/api/favorites/{id}") public ApiResponse<Void> favorite(@PathVariable long id,Authentication auth){service.favorite(id,true,actor(auth));return ApiResponse.success();}
     /** 取消本人收藏。 */

@@ -39,6 +39,18 @@ public class WalletQueryService {
                 .map(transaction->WalletViews.transaction(transaction,ledger.entries(transaction.getId(),account.getId()))).toList(),page,size,ledger.count(account.getId()));
     }
 
+    /** 按本人流水号、关联业务或备注搜索，不改变全账户余额。 */
+    public PageResult<Transaction> searchTransactions(BusinessActor actor,String keyword,int page,int size) {
+        PageResult.validate(page,size);
+        if(keyword.length()>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"搜索词最多100字");
+        if(keyword.isBlank())return transactions(actor,page,size);
+        var account=accounts.findUser(actor.userId());
+        if(account==null)return new PageResult<>(List.of(),page,size,0);
+        String query=keyword.trim();
+        return new PageResult<>(ledger.search(account.getId(),query,size,(page-1)*size).stream()
+                .map(transaction->WalletViews.transaction(transaction,ledger.entries(transaction.getId(),account.getId()))).toList(),page,size,ledger.searchCount(account.getId(),query));
+    }
+
     /** 分页读取本人预留与释放记录，仅展示而不提供手工资金变更。 */
     public PageResult<Reservation> reservations(BusinessActor actor,int page,int size) {
         PageResult.validate(page,size);var account=accounts.findUser(actor.userId());

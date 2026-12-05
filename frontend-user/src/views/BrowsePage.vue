@@ -1,26 +1,19 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { request, user } from '../api'
 import { toFen, type Post } from '../journey'
 import type { Page, Property } from '../types'
 import { currentRegion } from '../location'
+import { enterFind, rememberFindRegion } from '../find-region-session'
 import PaginationBar from '../components/PaginationBar.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
-import PostCard from '../components/PostCard.vue'
+import FindToolbar, { type FindFilters } from '../components/FindToolbar.vue'
+import FindUnitCard from '../components/FindUnitCard.vue'
 import PostDetail from '../components/PostDetail.vue'
 import PropertyPostDialog from '../components/PropertyPostDialog.vue'
 
-type Filters = {
-  province: string
-  city: string
-  district: string
-  q: string
-  rentalMode: string
-  minRent: string
-  maxRent: string
-}
-const empty = (): Filters => ({
+const empty = (): FindFilters => ({
   province: '',
   city: '',
   district: '',
@@ -30,10 +23,13 @@ const empty = (): Filters => ({
   maxRent: '',
 })
 const route = useRoute()
-function routeFilters(): Filters {
+const router = useRouter()
+function routeFilters(): FindFilters {
   const values = empty()
-  for (const key of Object.keys(values) as (keyof Filters)[])
-    if (typeof route.query[key] === 'string') values[key] = route.query[key] as string
+  for (const key of Object.keys(values) as (keyof FindFilters)[]) {
+    const value = route.query[key]
+    if (typeof value === 'string') values[key] = value.trim()
+  }
   return values
 }
 const form = ref(routeFilters()),
@@ -47,34 +43,20 @@ const content = ref<HTMLElement | null>(null),
   dialog = ref<HTMLDialogElement | null>(null)
 const selected = ref<number | null>(null),
   legacyProperty = ref<Property | null>(null)
+const scrolled = ref(false)
 let generation = 0,
   locationRun = 0,
   alive = true
 let lastAttempt = { page: 1, filters: empty() }
-const labels: Record<keyof Filters, string> = {
-  province: '省份',
-  city: '城市',
-  district: '区县',
-  q: '关键词',
-  rentalMode: '租赁方式',
-  minRent: '最低月租',
-  maxRent: '最高月租',
-}
-const activeFilters = computed(() =>
-  (Object.keys(applied.value) as (keyof Filters)[])
-    .filter((key) => applied.value[key])
-    .map((key) => ({
-      key,
-      label: labels[key],
-      value: key === 'rentalMode' ? (applied.value[key] === 'WHOLE' ? '整租' : '分间') : applied.value[key],
-    })),
+const filtered = computed(() => Object.values(applied.value).some(Boolean))
+const resultTitle = computed(
+  () => `${applied.value.city.replace(/市$/, '') || applied.value.province}可租房源`,
 )
 
-async function load(page = 1, filters: Filters = applied.value) {
+async function load(page = 1, filters: FindFilters = applied.value) {
   const current = ++generation
-  const submitted = Object.fromEntries(
-    Object.entries(filters).map(([key, value]) => [key, String(value).trim()]),
-  ) as Filters
+  const submitted = { ...filters }
+  for (const key of Object.keys(submitted) as (keyof FindFilters)[]) submitted[key] = submitted[key].trim()
   lastAttempt = { page, filters: submitted }
   busy.value = true
   error.value = ''
@@ -97,23 +79,38 @@ async function load(page = 1, filters: Filters = applied.value) {
   }
 }
 function cancelLocation() {
-  if (locating.value) locationNotice.value = '已切换为手动地区筛选。'
+  locationNotice.value = ''
   locationRun++
   locating.value = false
 }
+async function applyFilters(reset = false) {
+  const filters = { ...form.value }
+  rememberFindRegion(filters)
+  const linked = routeFilters()
+  const regionKeys = ['province', 'city', 'district'] as const
+  const changedLinkedRegion =
+    regionKeys.some((key) => linked[key]) && regionKeys.some((key) => linked[key] !== filters[key])
+  if (changedLinkedRegion || (reset && Object.values(linked).some(Boolean))) {
+    // 更新当前链接，刷新时不会用旧地区覆盖刚提交的选择。新路由实例负责查询一次。
+    const query = { ...route.query }
+    for (const key of Object.keys(filters) as (keyof FindFilters)[]) {
+      const value = filters[key].trim()
+      if (value) query[key] = value
+      else delete query[key]
+    }
+    await router.replace({ path: route.path, query, hash: route.hash })
+  } else {
+    await load(1, filters)
+  }
+}
 function search() {
   cancelLocation()
-  void load(1, { ...form.value })
+  void applyFilters()
 }
 function clearFilters() {
   cancelLocation()
   form.value = empty()
-  void load(1, form.value)
-}
-function removeFilter(key: keyof Filters) {
-  cancelLocation()
-  form.value = { ...applied.value, [key]: '' }
-  void load(1, form.value)
+  void applyFilters(true)
 }
 async function locate() {
   const run = ++locationRun
@@ -125,7 +122,7 @@ async function locate() {
     // 默认按当前城市查询，桌面定位精度不一，区县由用户进一步选择。
     form.value = { ...form.value, province: region.province, city: region.city, district: '' }
     locationNotice.value = `当前位置：${region.province === region.city ? '' : region.province}${region.city}${region.district}，已按城市筛选${region.accuracy > 1000 ? '（定位精度较低，可手动调整）' : ''}`
-    await load(1, { ...form.value })
+    await applyFilters()
   } catch (e) {
     if (alive && run === locationRun) locationNotice.value = (e as Error).message
   } finally {
@@ -148,17 +145,11 @@ watch(
     void load(1)
   },
 )
-watch(
-  () => route.query,
-  () => {
-    cancelLocation()
-    form.value = routeFilters()
-    void load(1, form.value)
-  },
-)
 onMounted(() => {
-  void load(1, { ...form.value })
-  if (!form.value.province && !form.value.city && !form.value.district) void locate()
+  const { region, autoLocate } = enterFind(form.value)
+  Object.assign(form.value, region)
+  void load(1, form.value)
+  if (autoLocate) void locate()
   const id = Number(route.query.homePost)
   if (Number.isSafeInteger(id) && id > 0)
     void request<Property>(`/api/properties/${id}`, {}, false)
@@ -176,118 +167,44 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="browse-page discovery-page">
-    <header class="discovery-top">
-      <form
-        id="find-form"
-        class="discovery-search feed-search"
-        role="search"
-        aria-label="搜索推广房源"
-        @submit.prevent="search"
-      >
-        <label for="find-q" class="visually-hidden">帖子关键词</label>
-        <input
-          id="find-q"
-          v-model="form.q"
-          class="discovery-keyword"
-          maxlength="100"
-          placeholder="搜索房源标题、居住亮点"
-          @input="cancelLocation"
-        />
-        <button class="discovery-search-button" :disabled="busy" aria-label="搜索房源">
-          <OutlineIcon name="search" :size="20" />搜索
-        </button>
-      </form>
-    </header>
-    <div ref="content" class="discovery-content" role="region" aria-label="推荐内容" tabindex="0">
-      <div class="find-location-row">
-        <div>
-          <h1>找一个喜欢的家</h1>
-          <p role="status">{{ locationNotice || '按地区和租住条件，发现合适的推广房源。' }}</p>
-        </div>
-        <button class="secondary" :disabled="locating" @click="locate">
-          {{ locating ? '定位中…' : '使用当前位置' }}
-        </button>
-      </div>
-      <div class="find-filter-panel" aria-label="房源筛选" @input="cancelLocation" @change="cancelLocation">
-        <label
-          >省份<input v-model="form.province" form="find-form" maxlength="50" placeholder="如：浙江省"
-        /></label>
-        <label
-          >城市<input v-model="form.city" form="find-form" maxlength="50" placeholder="如：杭州市"
-        /></label>
-        <label
-          >区县<input v-model="form.district" form="find-form" maxlength="50" placeholder="不限区县"
-        /></label>
-        <label
-          >租赁方式<select v-model="form.rentalMode" form="find-form">
-            <option value="">不限</option>
-            <option value="WHOLE">整租</option>
-            <option value="ROOM">分间</option>
-          </select></label
-        >
-        <label
-          >最低月租（元）<input
-            :value="form.minRent"
-            @input="form.minRent = ($event.target as HTMLInputElement).value"
-            form="find-form"
-            type="number"
-            min="0"
-            max="1000000"
-            step="0.01"
-            placeholder="不限"
-        /></label>
-        <label
-          >最高月租（元）<input
-            :value="form.maxRent"
-            @input="form.maxRent = ($event.target as HTMLInputElement).value"
-            form="find-form"
-            type="number"
-            min="0"
-            max="1000000"
-            step="0.01"
-            placeholder="不限"
-        /></label>
-        <button form="find-form" :disabled="busy">应用筛选</button>
-      </div>
-      <div v-if="activeFilters.length" class="browse-filters" aria-label="当前搜索条件">
-        <button
-          v-for="filter in activeFilters"
-          :key="filter.key"
-          class="filter-chip"
-          :aria-label="`移除${filter.label}条件：${filter.value}`"
-          @click="removeFilter(filter.key)"
-        >
-          {{ filter.label }}：{{ filter.value }}<OutlineIcon name="close" :size="14" />
-        </button>
-        <button class="browse-clear" @click="clearFilters">清除全部</button>
-      </div>
-      <div class="discovery-feed-heading">
-        <div class="discovery-feed-title">
-          <h2>为你发现</h2>
-          <span>每一篇推广，都关联一处可租的好房</span>
-        </div>
-        <p class="browse-count" role="status">{{ busy ? '正在查找…' : `找到 ${result.total} 篇推广帖` }}</p>
+  <section
+    ref="content"
+    class="find-page"
+    aria-label="找房结果"
+    tabindex="0"
+    @scroll="scrolled = !!content && content.scrollTop > 160"
+  >
+    <FindToolbar
+      v-model="form"
+      :busy="busy"
+      :locating="locating"
+      @edit="cancelLocation"
+      @search="search"
+      @reset="clearFilters"
+      @locate="locate"
+    />
+    <div class="find-results">
+      <div class="find-result-heading">
+        <h2 id="find-result-title">{{ resultTitle }}</h2>
+        <span v-if="locationNotice" class="find-location-notice" role="status">{{ locationNotice }}</span>
+        <span class="find-count" role="status">{{ busy ? '正在查找…' : `共 ${result.total} 篇推广帖` }}</span>
       </div>
       <div v-if="error" class="browse-state" role="alert">
         <p>{{ error }}</p>
         <button class="secondary" @click="load(lastAttempt.page, lastAttempt.filters)">重新加载</button>
       </div>
-      <div v-else-if="busy" class="discovery-masonry browse-loading" aria-label="正在加载房源">
-        <div v-for="n in 8" :key="n" class="discovery-skeleton" aria-hidden="true">
-          <div></div>
-          <i></i><i></i>
-        </div>
+      <div v-else-if="busy" class="find-grid" aria-label="正在加载房源" aria-busy="true">
+        <div v-for="n in 6" :key="n" class="find-unit find-skeleton" aria-hidden="true"></div>
       </div>
       <div v-else-if="!result.items.length" class="browse-state">
         <OutlineIcon name="home" :size="40" />
         <h2>没有符合条件的推广帖</h2>
         <p>可以调整地区或租金范围，再找找看。</p>
-        <button v-if="activeFilters.length" class="secondary" @click="clearFilters">清除搜索条件</button>
+        <button v-if="filtered" class="secondary" @click="clearFilters">清除搜索条件</button>
       </div>
-      <div v-else class="discovery-masonry feed-grid">
-        <PostCard v-for="item in result.items" :key="item.id" :post="item" finding @open="open" />
-      </div>
+      <section v-else class="find-grid" aria-labelledby="find-result-title">
+        <FindUnitCard v-for="item in result.items" :key="item.id" :post="item" @open="open" />
+      </section>
       <PaginationBar
         v-if="!busy && !error"
         :page="result.page"
@@ -297,6 +214,7 @@ onBeforeUnmount(() => {
       />
     </div>
     <button
+      v-if="scrolled"
       class="discovery-back-top"
       aria-label="回到顶部"
       @click="content?.scrollTo({ top: 0, behavior: 'smooth' })"

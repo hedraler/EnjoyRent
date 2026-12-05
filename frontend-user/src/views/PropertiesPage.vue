@@ -1,11 +1,17 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { positiveId } from '../business-notices'
+import { useOwnerWorkspace } from '../owner-workspace'
+import OwnerHomePhoto from '../components/OwnerHomePhoto.vue'
 import { post, put, request } from '../api'
 import { money, statusName, type Page, type Property } from '../types'
 import PaginationBar from '../components/PaginationBar.vue'
 import RevisionHistory from '../components/RevisionHistory.vue'
 const result = ref<Page<Property>>({ items: [], page: 1, size: 10, total: 0 })
 const expanded = ref<number | null>(null)
+const recordId = positiveId(useRoute().query.id)
+const workspace = useOwnerWorkspace()
 function rentLabel(item: Property) {
   const amounts = item.units.map((unit) => unit.monthlyRentFen)
   if (!amounts.length) return '待补充'
@@ -19,7 +25,10 @@ async function load(page = 1) {
   loading.value = true
   error.value = ''
   try {
-    result.value = await request(`/api/owner/properties?page=${page}&size=10`)
+    if (recordId) {
+      const item = await request<Property>(`/api/owner/properties/${recordId}`)
+      result.value = { items:[item], page:1, size:10, total:1 }
+    } else result.value = await request(`/api/owner/properties?page=${page}&size=10`)
   } catch (e) {
     error.value = (e as Error).message
   } finally {
@@ -58,7 +67,11 @@ onMounted(() => load())
         <h1>我的房源</h1>
         <p class="muted">管理房源内容、审核进度和上架状态。</p>
       </div>
-      <RouterLink to="/owner/properties/new" class="button">创建房源</RouterLink>
+      <RouterLink v-if="recordId" to="/owner/properties" class="button secondary">全部房源</RouterLink>
+      <div v-else class="actions">
+        <button type="button" class="button secondary" aria-haspopup="dialog" @click="workspace.open({ kind: 'housingCertification' })">新增住房认证</button>
+        <RouterLink to="/owner/properties/new" class="button">发布已认证住房</RouterLink>
+      </div>
     </header>
     <p v-if="error" role="alert" class="alert">
       {{ error }} <button class="text-button" @click="load(result.page)">刷新列表</button>
@@ -66,7 +79,7 @@ onMounted(() => load())
     <p v-if="loading" class="empty-state" role="status">正在读取房源…</p>
     <div v-else-if="!error && !result.items.length" class="empty-state">
       <h2>还没有发布房源</h2>
-      <p>准备产权证明和房源照片，创建第一份房源草稿。</p>
+      <p>选择已通过产权认证的住房，填写出租资料并上传实拍照片。</p>
       <RouterLink to="/owner/properties/new" class="button">创建第一套房源</RouterLink>
     </div>
     <div v-else-if="result.items.length" class="workspace-panel">
@@ -88,9 +101,11 @@ onMounted(() => load())
           <template v-for="item in result.items" :key="item.id">
             <tr>
               <td class="owner-property-cell">
+                <div class="owner-home-cell"><OwnerHomePhoto :id="item.photoFileIds[0]" :title="item.title" /><div>
                 <h2 class="table-title">{{ item.title }}</h2>
                 <p class="muted">{{ item.city }} · {{ item.district }} · {{ item.community }}</p>
                 <p class="hint">房源 #{{ item.id }} · 内容版本 {{ item.revisionNumber }}</p>
+                </div></div>
               </td>
               <td>{{ item.rentalMode === 'WHOLE' ? '整套出租' : '分间出租' }}</td>
               <td class="owner-table-rent">{{ rentLabel(item) }}<small> / 月</small></td>

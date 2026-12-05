@@ -47,8 +47,12 @@ public final class WalletTestDatabase implements AutoCloseable {
     /** 限定DDL只作用于当前对象预先生成的随机测试库名称。 */
     private void requireTestName(){if(!database.matches("enjoy_rent_wallet_test_[0-9a-f]{32}"))throw new IllegalStateException("拒绝操作非测试库");}
 
-    /** 构造仅连接本机的测试JDBC地址，使用UTC与有限连接超时。 */
-    private String url(String name){return "jdbc:mysql://127.0.0.1:13306/"+name+"?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=10000";}
+    /** 默认经回环转发，也可通过 test.mysql.host 直连已授权的隔离测试宿主机。 */
+    private String url(String name) {
+        String host = System.getProperty("test.mysql.host", "127.0.0.1");
+        return "jdbc:mysql://" + host + ":13306/" + name + "?sslMode=DISABLED&allowPublicKeyRetrieval=true"
+                + "&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=10000";
+    }
 
     /** 在内存读取本地管理凭据，显式进程变量优先，不将秘密写入源码或日志。 */
     private Map<String,String> environment() throws Exception {

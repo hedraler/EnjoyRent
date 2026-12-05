@@ -25,7 +25,12 @@ public class BookingJobs {
     public void scan(){
         each("SELECT id FROM booking WHERE status='ACCEPTED' AND payment_deadline<=UTC_TIMESTAMP(3) ORDER BY payment_deadline,id LIMIT 100",bookings::timeout);
         each("SELECT id FROM lease_intent WHERE status='DRAFT' AND deadline<=UTC_TIMESTAMP(3) ORDER BY deadline,id LIMIT 100",leases::expire);
-        each("SELECT b.id FROM booking b JOIN booking_payment p ON p.booking_id=b.id WHERE b.status='ARRIVED' AND b.arrived_at<=UTC_TIMESTAMP(3)-INTERVAL 7 DAY AND p.status='PAID' ORDER BY b.arrived_at,b.id LIMIT 100",bookings::refundDue);
+        each("""
+                SELECT b.id FROM booking b JOIN booking_payment p ON p.booking_id=b.id
+                WHERE b.status='ARRIVED' AND b.arrived_at<=UTC_TIMESTAMP(3)-INTERVAL 7 DAY AND p.status='PAID'
+                  AND NOT EXISTS (SELECT 1 FROM lease_intent i WHERE i.booking_id=b.id AND i.status='ACTIVE')
+                ORDER BY b.arrived_at,b.id LIMIT 100
+                """,bookings::refundDue);
         each("SELECT id FROM reward_claim WHERE status='WAITING' AND eligible_at<=UTC_TIMESTAMP(3) ORDER BY eligible_at,id LIMIT 100",rewards::settle);
         each("SELECT b.id FROM rent_bill b JOIN lease_contract c ON c.id=b.contract_id WHERE b.status='PENDING' AND b.notified_at IS NULL AND b.due_at<=UTC_TIMESTAMP(3) AND c.status IN ('ACTIVE','ENDED') ORDER BY b.due_at,b.id LIMIT 100",rents::remind);
         each("SELECT id FROM lease_contract WHERE status='ACTIVE' AND end_date<=DATE(UTC_TIMESTAMP(3)+INTERVAL 8 HOUR) ORDER BY end_date,id LIMIT 100",rents::endDue);

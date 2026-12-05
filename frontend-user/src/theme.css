@@ -1,0 +1,76 @@
+/* In light mode each page keeps its original palette via its var() fallbacks. */
+:root[data-theme='dark'] {
+  --theme-canvas: #151d1a;
+  --theme-surface: #1c2722;
+  --theme-raised: #26332d;
+  --theme-hover: #304138;
+  --theme-border: #40544a;
+  --theme-text: #edf3ee;
+  --theme-muted: #b2c2b8;
+  --theme-accent: #85d8ba;
+  --theme-accent-soft: #223f34;
+  --theme-action: #196b58;
+  --theme-action-hover: #277965;
+  --theme-on-action: #f5fff9;
+  --theme-danger: #ffaea4;
+  --theme-danger-soft: #482e2d;
+  --theme-warning: #eec488;
+  --theme-warning-soft: #413726;
+  --theme-info: #a3c8eb;
+  --theme-info-soft: #273948;
+  --theme-shadow: #0006;
+}
+
+button.theme-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--theme-text, #40504b);
+  background: transparent;
+  cursor: pointer;
+}
+
+.discovery-sidebar .theme-switch-labeled {
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 16px 0 23px;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+button.theme-switch:hover { background: var(--theme-hover, #eaf1ed); }
+button.theme-switch:focus-visible { outline: 2px solid var(--theme-accent, #147d73); }
+
+.theme-track {
+  display: flex;
+  align-items: center;
+  width: 46px;
+  height: 26px;
+  padding: 2px;
+  border: 1px solid var(--theme-accent, #a1ada6);
+  border-radius: 20px;
+  background: var(--theme-action, #e3e9e5);
+}
+
+.theme-thumb {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #365347;
+  background: #fff;
+  box-shadow: 0 1px 3px #12291e38;
+  transition: transform 160ms ease;
+}
+
+.theme-switch[aria-checked='true'] .theme-thumb { transform: translateX(20px); }
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-thumb { transition: none; }
+}

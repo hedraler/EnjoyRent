@@ -14,7 +14,11 @@ public final class ConversationFrames {
     }
 
     /** 客户端指令，AUTH使用accessToken，SEND_MESSAGE使用会话、UUID和文字内容。 */
-    public record Command(String type, String accessToken, Long conversationId, UUID requestId, String body) {
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties("context")
+    public record Command(String type, String accessToken, Long conversationId, UUID requestId, String body, String workspace) {
+        public Command(String type,String token,Long id,UUID request,String body) {
+            this(type,token,id,request,body,null);
+        }
         /** 隐藏凭证和消息正文，避免对象日志暴露私密数据。 */
         @Override
         public String toString() {

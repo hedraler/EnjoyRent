@@ -94,7 +94,7 @@ describe('原生WebSocket咨询连接', () => {
     expect(socket.url.href).toBe('ws://127.0.0.1:5173/ws/conversations')
     await expect(client.sendMessage(7, '你好', 'request')).rejects.toThrow('连接尚未就绪')
     socket.open()
-    expect(socket.sent).toEqual([{ type: 'AUTH', accessToken: 'access-old' }])
+    expect(socket.sent).toEqual([{ type: 'AUTH', accessToken: 'access-old', workspace: 'PERSONAL' }])
     socket.receive('AUTHENTICATED')
     expect(callbacks.ready).toHaveBeenCalledTimes(1)
     expect(callbacks.state).toHaveBeenLastCalledWith('connected')
@@ -147,13 +147,37 @@ describe('原生WebSocket咨询连接', () => {
     await denied
   })
 
+  it('房东重连按原会话发送正文，重放只用原 UUID', async () => {
+    client = new ConversationSocket(callbacks, 'OWNER')
+    const first = connected()
+    expect(first.sent[0]).toMatchObject({ workspace: 'OWNER' })
+    const pending = client.sendMessage(8, '合作安排', 'owner-id')
+    first.close()
+    await vi.advanceTimersByTimeAsync(1000)
+    const second = FakeSocket.instances.at(-1)!
+    second.open()
+    second.receive('AUTHENTICATED')
+    expect(second.sent[0]).toMatchObject({ workspace: 'OWNER' })
+    expect(second.sent[1]).toEqual({
+      type: 'SEND_MESSAGE',
+      conversationId: 8,
+      requestId: 'owner-id',
+      body: '合作安排',
+    })
+    second.receive('MESSAGE_ACK', { conversationId: 8, requestId: 'owner-id', message: saved })
+    await expect(pending).resolves.toEqual(saved)
+    second.close(4004)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(auth.save).not.toHaveBeenCalled()
+  })
   it('访问凭证到期复用刷新接口，登录撤销后停止连接', async () => {
     connected().close(4001)
     await vi.advanceTimersByTimeAsync(0)
     expect(auth.refresh).toHaveBeenCalledWith('access-old')
     const refreshed = FakeSocket.instances[1]
     refreshed.open()
-    expect(refreshed.sent[0]).toEqual({ type: 'AUTH', accessToken: 'access-new' })
+    expect(refreshed.sent[0]).toEqual({ type: 'AUTH', accessToken: 'access-new', workspace: 'PERSONAL' })
     refreshed.receive('AUTHENTICATED')
     refreshed.close(4003)
     await vi.advanceTimersByTimeAsync(30000)

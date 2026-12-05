@@ -3,6 +3,7 @@ package com.enjoyrent.catalog;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.spring.MybatisSqlSessionFactoryBean;
 import com.enjoyrent.catalog.dto.CatalogContracts;
+import com.enjoyrent.catalog.dto.CatalogContracts.*;
 import com.enjoyrent.catalog.mapper.*;
 import com.enjoyrent.catalog.service.PropertyService;
 import com.enjoyrent.common.security.BusinessActor;
@@ -46,7 +47,7 @@ class OwnerCatalogPersistenceIT {
     private JdbcTemplate jdbc;
     private final List<Long> users = new ArrayList<>();
     private BusinessActor applicant, other, admin;
-    private long identityFile, otherIdentity, proof, photo;
+    private long identityFile, otherIdentity, back, otherBack, proof, otherProof, photo;
 
     /** 创建隔离账号和虚构文件记录，不读取真实身份材料或开发密钥。 */
     @BeforeEach
@@ -56,6 +57,9 @@ class OwnerCatalogPersistenceIT {
         identityFile = file(applicant.userId(), FilePurpose.OWNER_IDENTITY);
         otherIdentity = file(other.userId(), FilePurpose.OWNER_IDENTITY);
         proof = file(applicant.userId(), FilePurpose.PROPERTY_OWNERSHIP);
+        back = file(applicant.userId(), FilePurpose.OWNER_IDENTITY);
+        otherBack = file(other.userId(), FilePurpose.OWNER_IDENTITY);
+        otherProof = file(other.userId(), FilePurpose.PROPERTY_OWNERSHIP);
         photo = file(applicant.userId(), FilePurpose.PUBLIC_IMAGE);
     }
 
@@ -64,7 +68,8 @@ class OwnerCatalogPersistenceIT {
     void cleanup() {
         List<Long> identities = new ArrayList<>();
         for (long user : users) {
-            identities.addAll(jdbc.queryForList("SELECT verified_owner_id FROM owner_profile WHERE user_id=?", Long.class, user));
+            identities.addAll(jdbc.queryForList("SELECT verified_owner_id FROM owner_application WHERE applicant_user_id=? AND verified_owner_id IS NOT NULL", Long.class, user));
+            jdbc.update("DELETE FROM owner_housing_application WHERE applicant_user_id=?",user);
             for (long id : jdbc.queryForList("SELECT id FROM rental_property WHERE owner_user_id=?", Long.class, user)) {
                 jdbc.update("DELETE FROM review_event WHERE subject_type='PROPERTY' AND subject_id=?",id);
                 jdbc.update("DELETE FROM property_revision WHERE property_id=?",id);
@@ -85,22 +90,25 @@ class OwnerCatalogPersistenceIT {
     /** 验证本人材料检查、单账号待审唯一性、审核授权与不可重复审核。 */
     @Test
     void ownerApprovalValidatesMaterialsAndGrantsRoleOnce() {
-        status(400,()->owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(otherIdentity)),applicant));
-        var application = owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(identityFile)),applicant);
-        status(409,()->owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(identityFile)),applicant));
+        status(400,()->owners.submit(form(otherIdentity,back,proof),applicant));
+        var application = owners.submit(form(identityFile,back,proof),applicant);
+        status(409,()->owners.submit(form(identityFile,back,proof),applicant));
         status(403,()->owners.review(application.id(),new OwnerContracts.Review(true,"核验通过",number()),applicant));
         status(403,()->owners.review(application.id(),new OwnerContracts.Review(true,"核验通过",number()),new BusinessActor(applicant.userId(),Set.of("ROLE_ADMIN"))));
         var approved = owners.review(application.id(),new OwnerContracts.Review(true,"虚构材料验证",number()),admin);
         assertThat(approved.status()).isEqualTo("APPROVED"); assertThat(approved.history()).hasSize(1);
+        grants(applicant, 0);
+        approveHousing(application.firstHousing().id());
+        grants(applicant, 1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role WHERE user_id=? AND role='OWNER'",Integer.class,applicant.userId())).isEqualTo(1);
         status(409,()->owners.review(application.id(),new OwnerContracts.Review(false,"重复",null),admin));
-        status(409,()->owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(identityFile)),applicant));
+        status(409,()->owners.submit(form(identityFile,back,proof),applicant));
     }
 
     /** 验证拒绝后可重新申请，同一已核实证件在不同账号上复用稳定产权人ID。 */
     @Test
     void rejectionAllowsResubmissionAndIdentityIsSharedAcrossAccounts() {
-        var first = owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(identityFile)),applicant);
+        var first = owners.submit(form(identityFile,back,proof),applicant);
         owners.review(first.id(),new OwnerContracts.Review(false,"材料需补充",null),admin);
         long verified = approve(applicant, identityFile);
         long shared = approve(other, otherIdentity);
@@ -111,7 +119,8 @@ class OwnerCatalogPersistenceIT {
     /** 验证账号身份、OWNER角色与审核历史随外层事务共同回滚，没有部分授予。 */
     @Test
     void approvalRollsBackIdentityRoleAndAuditTogether() {
-        var application=owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(identityFile)),applicant);
+        var application=owners.submit(form(identityFile,back,proof),applicant);
+        approveHousing(application.firstHousing().id());
         new TransactionTemplate(transactions).execute(state->{
             owners.review(application.id(),new OwnerContracts.Review(true,"回滚测试",number()),admin);
             state.setRollbackOnly(); return null;
@@ -125,7 +134,7 @@ class OwnerCatalogPersistenceIT {
     /** 并发审核同一申请只能有一个决定成功，第二个得到冲突而非覆盖。 */
     @Test
     void concurrentReviewsHaveOnlyOneWinner() throws Exception {
-        var application=owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(identityFile)),applicant);
+        var application=owners.submit(form(identityFile,back,proof),applicant);
         CountDownLatch start=new CountDownLatch(1);
         try(ExecutorService pool=Executors.newFixedThreadPool(2)) {
             Callable<Integer> work=()->{start.await();try{owners.review(application.id(),new OwnerContracts.Review(true,"并发核验",number()),admin);return 200;}catch(ResponseStatusException e){return e.getStatusCode().value();}};
@@ -191,14 +200,76 @@ class OwnerCatalogPersistenceIT {
         status(400,()->properties.submit(result.id(),new CatalogContracts.Version(result.version()),owner));
     }
 
+    @Test
+    void unitDetailFollowsPublishedRevisionAndStableRoomId() {
+        approve(applicant, identityFile);
+        var actor = owner(applicant);
+        long secondPhoto = file(actor.userId(), FilePurpose.PUBLIC_IMAGE);
+        var eastDetails = new UnitDetails("朝东", "窗边书桌", List.of(photo), FacilityUse.SHARED, FacilityUse.SHARED, true, FacilityUse.SHARED);
+        var southDetails = new UnitDetails("朝南", "独立阳台", List.of(secondPhoto), FacilityUse.PRIVATE, FacilityUse.PRIVATE, false, FacilityUse.NONE);
+        var east = new UnitInput("EAST", "东卧", BigDecimal.TEN, 123456, eastDetails);
+        var south = new UnitInput("SOUTH", "南卧", new BigDecimal("24.75"), 287654, southDetails);
+        var draft = properties.create(rooms(east, south), actor);
+        long eastId = draft.units().getFirst().id(), southId = draft.units().getLast().id();
+        status(404, () -> properties.publicUnit(draft.id(), southId));
+        var published = publish(draft, actor);
+        var view = properties.publicUnit(draft.id(), southId);
+        assertThat(view.unit().details()).isEqualTo(southDetails);
+        assertThat(view.unit().monthlyRentFen()).isEqualTo(287654);
+        assertThat(view.otherRooms()).containsExactly(new OtherRoom(eastId, east.name(), east.area(), east.monthlyRentFen(), photo));
+        assertThat(properties.publicUnit(draft.id(), eastId).unit().details()).isEqualTo(eastDetails);
+        for (var invalidPhotos : List.of(List.of(proof), List.of(file(other.userId(), FilePurpose.PUBLIC_IMAGE)), List.of(photo, photo))) {
+            var invalid = new UnitDetails(null, null, invalidPhotos, null, null, null, null);
+            status(400, () -> properties.edit(draft.id(), new Edit(published.version(), rooms(
+                    east, new UnitInput("SOUTH", "南卧", south.area(), south.monthlyRentFen(), invalid))), actor));
+        }
+        var edited = properties.edit(draft.id(), new Edit(published.version(), rooms(south)), actor);
+        assertThat(edited.units().getFirst().id()).isEqualTo(southId);
+        publish(edited, actor);
+        status(404, () -> properties.publicUnit(draft.id(), eastId));
+        assertThat(properties.publicUnit(draft.id(), southId).otherRooms()).isEmpty();
+    }
+
+    private Write rooms(UnitInput... rooms) {
+        var base = content();
+        return new Write(RentalMode.ROOM, base.title(), base.city(), base.district(), base.community(), base.address(),
+                base.description(), proof, List.of(photo), List.of(rooms));
+    }
+
+    private View publish(View draft, BusinessActor actor) {
+        var pending = properties.submit(draft.id(), new Version(draft.version()), actor);
+        var approved = properties.review(draft.id(), new Review(pending.version(), true, "测试资料通过审核"), admin);
+        return properties.publish(draft.id(), new Publication(approved.version(), true), actor);
+    }
+
     /** 同一核实产权人的其他账号不能把同一地址重复创建为另一套住房或另一种出租方式。 */
     @Test
     void sameVerifiedOwnerCannotDuplicatePhysicalAddressAcrossAccounts() {
         approve(applicant,identityFile);approve(other,otherIdentity);properties.create(content(),owner(applicant));
-        long otherProof=file(other.userId(),FilePurpose.PROPERTY_OWNERSHIP),otherPhoto=file(other.userId(),FilePurpose.PUBLIC_IMAGE);
+        long otherPhoto=file(other.userId(),FilePurpose.PUBLIC_IMAGE);
         var base=content();var duplicate=new CatalogContracts.Write(CatalogContracts.RentalMode.ROOM,base.title(),base.city(),base.district(),base.community(),base.address(),base.description(),otherProof,List.of(otherPhoto),
                 List.of(new CatalogContracts.UnitInput("R1","房间",BigDecimal.TEN,100000)));
         assertThatThrownBy(()->properties.create(duplicate,owner(other))).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
+    }
+
+    /** 已认证住房锁定产权，旧房源仍可补传清晰证明，均不能通过编辑换成另一套住房。 */
+    @Test
+    void legacyDraftCanRefreshProofAtOriginalAddress() {
+        approve(applicant, identityFile);
+        var actor = owner(applicant);
+        var base = content();
+        var draft = properties.create(base, actor);
+        long replacement = file(actor.userId(), FilePurpose.PROPERTY_OWNERSHIP);
+        var changed = new CatalogContracts.Write(base.rentalMode(), base.title(), base.city(), base.district(), base.community(),
+                base.address(), base.description(), replacement, base.photoFileIds(), base.units());
+        status(409, () -> properties.edit(draft.id(), new CatalogContracts.Edit(draft.version(), changed), actor));
+        jdbc.update("DELETE FROM owner_housing_application WHERE rental_property_id=?", draft.id());
+        var repaired = properties.edit(draft.id(), new CatalogContracts.Edit(draft.version(), changed), actor);
+        assertThat(repaired.housingApplicationId()).isNull();
+        assertThat(repaired.ownershipFileId()).isEqualTo(replacement);
+        var moved = new CatalogContracts.Write(base.rentalMode(), base.title(), base.city(), base.district(), base.community(),
+                "另一栋测试住房", base.description(), replacement, base.photoFileIds(), base.units());
+        status(409, () -> properties.edit(draft.id(), new CatalogContracts.Edit(repaired.version(), moved), actor));
     }
 
     /** 构造只用于测试的账号及角色。 */
@@ -219,8 +290,133 @@ class OwnerCatalogPersistenceIT {
 
     /** 提交并通过指定账号的虚构身份申请，复用当前用例的虚构号码。 */
     private long approve(BusinessActor user,long file) {
-        var application=owners.submit(new OwnerContracts.Submit("虚构测试姓名",List.of(file)),user);
+        var application=owners.submit(form(file,user.equals(applicant)?back:otherBack,user.equals(applicant)?proof:otherProof),user);
+        approveHousing(application.firstHousing().id());
+        grants(user, 0);
         return owners.review(application.id(),new OwnerContracts.Review(true,"虚构资料核验",number()),admin).verifiedOwnerId();
+    }
+
+    /** 构造两面身份证和三项产权资料的虚构首次申请。 */
+    private OwnerContracts.Submit form(long front, long reverse, long deed) {
+        return new OwnerContracts.Submit("虚构测试姓名", List.of(front, reverse),
+                new OwnerContracts.HousingMaterials(List.of(deed), "虚构证号", content().address()), UUID.randomUUID());
+    }
+
+    /** 产权队列单独通过本套住房。 */
+    private void approveHousing(long id) {
+        owners.reviewHousing(id, new OwnerContracts.HousingReview(true, "已核对权利人、单独所有和证载信息"), admin);
+    }
+
+    /** 同时检查角色与身份关联，避免有一项提前写入。 */
+    private void grants(BusinessActor user, int count) {
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM owner_profile WHERE user_id=?", Integer.class, user.userId())).isEqualTo(count);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role WHERE user_id=? AND role='OWNER'", Integer.class, user.userId())).isEqualTo(count);
+    }
+
+    /** 在随机隔离库中令第二个实际 INSERT 抛错，验证身份申请随同回滚，原请求可重试。 */
+    @Test
+    void secondInsertFailureRollsBackBothApplications() {
+        var request = form(identityFile, back, proof);
+        jdbc.execute("CREATE TRIGGER fail_housing_insert BEFORE INSERT ON owner_housing_application FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='fixture_second_insert'");
+        try {
+            assertThatThrownBy(() -> owners.submit(request, applicant)).hasStackTraceContaining("fixture_second_insert");
+        } finally {
+            jdbc.execute("DROP TRIGGER fail_housing_insert");
+        }
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM owner_application WHERE applicant_user_id=?", Integer.class, applicant.userId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM owner_housing_application WHERE applicant_user_id=?", Integer.class, applicant.userId())).isZero();
+        var saved = owners.submit(request, applicant);
+        assertThat(saved.firstHousing().identityApplicationId()).isEqualTo(saved.id());
+        assertThat(saved.firstHousing().status()).isEqualTo("PENDING");
+        assertThat(owners.submit(request, applicant).id()).isEqualTo(saved.id());
+        status(409, () -> owners.submit(new OwnerContracts.Submit("另一姓名", request.identityFileIds(), request.housing(), request.requestId()), applicant));
+        assertThat(owners.mine(applicant,1,10).total()).isOne();
+    }
+
+    /** 同时发送同一提交标识只能写入一组待审申请。 */
+    @Test
+    void concurrentSubmissionsReturnSameGroup() throws Exception {
+        var input = form(identityFile, back, proof);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            Callable<OwnerContracts.View> submit = () -> { start.await(); return owners.submit(input, applicant); };
+            var one = pool.submit(submit);
+            var two = pool.submit(submit);
+            start.countDown();
+            var first = one.get(10, TimeUnit.SECONDS);
+            var second = two.get(10, TimeUnit.SECONDS);
+            assertThat(second.id()).isEqualTo(first.id());
+            assertThat(second.firstHousing().id()).isEqualTo(first.firstHousing().id());
+        }
+        assertThat(owners.mine(applicant,1,10).total()).isOne();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM owner_housing_application WHERE applicant_user_id=?",Integer.class,applicant.userId())).isOne();
+    }
+
+    /** 产权先通过时不授权；双项完成后新增住房只创建产权记录，并且每套只能发布一次。 */
+    @Test
+    void housingFirstThenAdditionalHousingReusesOnlyPropertyCertification() {
+        var request = form(identityFile, back, proof);
+        var group = owners.submit(request, applicant);
+        status(403, () -> owners.reviewHousing(group.firstHousing().id(), new OwnerContracts.HousingReview(true, "自审"),
+                new BusinessActor(applicant.userId(),Set.of("ROLE_ADMIN"))));
+        approveHousing(group.firstHousing().id());
+        grants(applicant, 0);
+        var owner = owner(applicant);
+        var secondProof = file(owner.userId(), FilePurpose.PROPERTY_OWNERSHIP);
+        var materials = new OwnerContracts.HousingMaterials(List.of(secondProof), "虚构证号二", "虚构二栋三单元401");
+        var extra = new OwnerContracts.AddHousing(materials, UUID.randomUUID());
+        status(403, () -> owners.addHousing(extra, owner));
+        owners.review(group.id(), new OwnerContracts.Review(true, "身份核实", number()), admin);
+        grants(applicant, 1);
+        assertThat(owners.submit(request, applicant).id()).isEqualTo(group.id());
+        status(400, () -> owners.addHousing(new OwnerContracts.AddHousing(new OwnerContracts.HousingMaterials(List.of(otherProof),
+                "另一证号", "另一坐落"), UUID.randomUUID()), owner));
+        var addition = owners.addHousing(extra, owner);
+        assertThat(addition.identityApplicationId()).isNull();
+        assertThat(addition.legalName()).isEqualTo(group.legalName());
+        assertThat(owners.addHousing(extra, owner).id()).isEqualTo(addition.id());
+        assertThat(owners.mine(owner, 1, 10).total()).isOne();
+        var base = content();
+        var listing = new CatalogContracts.Write(base.rentalMode(), base.title(), base.city(), base.district(), base.community(),
+                materials.propertyLocation(), base.description(), secondProof, base.photoFileIds(), base.units());
+        status(409, () -> properties.create(listing, owner));
+        approveHousing(addition.id());
+        assertThat(owners.myHousing(owner, true, 1, 10).total()).isEqualTo(2);
+        properties.create(listing, owner);
+        assertThat(owners.myHousing(owner, true, 1, 10).items()).extracting(OwnerContracts.HousingView::id).containsExactly(group.firstHousing().id());
+        status(409, () -> properties.create(listing, owner));
+    }
+
+    /** 两个审核员并发处理同组的两个队列，提交后准确建立一次授权。 */
+    @Test
+    void concurrentIdentityAndHousingReviewsGrantOnce() throws Exception {
+        var group = owners.submit(form(identityFile, back, proof), applicant);
+        var start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> {start.await(); return owners.review(group.id(), new OwnerContracts.Review(true,"身份核实",number()),admin);});
+            var second = pool.submit(() -> {start.await(); approveHousing(group.firstHousing().id()); return true;});
+            start.countDown();
+            first.get(10, TimeUnit.SECONDS);
+            second.get(10, TimeUnit.SECONDS);
+        }
+        grants(applicant, 1);
+    }
+
+    /** 旧申请须补齐首套，并禁止将不同批次中通过的单项组合授权。 */
+    @Test
+    void legacyPendingCompletesAtomicallyAndDecisionsNeverCrossGroups() {
+        jdbc.update("INSERT INTO owner_application(applicant_user_id,legal_name,identity_file_ids_json,status) VALUES(?,?,JSON_ARRAY(?),'PENDING')",
+                applicant.userId(),"历史姓名",identityFile);
+        long oldId = owners.mine(applicant,1,10).items().getFirst().id();
+        status(409, () -> owners.review(oldId, new OwnerContracts.Review(true,"待补材料",number()),admin));
+        var first = owners.submit(form(identityFile, back, proof), applicant);
+        assertThat(first.id()).isEqualTo(oldId);
+        owners.review(oldId, new OwnerContracts.Review(false,"身份未通过",null),admin);
+        approveHousing(first.firstHousing().id());
+        var next = owners.submit(form(identityFile, back, proof), applicant);
+        owners.review(next.id(), new OwnerContracts.Review(true,"身份通过",number()),admin);
+        owners.reviewHousing(next.firstHousing().id(),new OwnerContracts.HousingReview(false,"坐落资料不符"),admin);
+        grants(applicant, 0);
     }
 
     /** 返回当前用例专属、无现实含义的18位格式测试号码。 */
@@ -242,11 +438,12 @@ class OwnerCatalogPersistenceIT {
 
     /** 数据库测试配置，注册真实Mapper、事务和业务服务，以隔离密钥处理虚构身份。无组件扫描及Web服务器。 */
     @org.springframework.boot.test.context.TestConfiguration @EnableTransactionManagement
-    @Import({OwnerApplicationService.class,ReviewAuditService.class,PropertyService.class,FileReferenceValidator.class})
+    @Import({OwnerApplicationService.class,ReviewAuditService.class,PropertyService.class,FileReferenceValidator.class,
+            PropertyDirectCacheTestConfig.class})
     static class Config {
         /** 在随机独立库安装完整正式结构，避免回归写入业务库。 */
         @Bean(destroyMethod="close") com.enjoyrent.wallet.WalletTestDatabase database() throws Exception {
-            return new com.enjoyrent.wallet.WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","create_promotion_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql");
+            return new com.enjoyrent.wallet.WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","migrate_owner_housing_application.sql","migrate_owner_housing_application.sql","create_promotion_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql");
         }
         /** 连接池由隔离库对象在测试上下文关闭时统一释放。 */
         @Bean(destroyMethod="") HikariDataSource source(com.enjoyrent.wallet.WalletTestDatabase database){return database.source();}
@@ -255,11 +452,13 @@ class OwnerCatalogPersistenceIT {
         @Bean
         SqlSessionFactory factory(DataSource source) throws Exception {
             var factory=new MybatisSqlSessionFactoryBean();factory.setDataSource(source);var config=new MybatisConfiguration();
-            for(Class<?> mapper:List.of(OwnerApplicationMapper.class,VerifiedOwnerMapper.class,ReviewEventMapper.class,FileObjectMapper.class,PropertyMapper.class,PropertyRevisionMapper.class,RentalUnitMapper.class))config.addMapper(mapper);
+            for(Class<?> mapper:List.of(OwnerApplicationMapper.class,HousingApplicationMapper.class,VerifiedOwnerMapper.class,ReviewEventMapper.class,FileObjectMapper.class,PropertyMapper.class,PropertyRevisionMapper.class,RentalUnitMapper.class))config.addMapper(mapper);
             factory.setConfiguration(config);return factory.getObject();
         }
         /** 创建房东申请映射代理。 */
         @Bean OwnerApplicationMapper applications(SqlSessionFactory f){return new SqlSessionTemplate(f).getMapper(OwnerApplicationMapper.class);}
+        /** 创建产权认证映射代理。 */
+        @Bean HousingApplicationMapper housing(SqlSessionFactory f){return new SqlSessionTemplate(f).getMapper(HousingApplicationMapper.class);}
         /** 创建核实身份映射代理。 */
         @Bean VerifiedOwnerMapper identities(SqlSessionFactory f){return new SqlSessionTemplate(f).getMapper(VerifiedOwnerMapper.class);}
         /** 创建审核事件映射代理。 */

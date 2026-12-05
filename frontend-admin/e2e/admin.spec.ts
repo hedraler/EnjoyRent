@@ -38,11 +38,22 @@ const property = {
   updatedAt: time,
 }
 const owned = { ...property, address: '示例街道3号2单元（虚构）', ownershipFileId: 91 }
+const housing = {
+  id: 6,
+  identityApplicationId: 3,
+  legalName: '林女士（示例）',
+  certificateFileIds: [92],
+  propertyLocation: '示例街道3号2单元',
+  certificateNumber: '虚构证号',
+  status: 'PENDING',
+  createdAt: time,
+}
 const application = {
+  firstHousing: housing,
   id: 3,
   applicantUserId: 42,
   legalName: '林女士（示例）',
-  identityFileIds: [91],
+  identityFileIds: [91, 93],
   status: 'PENDING',
   reviewReason: null,
   createdAt: time,
@@ -120,6 +131,12 @@ async function fixture(
       user,
     )
   const calls: { path: string; method: string; body: unknown }[] = []
+  const creatorApplications = [
+    { id: 14, sampleType: 'DRAFT', postId: null, displayName: '城西手记', sampleTitle: '雨天看房', sampleBody: '下雨时再走一次上班路。', photoFileIds: [] },
+    { id: 15, sampleType: 'POST', postId: 65, displayName: '木木', sampleTitle: '窗边的采光', sampleBody: '下午三点，房间仍有自然光。', photoFileIds: [11] },
+  ].map((item) => ({ ...item, username: `writer_${item.id}`, applicantUserId: item.id + 30,
+    bio: '租房生活记录', status: 'PENDING', agreeRules: true, rulesVersion: 'v1', createdAt: time,
+    reviewedAt: null as string | null, reviewReason: null as string | null }))
   await mockConversationSocket(page, user.id, (body) =>
     calls.push({ path: '/ws/conversations', method: 'WS', body }),
   )
@@ -183,6 +200,17 @@ async function fixture(
           units: [{ id: 201, code: 'WHOLE', name: '整套房屋', area: 60, monthlyRentFen: 320000 }],
         },
       ])
+    if (path === '/api/admin/housing-applications') return list([housing])
+    if (path === '/api/admin/creator-applications')
+      return list(creatorApplications.filter((item) => item.status === url.searchParams.get('status')))
+    if (path.startsWith('/api/admin/creator-applications/') && path.endsWith('/review')) {
+      const item = creatorApplications.find((application) => application.id === Number(path.split('/')[4]))!
+      const { approve, reason } = req.postDataJSON()
+      item.status = approve ? 'APPROVED' : 'REJECTED'
+      item.reviewReason = reason ?? null
+      item.reviewedAt = time
+      return send(item)
+    }
     if (path === '/api/admin/owner-applications')
       return list([application, { ...application, id: 4, applicantUserId: 43, legalName: '周先生（示例）' }])
     if (path === '/api/owner-applications') return list([])
@@ -311,6 +339,32 @@ async function screenshot(page: Page, name: string) {
 }
 
 test.describe('批次三：审核工作台', () => {
+  test('创作者审核区分手写样稿和已发帖，退回原因随记录保留', async ({ page }) => {
+    const calls = await fixture(page)
+    await page.goto('/admin')
+    await page.getByRole('button', { name: '创作者申请', exact: true }).click()
+    await expect(page.getByRole('heading', { name: '雨天看房' })).toBeVisible()
+    await expect(page.getByText('下雨时再走一次上班路。')).toBeVisible()
+    await page.getByRole('button', { name: '退回修改' }).click()
+    await expect(page.getByRole('alert')).toHaveText('请填写退回原因')
+    await page.getByLabel('审核说明').fill('请补充步行时间和观察到的实际路况。')
+    page.on('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: '退回修改' }).click()
+    await expect(page.getByRole('heading', { name: '窗边的采光' })).toBeVisible()
+    await expect(page.getByText('帖子 #65')).toBeVisible()
+    await expect(page.getByAltText('普通帖配图 1')).toBeVisible()
+    await page.getByRole('button', { name: '通过创作者申请' }).click()
+    await expect(page.getByText('当前状态下没有创作者申请')).toBeVisible()
+    await page.getByLabel('审核状态').selectOption('REJECTED')
+    await expect(page.getByText('退回原因：请补充步行时间和观察到的实际路况。')).toBeVisible()
+    await expect(page.getByRole('button', { name: '退回修改' })).toHaveCount(0)
+    await page.getByLabel('审核状态').selectOption('APPROVED')
+    await expect(page.getByRole('heading', { name: '窗边的采光' })).toBeVisible()
+    expect(calls.filter((call) => call.path.startsWith('/api/admin/creator-applications/'))).toEqual([
+      { method: 'POST', path: '/api/admin/creator-applications/14/review', body: { approve: false, reason: '请补充步行时间和观察到的实际路况。' } },
+      { method: 'POST', path: '/api/admin/creator-applications/15/review', body: { approve: true } },
+    ])
+  })
   test('身份申请队列选择、材料预览与必填校验', async ({ page }) => {
     const calls = await fixture(page)
     await page.goto('/admin')
@@ -319,10 +373,10 @@ test.describe('批次三：审核工作台', () => {
     await page.getByRole('button', { name: '查看材料 #91' }).click()
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.getByRole('button', { name: '关闭预览' }).click()
-    await page.getByRole('button', { name: '通过并授予房东身份' }).click()
+    await page.getByRole('button', { name: '通过身份审核' }).click()
     await expect(page.getByRole('alert')).toHaveText('请填写审核说明')
     await page.getByLabel('审核说明', { exact: true }).fill('材料姓名与申请姓名一致')
-    await page.getByRole('button', { name: '通过并授予房东身份' }).click()
+    await page.getByRole('button', { name: '通过身份审核' }).click()
     await expect(page.getByRole('alert')).toContainText('18位身份证号码')
     await page.getByRole('button', { name: /周先生（示例）/ }).click()
     await expect(page.getByRole('heading', { name: '周先生（示例）', exact: true })).toBeVisible()
@@ -330,6 +384,25 @@ test.describe('批次三：审核工作台', () => {
     await page.getByRole('button', { name: /林女士（示例）/ }).click()
     await expect(page.getByLabel('审核说明', { exact: true })).toHaveValue('材料姓名与申请姓名一致')
     expect(calls.filter((call) => call.path.endsWith('/review'))).toHaveLength(0)
+  })
+  test('产权审核核对证载信息并独立提交决定', async ({ page }) => {
+    const calls = await fixture(page)
+    await page.goto('/admin')
+    await page.getByRole('button', { name: '住房产权', exact: true }).click()
+    await expect(page.getByText('不动产权证号 · 虚构证号')).toBeVisible()
+    await expect(page.getByText('房屋坐落 · 示例街道3号2单元')).toBeVisible()
+    await expect(page.getByRole('button', { name: '查看材料 #92' })).toBeVisible()
+    await expect(page.getByLabel('已核实的身份证号码')).toHaveCount(0)
+    await page.getByLabel('审核说明').fill('已核对权利人、证号和坐落')
+    page.on('dialog', (dialog) => dialog.accept())
+    await page.getByRole('button', { name: '通过产权审核' }).click()
+    await expect
+      .poll(() => calls.filter((call) => call.path === '/api/admin/housing-applications/6/review').length)
+      .toBe(1)
+    expect(calls.find((call) => call.path === '/api/admin/housing-applications/6/review')!.body).toEqual({
+      approve: true,
+      reason: '已核对权利人、证号和坐落',
+    })
   })
   test('房源审核展示私有地址且提交所见版本与结论', async ({ page }) => {
     const calls = await fixture(page)

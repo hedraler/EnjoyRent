@@ -116,7 +116,7 @@ const ledgerTab = ref('transactions')
   <section class="container page wallet-page">
     <div class="section-title">
       <div>
-        <h1>推广资金</h1>
+        <h1>{{ $route.meta.ownerWorkspace ? '推广预算' : '推广资金' }}</h1>
         <p class="muted">查看可用余额、资金预留和每笔资金变动。</p>
       </div>
       <button class="secondary" :disabled="loading || busy" @click="load(history.page, reservations.page)">

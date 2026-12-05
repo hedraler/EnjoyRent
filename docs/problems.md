@@ -43,3 +43,57 @@
 ![image-20261124101432913](md-img/problems.assets/image-20261124101432913.png)
 
 ![image-20261124101915389](md-img/problems.assets/image-20261124101915389.png)
+
+# 创作者申请
+
+​	申请创作者，要发送到管理端进行人工审核，而不是直接通过
+
+# ✅️创作者获取房源授权
+
+​	创作者工作台和房东工作台，点击后如果符合身份，跳转到一个新的页面，
+
+# 站内通知
+
+对于，具体场景：房东身份的账号收到有关合作进度的通知（房东与创作者之间的合作），应该是去跳转到房东工作台中对应的具体一条合作的页面
+
+![image-20261127112444452](md-img/problems.assets/image-20261127112444452.png)
+
+# 看房预约已确认
+
+![image-20261203013502986](md-img/problems.assets/image-20261203013502986.png)
+
+​	房东确认接待后，前后端都需开放这个一个支付端口
+
+# token过期，自动回登录入口了
+
+​	本项目方案采用的是AccessToken+refreshToken，应该是无感刷新，在使用期间，不会登录失效的呀
+
+# creator工作台
+
+关于API：http://127.0.0.1:5173/api/creator/content?status=all&kind=promotion&days=0&keyword=&page=1&size=8
+
+500 Internal Server Error
+
+![image-20261203140757045](md-img/problems.assets/image-20261203140757045.png)
+
+原因：正常来说，在使用嵌套事务的场景中，事务的回滚是因为发现到了异常而产生回滚触发的，但是在嵌套事务的场景中，上层事务调用下层事务，而下层事务把异常吞掉了，上层事务根本感受不到异常，所以上层事务认为正常，从而打算继续提交，但是发现了下层事务已经回滚了，才跟着回滚，而不是因为发现异常才去进行正常的事务回滚。
+
+我的疑问：如何解决这个问题？下面提到的这个措施具体是如何做的？
+
+[Spring事务回滚报错：Transaction rolled back because it has been marked as rollback-only_transaction silently rolled back because it has be-CSDN博客](https://blog.csdn.net/Joker_ZJN/article/details/145408993)的解决措施：
+
+用try-catch将异常捕获下来，将错误信息放在Exception的Message中，前端直接抛出这个Message就是了。
+
+# 前端/creator/discover页面调整
+
+![image-20261203143333252](md-img/problems.assets/image-20261203143333252.png)
+
+这里将城市改为省/市/区三级地区
+
+# 接入模拟支付
+
+​	对支付接口进行开发
+
+# 关于对话调整
+
+​	租客与创作者不区分对话，也不区分用户名，也不区分主页；但是房东身份与其他身份区分对话、用户名、个人主页；在前端体现上，租客从他人的个人主页进行私聊，由于不区分租客与创作者，用的是同一个对话，不去区分具体角色是租客还是创作者；对于租客与房东的聊天，用的是另一种对话，并且对话中标明房东身份，这种聊天不会去触发租客和房东账号下的租客角色聊天；给我个具体实现的方案

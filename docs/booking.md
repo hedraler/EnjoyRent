@@ -2,6 +2,33 @@
 
 第一版实现范围：个人房东直租，整租或分间，图文推广、合作报价、登录归因、模拟资金与必要运营。规则以confirmed-decisions.md为准。本文说明已编写代码的行为；最终执行证据另见验收记录，不能将未执行的真实HTTP/MQ测试视为通过。
 
+## 租客订单
+
+租客可在 `/orders` 办理看房、成交确认与租金支付。房源详情的预约入口保留房源和单元编号。业务通知的「在我的订单中查看」会打开来信关联的记录。
+
+| 订单分类 | 页面定位 | 读取规则 |
+| --- | --- | --- |
+| 看房预约 | `/orders?kind=bookings&id=预约号` | `GET /api/bookings/calendar?month=YYYY-MM` 返回当前租客在上海时区该自然月内的所有预约，按看房时间和编号排列。房间和接待地址取自预约快照，付款后向租客显示详细地址。 |
+| 成交意向 | `/orders?kind=intents&id=意向号` | `GET /api/intents?perspective=tenant&focusId=意向号` 定位到目标所在的截止时间分页。线下意向要求双方分别确认和上传本人凭证，线上意向可打开对应合同或首期账单。 |
+| 租赁订单 | `/orders?kind=leases&id=合同号` 或 `/orders?kind=leases&billId=账单号` | `GET /api/me/rent-bills/{id}/contract` 按本人账单读取所属合同。时间条按实际账期展示，首次付款使用服务端抵扣资格和金额，已付账单显示实际抵扣和实付。 |
+
+2026-12-02 在本机临时 MySQL 8.4.7、Redis 和 Edge 中完成了十张方案 B 桌面稿的真实 HTTP 验收。开发虚拟机当次连接超时。测试通过房源详情提交预约、由通知打开对应预约，并在同日 10:00 和 16:30 两笔不同房间的预约之间切换。支付后出现接待地址，重新生成的到场码与原码不同，提前取消后服务端记录全额退款。
+
+线下意向提交双方凭证后进入 `REVIEW`。线上意向进入关联合同，由租客账号签署。服务端返回首期租金 318000 分、预约款抵扣 5000 分、实际支付 313000 分。刷新后首期为已支付，第二期随后支付 318000 分、抵扣 0 分。月历数据库用例另验证同月 12 笔、月界及其他租客隔离。
+
+| 1440 × 960 实装截图 | 办理页面 |
+| --- | --- |
+| [看房日历](designs/my-orders-suite/implemented-b/bookings.png) | [新建](designs/my-orders-suite/implemented-b/new-booking.png) · [付款](designs/my-orders-suite/implemented-b/deposit.png) · [到场码](designs/my-orders-suite/implemented-b/arrival.png) · [取消](designs/my-orders-suite/implemented-b/cancel.png) |
+| [成交意向](designs/my-orders-suite/implemented-b/intents.png) | [提交本人凭证](designs/my-orders-suite/implemented-b/evidence.png) |
+| [租金日程](designs/my-orders-suite/implemented-b/leases.png) | [签署合同](designs/my-orders-suite/implemented-b/sign.png) · [首期账单](designs/my-orders-suite/implemented-b/bill.png) |
+
+[1280 × 900 的同日多笔预约](designs/my-orders-suite/implemented-b/bookings-1280.png)。在项目根目录运行以下命令可重拍截图。使用 JDK 21、已安装的浏览器和前端依赖，测试数据库连接使用回环端口 13306 及现有隔离库配置，Redis 通过 Spring 配置指定。
+
+```powershell
+npm --prefix frontend-user run build
+mvn -f backend/pom.xml '-Dtest=OrdersDesktopLiveIT' test
+```
+
 ## 推广与来源
 
 登录用户确认规则后申请CREATOR角色；不会同时得到OWNER或ADMIN。一次合作关联一个稳定出租对象，报价包含独立arrivalFen/dealFen、到期时间和UUID。房东接受/拒绝，改价必须撤销并重新申请。接受后保存0.6%费率及规则版本，两种奖励分别展示总额、服务费和实得；金额为整数分，逐笔四舍五入。
@@ -53,11 +80,11 @@ deposit_entry保留id、transaction_id，使用from_id、to_id、kind、amount_f
 
 ## RocketMQ与恢复
 
-booking_outbox与接受事务一并提交，发送确认SEND_OK后标记sent。发送后宕机可能重复投递，消费只按bookingId重查MySQL状态；检查及释放同事务。发送失败保留重试，不将发送成功等同业务成功。消息使用BOOKING_V1专用Tag，与历史演示消息区分。
+`booking_outbox` 与接受审计、预约状态和到场预算一起提交。提交后分别投递 `BOOKING_ACCEPTED` 普通通知和 `BOOKING_V1` 付款延时消息。前者用原接受审计 ID 去重，并用 `accept_notice_status` 跟踪 Broker 确认；后者沿用 `sent`，收到后按预约当前状态和原付款截止时间加锁复核。
 
 每30秒有界补查待付款超时、待签约24小时、到场7天退款和奖励48小时；每个对象独立事务，单条失败留待重试。业务以数据库截止时间为准，不能仅依赖消息是否及时送达。消息消费记录MQ_TIMEOUT_CHECK，补查不会冒充真实MQ消费。
 
-开发默认MQ客户端关闭，明确配置BOOKING_MQ_ENABLED=true启用；prod启用MQ。NameServer、Topic与Group前缀可用环境变量配置，主题必须提前创建为DELAY类型。所有后端启动仍须先获用户批准。独立验收使用独立随机主题并关闭补查，以证明关单由真实Broker投递触发。
+开发默认同步告知租客。启用 MQ 后，首次连接成功会恢复两类遗留任务。运行期间锁等待的有限重试耗尽或发送失败，可按原消息 Key 人工恢复。主题配置、增量迁移、回写证据和运维接口见[运行说明](runbook.md#预约接受通知和付款到期消息一期)。
 
 ## 运营与页面
 
@@ -65,13 +92,64 @@ booking_outbox与接受事务一并提交，发送确认SEND_OK后标记sent。�
 
 通知同业务事件事务写入；咨询按公开房源房东或帖子作者推导接收人，仅双方读取，UUID幂等发送。收藏不重新公开隐藏帖子。运营申诉只记录核查结果，实际退款、补偿、成交和冲正必须走对应领域状态机。自动操作以SYSTEM记录，不能冒用房东用户ID。operation_event只追加。
 
+## 房东成交意向双筛选
+
+房东在 `/owner/bookings?tab=intents` 按房源、租客或两者的交集查找意向。浮窗分别读取完整候选，搜索和翻页保留暂选项。「应用筛选」更新意向列表、笔数和详情，并回到第一页。「清空筛选」同时清除关键词。通知仍可通过 `?tab=intents&id=意向ID` 打开对应记录。
+
+| GET 接口 | 参数及读取范围 |
+| --- | --- |
+| `/api/owner/workspace/intents/property-options` | 当前房东的所有房源，含草稿、下架、无预约。按房源 ID 跨单元聚合，以最近一次预约状态变化时间降序、房源 ID 降序排列，无预约排末尾。支持搜索小区、房源标题、地址或编号。 |
+| `/api/owner/workspace/intents/tenant-options` | 当前或历史成交意向中的租客，每人一项。按双方以房东与个人身份实际发送的最后一条消息排序，返回展示名、用户 ID 和 `activityAt`。无此类消息的租客排末尾，按最近意向创建时间、租客 ID 降序。新会话下的取时规则见下文。 |
+| `/api/intents?perspective=owner` | 可传 `propertyId`、`tenantUserId`、`keyword`、`page`、`size`。服务端按登录房东校验归属，明细和计数共用筛选条件与同一数据库读快照。合法空交集返回 200 和零条记录。 |
+
+候选接口首次请求接受 `q`、`page`、`size`，返回 `snapshotToken`、搜索后的 `total` 和打开时的 `scopeTotal`。同一浮窗续页或搜索时携带原令牌。Redis 保留该账号与浮窗类型的快照 5 分钟。快照失效返回 410，页面提示重新打开，已应用的条件仍保留。再次打开浮窗会读取最新顺序。
+
+### 双筛选使用新会话结构
+
+方案 A「双方确认对照」有两个独立的居中单选浮窗。房源的排序依据是预约状态变动，租客的排序依据是双方最近聊天。房源咨询和推广合作可以共用会话，发送消息只需选定会话并输入正文。[聊天会话结构调整方案](聊天会话结构调整方案.md)
+
+1. **选择房源。** 从登录房东名下的全部房源开始，按房源 ID 汇总所有出租单元、所有预约。每套取 `booking.status_changed_at` 最新的一笔预约，同一时刻取预约 ID 较大的一笔用于显示状态。房源间按该时间、房源 ID 降序，无预约房源排在最后。新建预约、接受、付款、核验到场，以及实际进入取消、超时或核查等状态均可更新时间。重发到场码、修改房源标题或在同一状态补充说明只影响各自业务记录。
+2. **选择租客。** 从当前房东的 `lease_intent` 按 `tenant_user_id` 去重，包含历史意向。按会话的两组「账号、身份」匹配当前房东的 `OWNER` 端和该租客的 `PERSONAL` 端，兼容房东账号在 `user_low` 或 `user_high` 的两种排列。租客即使兼任创作者，也凭这段意向关系进入候选。
+3. **最近聊天。** 从已确认归属的会话中取该房东 `OWNER` 端或该租客 `PERSONAL` 端发送的真实消息，包含普通文字、分享卡片和附言。按租客分组，以 `created_at DESC, id DESC` 取最近一条，并以相同顺序排列租客。来源字段不参与计算。仅打开业务入口没有消息时间。反向身份的会话不参与当前房东排序。没有匹配消息的意向租客仍可选择，列为“暂无聊天记录”。
+4. **应用筛选。** 两个浮窗都从完整候选开始，已选房源也允许租客浮窗按双方最近实际消息排序。点击「应用筛选」后，主列表按登录房东、所选 `booking.property_id`、所选 `lease_intent.tenant_user_id` 和关键词取交集。明细及总数使用同一读快照，回到第 1 页。合法组合没有匹配时返回 HTTP 200、`items=[]`、`total=0`，同步清空原详情。移除一个条件后按另一个继续查。其他房东独有的筛选对象返回 404，候选接口按登录账号校验房东权限。
+
+例如，租客 A 先咨询 B 的两套房，11:00 又在同一会话向 B 谈推广。A 在 B 的租客浮窗出现一次，显示 11:00。B 改以个人身份向房东 A 发消息，B 的租客浮窗仍显示 11:00。应用某个房源条件后，主列表按房源和租客的交集查询。
+
+会话迁移后，租客候选按双方登记的会话身份读取。租客快照键使用独立版本段，有效期为 5 分钟。旧令牌返回 410，重开浮窗即可看到最新顺序。[候选查询](../backend/src/main/java/com/enjoyrent/owner/workspace/OwnerIntentOptions.java) · [聊天迁移](../infra/sql/migrate_conversation_scopes.sql)
+
+2026-12-03 已在新结构上回归两套房的消息归并、同一会话的合作消息与闲聊、反向房东身份、房东直接回复，以及有意向但没有聊天记录的候选。Edge 在 1440 和 1280 两种宽度完成筛选、分页、取消与通知深链操作。[造数与核对](../backend/src/test/java/com/enjoyrent/booking/OwnerIntentFilterScenario.java) · [浏览器流程](../frontend-user/e2e/owner-intent-filters-live.mjs)
+
+### 数据库迁移
+
+已有库在新版后端启用前执行一次增量脚本。脚本为 `booking` 增加 `status_changed_at`、排序索引和两个触发器。新预约使用创建时间，之后只在预约状态转换时更新时间。历史记录使用可核实的状态审计、实付或核验到场时间，证据不足时保留创建时间。重复补充说明、核查消息和到场码签发均不用于推断变动时间。新建库的初始化脚本已包含相同结构。[增量脚本](../infra/sql/migrate_owner_intent_filters.sql)
+
+### 2026-12-03 隔离验收
+
+本节记录原会话结构下的双筛选验收。使用 Spring Boot、虚拟机 MySQL 与 Redis、Edge 和实际登录接口。测试创建随机数据库和 Redis 命名空间，退出后清理。共享开发库未执行此次增量迁移。
+
+| 核对项 | 实测结果 |
+| --- | --- |
+| 条件与授权 | 当前房东 7 套房源、6 位候选租客、7 笔意向。单筛房源和单筛租客各得 2 笔，交集 1 笔，另一合法组合 0 笔。其他房东的筛选对象返回 404，租客身份访问候选接口返回 403，跨账号或跨浮窗类型的快照令牌返回 410。 |
+| 时间与翻页 | 两个房间归入同一套房源。新预约、接受和付款更新排序时间。修改房源标题、签发到场码和重复付款均保持时间。跨会话聊天去重，同时间按消息 ID 排列。测试覆盖历史意向、无预约房源、无聊天租客及反向身份的会话。新增预约或消息后，已有快照续页顺序一致，重新打开可见新顺序。 |
+| 页面 | 在 1440 × 960 和 1280 × 900 核对左右分栏及横向溢出。两种选择顺序、暂选后跨页应用、取消、Esc、移除单项、空结果恢复、清空和通知深链均通过。 |
+| 回归 | Maven 的真实端到端场景及工作流接口测试共 13 项通过，房东工作台与接待预约 Playwright 回归 20 项通过，前端单元测试 24 项通过，生产构建成功。 |
+
+在仓库根目录使用 JDK 21、项目的测试数据库凭据和已安装的前端依赖复现。截图保存在 `.local/owner-intents-*.png`。[九个流程状态及 1280 桌面截图](designs/owner-intents/filters-a/implemented)
+
+```powershell
+npm.cmd --prefix frontend-user run build
+npm.cmd --prefix frontend-user test
+npm.cmd --prefix frontend-user run test:e2e -- e2e/owner-reception.spec.ts e2e/owner-workspace.spec.ts
+mvn -o -f backend/pom.xml '-Dtest=OrdersDesktopLiveIT#ownerFiltersIntentsInDesktopBrowser,WorkflowWebTest' '-Dtest.mysql.host=192.168.100.90' '-Dspring.data.redis.host=192.168.100.90' '-Dspring.data.redis.port=16379' test
+```
+
 ## 接口分组
 
 所有私有API使用Bearer JWT。业务响应统一使用ApiResponse，错误保留400/401/403/404/409等HTTP语义。列表默认page=1、size=10，最大50。
 
 | 分组 | 主要路径 | 权限 |
 | --- | --- | --- |
-| 创作者开通 | POST /api/me/creator-enrollment | 本人登录，确认规则，不要求预先拥有CREATOR |
+| 创作者申请 | POST /api/me/creator-enrollment | 登录用户提交署名和作品并确认规则，管理员通过后授予 CREATOR。[申请与审核流程](creator-role.md#创作者准入规则) |
 | 合作 | GET/POST /api/cooperations；/{id}/decision、/revoke | 报价CREATOR；决定对应OWNER；撤销双方 |
 | 社区 | GET/POST /api/posts；/{id}/touch、/hide | GET匿名；发布/来源登录；隐藏作者或ADMIN |
 | 出租状态 | GET /api/properties/{id}/availability | 当前公开版本匿名可读 |

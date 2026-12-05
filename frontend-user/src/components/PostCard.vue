@@ -3,9 +3,37 @@ import { computed, ref } from 'vue'
 import type { Post } from '../journey'
 import { money } from '../types'
 import { hasViewed } from '../browsing'
-const props = defineProps<{ post: Post; finding?: boolean }>()
-defineEmits<{ open: [id: number] }>()
-const failed = ref(false)
+import UserAvatar from './UserAvatar.vue'
+type CardPost = Pick<
+  Post,
+  | 'title'
+  | 'body'
+  | 'photoFileIds'
+  | 'authorUserId'
+  | 'authorUsername'
+  | 'cooperationId'
+  | 'cardActive'
+  | 'province'
+  | 'city'
+  | 'district'
+> &
+  Partial<Pick<Post, 'id' | 'propertyId' | 'monthlyRentFen' | 'postViewed' | 'propertyViewed'>>
+const props = defineProps<{ post: CardPost; finding?: boolean }>()
+const emit = defineEmits<{ open: [id: number] }>()
+const coverId = computed(() => props.post.photoFileIds[0])
+const failedCover = ref<number>()
+const buttonAttrs = computed(() => {
+  const { id, title } = props.post
+  return id === undefined
+    ? {}
+    : {
+        type: 'button',
+        'aria-label': `阅读帖子：${title}`,
+        'aria-haspopup': 'dialog',
+        onClick: () => emit('open', id),
+      }
+})
+const authorName = computed(() => props.post.authorUsername?.trim() || '未命名用户')
 const region = computed(() => {
   const { province = '', city = '', district = '' } = props.post
   return [province, city === province ? '' : city, district].filter(Boolean).join('') || '地区待补充'
@@ -16,20 +44,20 @@ const homeRead = computed(
 )
 </script>
 <template>
-  <button
+  <component
+    :is="post.id === undefined ? 'article' : 'button'"
+    v-bind="buttonAttrs"
     class="feed-card post-tile"
-    :class="{ 'post-tile-viewed': read, 'post-tile-text': !post.photoFileIds.length }"
-    :aria-label="`阅读帖子：${post.title}`"
-    aria-haspopup="dialog"
-    @click="$emit('open', post.id)"
+    :class="{ 'post-tile-viewed': read, 'post-tile-text': !coverId }"
   >
-    <div v-if="post.photoFileIds.length" class="feed-cover post-tile-cover">
+    <div v-if="coverId" class="feed-cover post-tile-cover">
       <img
-        v-if="!failed"
-        :src="`/api/files/${post.photoFileIds[0]}/content`"
+        v-if="failedCover !== coverId"
+        :key="coverId"
+        :src="`/api/files/${coverId}/content`"
         :alt="post.title"
         loading="lazy"
-        @error="failed = true"
+        @error="failedCover = coverId"
       />
       <div v-else class="post-photo-fallback">图片暂不可用</div>
     </div>
@@ -40,7 +68,10 @@ const homeRead = computed(
       <h2>{{ post.title }}</h2>
       <p class="post-tile-excerpt">{{ post.body }}</p>
       <div class="post-tile-byline">
-        <span class="feed-author">用户 #{{ post.authorUserId }}</span>
+        <span class="post-tile-author">
+          <UserAvatar :user-id="post.authorUserId" :name="authorName" :linked="false" />
+          <span class="feed-author" :title="authorName">{{ authorName }}</span>
+        </span>
         <span v-if="finding && post.monthlyRentFen" class="post-tile-rent"
           >¥{{ money(post.monthlyRentFen) }}<small>/月</small></span
         >
@@ -50,5 +81,5 @@ const homeRead = computed(
         <span v-if="homeRead" class="post-property-viewed">浏览过此房</span>
       </div>
     </div>
-  </button>
+  </component>
 </template>

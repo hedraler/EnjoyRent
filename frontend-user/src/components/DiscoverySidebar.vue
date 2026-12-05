@@ -4,7 +4,9 @@ import { useRoute } from 'vue-router'
 import { hasRole, user } from '../api'
 import { unread } from '../unread'
 import OutlineIcon from './OutlineIcon.vue'
-defineProps<{ busy: boolean }>()
+import ThemeSwitch from './ThemeSwitch.vue'
+import UserAvatar from './UserAvatar.vue'
+defineProps<{ busy: boolean; compact?: boolean }>()
 const emit = defineEmits<{ leave: [] }>()
 const route = useRoute()
 const open = ref<'mine' | 'more' | null>(null)
@@ -83,7 +85,7 @@ function panelKeys(event: KeyboardEvent) {
     keepOpen()
     if (event.shiftKey) (kind === 'mine' ? mine.value : more.value)?.focus()
     else if (kind === 'mine') more.value?.focus()
-    else document.querySelector<HTMLElement>('#main a,#main button,#main input')?.focus()
+    else document.querySelector<HTMLButtonElement>('.discovery-sidebar .theme-switch')?.focus()
   }
 }
 watch(
@@ -106,7 +108,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <aside class="discovery-sidebar">
+  <aside class="discovery-sidebar" :class="{ 'compact-sidebar': compact }">
     <RouterLink to="/" class="discovery-brand" aria-label="享租客首页"
       >享租客<span class="brand-dot"></span
     ></RouterLink>
@@ -120,12 +122,14 @@ onBeforeUnmount(() => {
         ><OutlineIcon name="home" /><span>首页</span></RouterLink
       >
       <RouterLink to="/find" class="discovery-nav-item" aria-label="找房" active-class="is-current"
+        :class="{ 'is-current': route.name === 'unit-detail' }"
         ><OutlineIcon name="search" /><span>找房</span></RouterLink
       >
       <RouterLink to="/posts/new" class="discovery-nav-item" aria-label="发布帖子" active-class="is-current"
         ><OutlineIcon name="plus" /><span>发布帖子</span></RouterLink
       >
       <RouterLink to="/notifications" class="discovery-nav-item" aria-label="通知" active-class="is-current"
+        :class="{ 'is-current': route.path.startsWith('/service/notices/') || (route.path === '/service' && (!route.query.tab || route.query.tab === 'notifications')) }"
         ><OutlineIcon name="bell" /><span>通知</span
         ><small
           v-if="unread.notifications"
@@ -157,7 +161,10 @@ onBeforeUnmount(() => {
     </nav>
     <div class="discovery-sidebar-bottom">
       <RouterLink v-if="!user" to="/login" class="discovery-login">登录 / 注册</RouterLink>
-      <span v-else class="sidebar-account-name">{{ user.username }}</span>
+      <span v-else class="sidebar-account-name">
+        <UserAvatar v-if="compact" :user-id="user.id" :name="user.username" :linked="false" />
+        <span>{{ user.username }}</span>
+      </span>
       <button
         ref="more"
         class="discovery-nav-item sidebar-disclosure sidebar-more"
@@ -174,7 +181,8 @@ onBeforeUnmount(() => {
       >
         <OutlineIcon name="more" /><span>更多</span>
       </button>
-      <p class="discovery-copyright">享租客 · 让每一次租住都有温度</p>
+      <ThemeSwitch show-label />
+      <p v-if="!compact" class="discovery-copyright">享租客 · 让每一次租住都有温度</p>
     </div>
     <Teleport to="body">
       <nav
@@ -194,12 +202,15 @@ onBeforeUnmount(() => {
           ><RouterLink to="/orders"><OutlineIcon name="calendar" :size="19" />我的订单</RouterLink></template
         >
         <template v-else
-          ><RouterLink :to="hasRole('CREATOR') ? '/creator' : '/creator-application'"
+          ><RouterLink
+            :to="hasRole('CREATOR') ? '/creator' : '/creator-application'"
+            :target="hasRole('CREATOR') ? '_blank' : undefined"
+            :rel="hasRole('CREATOR') ? 'noopener' : undefined"
             ><OutlineIcon name="file" :size="19" />{{
               hasRole('CREATOR') ? '创作者工作台' : '申请成为创作者'
             }}</RouterLink
-          ><RouterLink v-if="hasRole('OWNER')" to="/owner"
-            ><OutlineIcon name="building" :size="19" />房东工作台</RouterLink
+          ><RouterLink v-if="hasRole('OWNER')" to="/owner" target="_blank" rel="noopener"
+            ><OutlineIcon name="building" :size="19" />房东工作台<span aria-hidden="true" class="owner-new-tab">↗</span></RouterLink
           ><RouterLink v-else to="/owner-application"
             ><OutlineIcon name="building" :size="19" />房东认证</RouterLink
           >

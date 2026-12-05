@@ -1,6 +1,6 @@
 # 第一版验收记录
 
-记录日期：2026-11-15。代码、测试、业务库安装和生产部署分别记录。
+本记录包含 2026-11-15 的第一版验收及后续复验。
 
 ## 预约款资金流向升级（2026-11-20）
 
@@ -11,7 +11,7 @@
 
 ## 已有阶段
 
-认证、文件、房东、房源和资金验收见auth-jwt.md、files.md、owner-catalog.md、wallet.md。此前获批的临时HTTP服务器均已关闭，不能复用旧许可。
+认证、文件、房东、房源和资金验收见auth-jwt.md、files.md、owner-catalog.md、wallet.md。各阶段的临时 HTTP 服务器均已关闭。
 
 ## 本轮非HTTP验证
 
@@ -21,13 +21,15 @@
 - 前端单元13项通过，最终21项API模拟浏览器回归全部通过，vue-tsc和生产构建通过；日志.local/final-browser-tests.log。最新桌面/手机截图已检查，导航支持窄屏横向滚动。模拟API不等于真实联调。
 - JavaDoc核查123个Java源码，类型和显式方法缺失0；差异检查通过，文件数以末次检查为准。
 
-## 业务库安装与待验收
+## 业务库安装（2026-11-15）
 
 2026-11-15用户明确批准：“批准将这4份SQL增量安装到本机 enjoy_rent 数据库，不启动后端。”此前自动审批的授权要求已满足，已执行.local/ApplyBusinessSchema.java，安装4份增量：20张新表、6个保护触发器、钱包结算约束及零余额平台账户。钱包原有3张受影响表结构已备份至.local/wallet-schema-before-rewards.sql。安装日志.local/business-schema-install.log。
 
 独立只读核验.local/VerifyBusinessSchema.java通过：20表、162列的名称/类型/空值/长度或时间精度、108项新表主键/唯一键/外键/CHECK均与SQL核对；6个新增保护触发器的事件、目标表及SIGNAL动作匹配，原钱包4个保护触发器保留；钱包4项扩展CHECK为ENFORCED。平台可用/冻结均0，20张新业务表行数合计0，未写入演示充值或测试数据，未改写历史流水。核验日志.local/business-schema-verify.log。安装已完成，不应重复执行创建或扩展脚本。
 
-WorkflowLiveIT已随最新源码编译、尚未执行。会启动随机本机端口后端及真实MQ，使用独立库、Redis、文件和随机DELAY主题，验证完整HTTP业务、Broker关单、已付款保护及重复幂等。此次授权明确“不启动后端”，仅适用于数据库增量；真实HTTP/MQ最终验收仍未获准，必须单独等待批准。本次安装与核验只运行JDBC程序，没有启动后端或发送真实HTTP。
+## 单实例真实 HTTP 与 RocketMQ 验收（2026-11-29）
+
+`WorkflowLiveIT` 已通过。单个临时后端跑通推广、预约付款、到场、退款、意向审核与独立奖励。房东接受预约后，原租客能从未读业务收件箱打开对应来信，其他租客访问同一详情得到 404。关闭数据库到期补查后，真实 Broker 使未付款预约到期，已付款预约维持原状态。验收使用随机独立库和两个隔离 Topic。[一期验收记录](rocketmq-phase1-verification.md)
 
 ## 交付
 

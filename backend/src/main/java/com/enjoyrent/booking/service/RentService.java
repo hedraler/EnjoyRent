@@ -3,7 +3,7 @@ package com.enjoyrent.booking.service;
 import com.enjoyrent.booking.dto.ContractContracts.*;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.security.BusinessActor;
-import com.enjoyrent.promotion.PromotionService;
+import com.enjoyrent.promotion.service.PromotionService;
 import com.enjoyrent.wallet.service.WalletSimulationPolicy;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -41,9 +41,13 @@ public class RentService {
         if(first){var payment=db.one("SELECT status FROM booking_payment WHERE booking_id=? FOR UPDATE",contract.number("booking_id"));
             if(payment!=null && payment.text("status").equals("PAID")){
                 if(bill.number("amount_fen")<DepositService.AMOUNT_FEN)throw conflict("首期金额不足以抵扣预约款，请联系房东调整合同");
-                deposits.dispose(contract.number("booking_id"),"RENT_CREDIT","线上合同首期租金抵扣预约款");credit=DepositService.AMOUNT_FEN;
-                depositTransaction=db.one("SELECT id FROM deposit_transaction WHERE booking_id=? AND kind='RENT_CREDIT'",contract.number("booking_id")).number("id");
+                credit=DepositService.AMOUNT_FEN;
             }
+        }
+        if(input.expectedDepositCredit()!=null && input.expectedDepositCredit()!=(credit>0))throw conflict("预约款抵扣已变化，请核对最新实付金额后再确认");
+        if(credit>0){
+            deposits.dispose(contract.number("booking_id"),"RENT_CREDIT","线上合同首期租金抵扣预约款");
+            depositTransaction=db.one("SELECT id FROM deposit_transaction WHERE booking_id=? AND kind='RENT_CREDIT'",contract.number("booking_id")).number("id");
         }
         long gross=bill.number("amount_fen");
         db.insert("INSERT INTO rent_payment(bill_id,tenant_user_id,owner_user_id,request_id,amount_fen,credit_fen,paid_fen,deposit_transaction_id) VALUES(?,?,?,?,?,?,?,?)",billId,actor.userId(),contract.number("owner_user_id"),input.requestId().toString(),gross,credit,Math.subtractExact(gross,credit),depositTransaction);
@@ -66,6 +70,7 @@ public class RentService {
         if(!contract.text("status").equals("ACTIVE") || LocalDate.parse(contract.text("end_date")).isAfter(LocalDate.now(ContractService.RENT_ZONE)))return;
         db.update("UPDATE lease_contract SET status='ENDED',version=version+1 WHERE id=?",contractId);
         db.update("UPDATE lease_intent SET status='ENDED',version=version+1 WHERE id=? AND status='ACTIVE'",contract.number("intent_id"));
+        promotion.unitEligibilityChanged(contract.number("unit_id"));
         promotion.systemEvent("CONTRACT",contractId,"END_DUE","合同租期已结束，出租单元已释放，历史账单保留");
     }
 }

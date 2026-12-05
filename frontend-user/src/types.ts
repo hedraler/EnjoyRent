@@ -23,7 +23,22 @@ export interface ReviewEvent {
   reason: string
   createdAt: string
 }
+export interface HousingApplication {
+  id: number
+  applicantUserId: number
+  identityApplicationId: number | null
+  legalName: string
+  certificateFileIds: number[]
+  certificateNumber: string
+  propertyLocation: string
+  status: string
+  reviewReason: string | null
+  createdAt: string
+  reviewedAt: string | null
+  rentalPropertyId: number | null
+}
 export interface OwnerApplication {
+  firstHousing: HousingApplication | null
   id: number
   applicantUserId: number
   legalName: string
@@ -41,12 +56,32 @@ export interface FileInfo {
   visibility: string
   status: string
 }
+export type FacilityUse = 'PRIVATE' | 'SHARED' | 'NONE'
+export interface UnitDetails {
+  orientation?: string | null
+  description?: string | null
+  photoFileIds?: number[] | null
+  toilet?: FacilityUse | null
+  shower?: FacilityUse | null
+  wifi?: boolean | null
+  washer?: FacilityUse | null
+}
 export interface Unit {
   id?: number
   code: string
   name: string
   area: number
   monthlyRentFen: number
+  details?: UnitDetails | null
+}
+export interface PublicUnit {
+  propertyId: number
+  rentalMode: 'WHOLE' | 'ROOM'
+  city: string
+  district: string
+  community: string
+  unit: Unit & { id: number }
+  otherRooms: { id: number; name: string; area: number; monthlyRentFen: number; coverFileId: number | null }[]
 }
 export interface PropertyContent {
   rentalMode: 'WHOLE' | 'ROOM'
@@ -62,6 +97,7 @@ export interface PropertyContent {
   units: Unit[]
 }
 export interface Property extends Omit<PropertyContent, 'address'> {
+  housingApplicationId?: number | null
   updatedAt?: string
   address: string | null
   id: number
@@ -82,6 +118,7 @@ export const statusName: Record<string, string> = {
   APPROVED: '已通过',
   REJECTED: '未通过',
 }
+export const rentalModeName: Record<string, string> = { WHOLE: '整租', ROOM: '分间' }
 export const money = (fen: number) =>
   new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(fen / 100)
 export const localTime = (value: string) =>

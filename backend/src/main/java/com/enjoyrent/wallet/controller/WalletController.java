@@ -26,8 +26,10 @@ public class WalletController {
     /** 分页读取本人业务流水。 */
     @GetMapping("/api/wallet/transactions")
     public ApiResponse<PageResult<Transaction>> transactions(Authentication auth,
-            @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size){
-        return ApiResponse.success(query.transactions(BusinessActor.from(auth),page,size));
+            @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,
+            @RequestParam(defaultValue="") String keyword){
+        var actor=BusinessActor.from(auth);
+        return ApiResponse.success(keyword.isEmpty()?query.transactions(actor,page,size):query.searchTransactions(actor,keyword,page,size));
     }
 
     /** 分页读取本人业务预留记录。 */

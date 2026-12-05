@@ -1,0 +1,70 @@
+.orders-page {
+  min-height: 100%;
+  background: var(--theme-canvas, #f5f7f3);
+  color: var(--theme-text, #1d4032);
+  font-family: 'Microsoft YaHei UI', 'PingFang SC', sans-serif;
+}
+.orders-inside {
+  width: min(calc(100% - 2 * clamp(27px, 2.64vw, 50px)), 1480px);
+  margin-inline: auto;
+  padding-bottom: 35px;
+}
+.orders-mast, .orders-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+}
+.orders-mast {
+  height: 58px;
+  border-bottom: 1px solid var(--theme-border, #d8e0d7);
+}
+.orders-mast nav, .orders-today, .orders-create {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.orders-mast nav, .orders-today { color: var(--theme-muted, #61766a); font-size: 13px; }
+.orders-mast nav b { color: var(--theme-text, #335342); }
+.orders-mast a, .orders-create { text-decoration: none; color: inherit; }
+.orders-mast .compose-search .discovery-search { width: 232px; height: 32px; padding: 0 3px 0 12px; }
+.orders-mast .compose-search .discovery-search-button { width: 24px; min-height: 24px; height: 24px; padding: 0; }
+.orders-mast .compose-search input { font-size: 12px; }
+.orders-title { min-height: 79px; }
+.orders-title h1 {
+  font-family: 'Noto Serif SC', 'Songti SC', SimSun, Georgia, serif;
+  font-size: 44px;
+  line-height: 1.18;
+  letter-spacing: .015em;
+  margin: 0;
+}
+.orders-create {
+  padding: 0 16px;
+  min-height: 38px;
+  border: 1px solid var(--theme-border, #b9cabd);
+  border-radius: 6px;
+  background: var(--theme-surface, #fff);
+  color: var(--theme-accent, #215540);
+  font-size: 14px;
+  font-weight: 650;
+  gap: 7px;
+}
+.orders-tabs { display: flex; gap: 36px; border-bottom: 1px solid var(--theme-border, #cbd5c9); }
+.orders-tabs button {
+  position: relative;
+  min-height: 57px;
+  padding: 3px 0 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: var(--theme-muted, #607468);
+  font-size: 15px;
+}
+.orders-tabs button[aria-pressed='true'] { color: var(--theme-text, #1c4436); font-weight: 700; }
+.orders-tabs button[aria-pressed='true']::after {
+  content: ''; position: absolute; bottom: -1px; inset-inline: 0; height: 3px;
+  background: var(--theme-accent, #285640); border-radius: 2px 2px 0 0;
+}
+.orders-create:hover, .orders-tabs button:hover { color: var(--theme-accent, #147d73); }
+.orders-content { padding-top: 28px; }
+.orders-sidebar.discovery-sidebar { background: var(--theme-surface, white); }

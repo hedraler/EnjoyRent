@@ -115,6 +115,41 @@ describe('认证请求边界', () => {
     expect(api.storedTokens()).toEqual(switched)
   })
 
+  it('申请请求等待响应时切换账号，旧申请不能使用新账号凭证重试', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = { ...newTokens, user: { id: 99, username: 'another', roles: ['TENANT'] } }
+    const send = vi.fn(async () => {
+      api.saveTokens(switched)
+      return denied()
+    })
+    vi.stubGlobal('fetch', send)
+    await expect(api.post('/api/me/creator-enrollment', { draftBody: '我的样稿' })).rejects.toThrow(
+      '登录状态已变化',
+    )
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.storedTokens()).toEqual(switched)
+  })
+
+  it('重试中的旧请求返回401时保留新账号凭证', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = {
+      ...oldTokens,
+      accessToken: 'another-access',
+      user: { id: 99, username: 'another', roles: ['TENANT'] },
+    }
+    const send = vi.fn(async (path: string, options: RequestInit) => {
+      if (path === '/api/auth/refresh') return ok(newTokens)
+      if (new Headers(options.headers).get('Authorization') === `Bearer ${newTokens.accessToken}`)
+        api.saveTokens(switched)
+      return denied()
+    })
+    vi.stubGlobal('fetch', send)
+    await expect(api.request('/api/me')).rejects.toThrow('凭证过期')
+    expect(api.storedTokens()).toEqual(switched)
+  })
+
   it('退出成功后清理凭证，退出只在JSON中提交Refresh Token', async () => {
     const api = await import('./api')
     api.saveTokens(newTokens)

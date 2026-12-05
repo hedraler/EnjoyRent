@@ -27,8 +27,9 @@ public class PropertyPostController {
     /** 匿名分页读取当前仍公开的房源评论。 */
     @GetMapping("/comments")
     public ApiResponse<PageResult<Comment>> comments(@PathVariable long id,
-            @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size) {
-        return ApiResponse.success(service.comments(id, page, size));
+            @RequestParam(defaultValue="1") int page, @RequestParam(defaultValue="20") int size,Authentication auth) {
+        Long viewer=auth instanceof JwtAuthenticationToken?BusinessActor.from(auth).userId():null;
+        return ApiResponse.success(service.comments(id, page, size,viewer));
     }
 
     /** 幂等点赞当前房源帖子。 */
@@ -67,4 +68,12 @@ public class PropertyPostController {
         service.deleteComment(id, commentId, BusinessActor.from(auth));
         return ApiResponse.success();
     }
+
+    /** 幂等点赞同一房源下的未删除评论。 */
+    @PutMapping("/comments/{commentId}/like")
+    public ApiResponse<Comment> likeComment(@PathVariable long id,@PathVariable long commentId,Authentication auth){return ApiResponse.success(service.likeComment(id,commentId,true,BusinessActor.from(auth)));}
+
+    /** 幂等取消当前账号对房源评论的点赞。 */
+    @DeleteMapping("/comments/{commentId}/like")
+    public ApiResponse<Comment> unlikeComment(@PathVariable long id,@PathVariable long commentId,Authentication auth){return ApiResponse.success(service.likeComment(id,commentId,false,BusinessActor.from(auth)));}
 }

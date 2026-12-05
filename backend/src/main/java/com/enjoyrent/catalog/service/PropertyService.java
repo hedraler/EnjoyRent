@@ -2,6 +2,10 @@ package com.enjoyrent.catalog.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.enjoyrent.catalog.dto.CatalogContracts.*;
+import com.enjoyrent.catalog.cache.PropertyCacheKeys;
+import com.enjoyrent.catalog.cache.PublicPropertyContent;
+import com.enjoyrent.infrastructure.cache.BusinessCache;
+import com.enjoyrent.catalog.cache.PropertyIdBloom;
 import com.enjoyrent.catalog.mapper.*;
 import com.enjoyrent.catalog.model.*;
 import com.enjoyrent.common.api.PageResult;
@@ -11,6 +15,7 @@ import com.enjoyrent.infrastructure.file.service.FileReferenceValidator;
 import com.enjoyrent.owner.mapper.OwnerApplicationMapper;
 import com.enjoyrent.owner.service.ReviewAuditService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +26,8 @@ import java.util.*;
 /** 房源与出租对象业务服务，负责版本化编辑、材料核验、提交审核、管理员决定和上下架。通过主记录行锁及版本号保护并发，修改已审核内容时立即下架并重新审核，公开查询不暴露私有材料。 */
 @Service @RequiredArgsConstructor
 public class PropertyService {
+    public record PublicStateChanged(long propertyId) {}
+    private final ApplicationEventPublisher events;
     private final PropertyMapper properties;
     private final PropertyRevisionMapper revisions;
     private final RentalUnitMapper units;
@@ -28,6 +35,7 @@ public class PropertyService {
     private final FileReferenceValidator files;
     private final ReviewAuditService audit;
     private final ObjectMapper json;
+    private final BusinessCache cache;
 
     /** 已认证房东创建草稿，并在同一事务内保存稳定出租对象与首份内容快照。 */
     @Transactional
@@ -36,12 +44,18 @@ public class PropertyService {
         Long ownerId = owners.verifiedOwner(actor.userId());
         if (ownerId == null) throw fail(HttpStatus.FORBIDDEN, "请先完成房东身份审核");
         validate(input, actor.userId());
+        Long housingId = owners.certifiedForListing(actor.userId(), input.ownershipFileId(), input.address().trim());
+        if (housingId == null) throw fail(HttpStatus.CONFLICT, "请选择本人已通过认证且尚未创建房源的住房");
         RentalProperty property = new RentalProperty();
         property.setOwnerUserId(actor.userId()); property.setVerifiedOwnerId(ownerId);
         property.setRentalMode(input.rentalMode().name()); property.setStatus("DRAFT");
         property.setAddressKey(addressKey(input));
         property.setPublished(false); property.setVersion(0L); property.setRevisionNumber(1);
-        properties.insert(property); saveRevision(property, input);
+        if (properties.lockIdAllocation() == null) throw new IllegalStateException("缺少房源 ID 核对标记行");
+        properties.insert(property);
+        saveRevision(property, input);
+        if (owners.bindListing(housingId, property.getId()) != 1) throw fail(HttpStatus.CONFLICT, "该住房已创建房源，请刷新");
+        events.publishEvent(new PropertyIdBloom.Created(property.getId()));
         return view(properties.selectById(property.getId()), true);
     }
 
@@ -55,6 +69,10 @@ public class PropertyService {
         }
         validate(input.content(), actor.userId());
         Write previous=snapshot(property).input();
+        if (!previous.address().trim().equals(input.content().address().trim())
+                || (!Objects.equals(previous.ownershipFileId(), input.content().ownershipFileId()) && owners.certificationForProperty(id) != null)) {
+            throw fail(HttpStatus.CONFLICT, "房源须沿用原产权证明和坐落，另一套住房请另行认证");
+        }
         if((!addressKey(previous).equals(addressKey(input.content())) || !sameStructure(previous,input.content())) && properties.protectedUses(id)>0) {
             throw fail(HttpStatus.CONFLICT,"存在有效预约或租赁，请先处理后再调整地址或住房结构");
         }
@@ -115,9 +133,38 @@ public class PropertyService {
 
     /** 匿名读取公开房源详情，未上架和未批准的房源统一返回404。 */
     public View publicDetail(long id) {
-        RentalProperty property = properties.selectById(id);
-        if (property == null || !Boolean.TRUE.equals(property.getPublished()) || !"APPROVED".equals(property.getStatus())) throw missing();
-        return view(property, false);
+        return publicContent(id).asView();
+    }
+
+    public PublicPropertyContent publicContent(long id) {
+        if (id <= 0) throw missing();
+        var content = PublicPropertyContent.class.cast(cache.get(PropertyCacheKeys.publicContent(id)));
+        if (content == null) throw missing();
+        return content;
+    }
+
+    /** 只解析当前公开版本中的单元。分间照片、设施和介绍严格随单元；整租可沿用整套资料。 */
+    public PublicUnit publicUnit(long propertyId, long unitId) {
+        View property = publicDetail(propertyId);
+        UnitView unit = property.units().stream().filter(item -> item.id() == unitId).findFirst()
+                .orElseThrow(() -> fail(HttpStatus.NOT_FOUND, "出租单元不存在或已下架"));
+        List<OtherRoom> otherRooms = List.of();
+        if (property.rentalMode() == RentalMode.ROOM) {
+            otherRooms = property.units().stream().filter(item -> item.id() != unitId).map(item -> {
+                var photos = item.details() == null ? null : item.details().photoFileIds();
+                return new OtherRoom(item.id(), item.name(), item.area(), item.monthlyRentFen(),
+                        photos == null || photos.isEmpty() ? null : photos.getFirst());
+            }).toList();
+        } else {
+            UnitDetails d = unit.details();
+            var details = new UnitDetails(d == null ? null : d.orientation(),
+                    d == null || d.description() == null || d.description().isBlank() ? property.description() : d.description(),
+                    d == null || d.photoFileIds() == null || d.photoFileIds().isEmpty() ? property.photoFileIds() : d.photoFileIds(),
+                    d == null ? null : d.toilet(), d == null ? null : d.shower(),
+                    d == null ? null : d.wifi(), d == null ? null : d.washer());
+            unit = new UnitView(unit.id(), unit.code(), unit.name(), unit.area(), unit.monthlyRentFen(), details);
+        }
+        return new PublicUnit(propertyId, property.rentalMode(), property.city(), property.district(), property.community(), unit, otherRooms);
     }
 
     /** 房东只读取本人房源；管理员入口可以读取审核所需的私有字段。 */
@@ -181,6 +228,8 @@ public class PropertyService {
     private void advance(RentalProperty property) {
         property.setVersion(property.getVersion()+1);
         if (properties.updateById(property)!=1) throw new IllegalStateException("房源状态保存失败");
+        events.publishEvent(new PublicStateChanged(property.getId()));
+        cache.invalidateAfterCommit(PropertyCacheKeys.publicContent(property.getId()), property.getVersion());
     }
 
     /** 校验出租对象结构与材料引用，拒绝重复编码、重复图片及模式不一致。 */
@@ -200,6 +249,13 @@ public class PropertyService {
         if (input.photoFileIds()==null || input.photoFileIds().isEmpty() || input.photoFileIds().size()>10
                 || new HashSet<>(input.photoFileIds()).size()!=input.photoFileIds().size()) throw fail(HttpStatus.BAD_REQUEST, "房源图片数量不合法或重复");
         input.photoFileIds().forEach(id -> files.require(id, owner, FilePurpose.PUBLIC_IMAGE));
+        for (UnitInput unit : input.units()) {
+            var photos = unit.details() == null ? null : unit.details().photoFileIds();
+            if (photos == null) continue;
+            if (photos.size() > 10 || new HashSet<>(photos).size() != photos.size())
+                throw fail(HttpStatus.BAD_REQUEST, "单元照片最多十张且不能重复");
+            photos.forEach(id -> files.require(id, owner, FilePurpose.PUBLIC_IMAGE));
+        }
     }
 
     /** 为对象编码复用或分配稳定ID，并新增完整内容快照，不更新既有版本。 */
@@ -211,7 +267,7 @@ public class PropertyService {
             if (stable==null) {
                 stable = new RentalUnit(); stable.setPropertyId(property.getId()); stable.setUnitCode(unit.code()); units.insert(stable);
             }
-            views.add(new UnitView(stable.getId(), unit.code(), unit.name(), unit.area(), unit.monthlyRentFen()));
+            views.add(new UnitView(stable.getId(), unit.code(), unit.name(), unit.area(), unit.monthlyRentFen(), unit.details()));
         }
         PropertyRevision revision = new PropertyRevision(); revision.setPropertyId(property.getId());
         revision.setRevisionNumber(property.getRevisionNumber()); revision.setSnapshotJson(json.writeValueAsString(new Snapshot(input, views)));
@@ -248,7 +304,8 @@ public class PropertyService {
         return new View(property.getId(), property.getVersion(), property.getRevisionNumber(), data.rentalMode(),
                 property.getStatus(), Boolean.TRUE.equals(property.getPublished()), data.title(), data.city(), data.district(), data.community(),
                 managed ? data.address() : null, data.description(), managed ? data.ownershipFileId() : null, data.photoFileIds(),
-                snapshot.units(), managed ? audit.history("PROPERTY", property.getId()) : List.of(), property.getUpdatedAt(), data.province()==null?"":data.province());
+                snapshot.units(), managed ? audit.history("PROPERTY", property.getId()) : List.of(), property.getUpdatedAt(), data.province()==null?"":data.province(),
+                managed ? owners.certificationForProperty(property.getId()) : null);
     }
 
     /** 对不存在或无权读取的房源返回相同提示。 */

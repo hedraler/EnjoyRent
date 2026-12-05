@@ -29,7 +29,7 @@ class PropertyPostWebTest {
     /** 匿名只读取公开昵称、计数与评论，响应不含实名和认证材料。 */
     @Test void publicReadsAllowAnonymous() throws Exception {
         when(service.social(7L, null)).thenReturn(new Social(new Author(9, "窗边的房东", "喜欢阳光"), 1, 2, 0, false, false));
-        when(service.comments(7, 1, 20)).thenReturn(new PageResult<>(List.of(), 1, 20, 0));
+        when(service.comments(7, 1, 20,null)).thenReturn(new PageResult<>(List.of(), 1, 20, 0));
         mvc.perform(get("/api/properties/7/social")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.owner.displayName").value("窗边的房东"))
                 .andExpect(jsonPath("$.data.owner.legalName").doesNotExist());

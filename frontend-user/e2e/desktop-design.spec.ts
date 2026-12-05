@@ -32,8 +32,10 @@ const property = {
   ownershipFileId: null,
   photoFileIds: [11, 21, 31],
   units: [
-    { id: 101, code: 'ROOM_A', name: '朝南主卧', area: 22, monthlyRentFen: 180000 },
-    { id: 102, code: 'ROOM_B', name: '安静次卧', area: 14.5, monthlyRentFen: 150000 },
+    { id: 101, code: 'ROOM_A', name: '朝南主卧', area: 22, monthlyRentFen: 180000,
+      details: { orientation: '朝南', photoFileIds: [11, 21], description: '卧室带独立阳台。', toilet: 'PRIVATE', wifi: true } },
+    { id: 102, code: 'ROOM_B', name: '安静次卧', area: 14.5, monthlyRentFen: 150000,
+      details: { orientation: '朝西', photoFileIds: [31], description: '窗边有一张书桌。', toilet: 'SHARED', wifi: false } },
   ],
   history: [],
   updatedAt: time,
@@ -167,6 +169,16 @@ async function fixture(
             { unitId: 102, status: 'RENTED' },
           ])
     if (path === '/api/properties/7') return send(property)
+    if (path === '/api/properties/7/social') return send({
+      owner: { userId: 42, displayName: '西湖小筑', username: 'xihu_owner', bio: '' },
+      likeCount: 0, favoriteCount: 0, commentCount: 0, liked: false, favorited: false,
+    })
+    if (path.startsWith('/api/properties/7/units/')) {
+      const unit = property.units.find(u => u.id === Number(path.split('/').at(-1)))
+      if (!unit) return send(null, 404)
+      return send({ ...property, propertyId: 7, unit, otherRooms: property.units.filter(u => u !== unit)
+        .map(u => ({ ...u, coverFileId: u.details.photoFileIds[0] })) })
+    }
     if (path === '/api/properties') return list([property])
     if (path === '/api/owner/properties/7') return send(owned)
     if (path.endsWith('/revisions'))
@@ -189,6 +201,7 @@ async function fixture(
     if (path === '/api/admin/owner-applications')
       return list([application, { ...application, id: 4, applicantUserId: 43, legalName: '周先生（示例）' }])
     if (path === '/api/owner-applications') return list([])
+    if (path === '/api/owner/housing-applications') return list([{id:9,certificateFileIds:[91],certificateNumber:'虚构证号',propertyLocation:owned.address}])
     if (path === '/api/admin/properties')
       return list([
         { ...owned, status: 'PENDING', published: false },
@@ -203,6 +216,11 @@ async function fixture(
       ])
     if (path === '/api/posts' || path === '/api/favorites') return list([post])
     if (path === '/api/cooperations') return list([coop])
+    if (path === '/api/owner/workspace/offers' || path === '/api/owner/workspace/offers/3') {
+      const row = {quote:{...coop, feePerMille:6, expiresAt:new Date(Date.now()+86400000).toISOString()},createdAt:time,creator:'阳光看房记',
+        home:{propertyId:property.id,unitId:101,title:property.title,unit:'朝南主卧',district:property.district,mode:'ROOM',area:22,photoId:11}}
+      return path.endsWith('/3') ? send(row) : list([row])
+    }
     if (path === '/api/bookings') return list([booking])
     if (path === '/api/intents') return list([])
     if (path === '/api/rewards') return list([])
@@ -241,25 +259,11 @@ async function fixture(
           releasedAt: null,
         },
       ])
-    if (path === '/api/notifications')
-      return list([
-        {
-          id: 1,
-          title: '房东已接受你的看房预约',
-          subjectType: 'BOOKING',
-          subjectId: 8,
-          createdAt: time,
-          readAt: null,
-        },
-        {
-          id: 2,
-          title: '你的房源资料审核已通过',
-          subjectType: 'PROPERTY',
-          subjectId: 7,
-          createdAt: time,
-          readAt: time,
-        },
-      ])
+    if (path === '/api/me/business-notices')
+      return send({ items: [
+        { id: 1, title: '看房预约已确认', intro: '您有来自【阳光花园】的预约成功提示', kind: 'BOOKING', workspace: null, createdAt: time, readAt: null },
+        { id: 2, title: '来自【房东工作台】的业务消息提示', intro: '请前往【房东工作台】进行查看', kind: 'WORKSPACE', workspace: '房东工作台', createdAt: time, readAt: time },
+      ], page: 1, size: 10, total: 2, unreadTotal: 1 })
     if (path === '/api/conversations' && req.method() === 'POST')
       return contactFailure ? send(null, 503) : send({ id: 2 })
     if (path === '/api/conversations')
@@ -317,34 +321,97 @@ test.describe('批次一：详情与登录', () => {
   test('详情图片切换与已出租房间的预约状态', async ({ page }) => {
     await fixture(page, { login: false })
     await page.goto('/homes/7')
-    await expect(page.getByRole('heading', { name: '房间与租金' })).toBeVisible()
-    await page.getByRole('button', { name: '查看第 2 张房源照片' }).click()
-    await expect(page.locator('.gallery-main img')).toHaveAttribute('src', '/api/files/21/content')
-    await expect(page.getByRole('button', { name: '查看第 2 张房源照片' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
+    await expect(page).toHaveURL('/homes/7?unitId=101')
+    await expect(page.getByRole('heading', { name: '朝南主卧' })).toBeVisible()
+    const landlord = page.getByRole('group', { name: '房东名片' })
+    await expect(landlord.getByText('西湖小筑', { exact: true })).toBeVisible()
+    await expect(landlord.getByRole('link')).toHaveAttribute('href', '/users/42')
+    await expect(landlord.getByRole('button', { name: '咨询房东' })).toBeVisible()
+    const bounds = await page.locator('.unit-mast, .unit-hero, .unit-spec, .unit-siblings').evaluateAll(els =>
+      els.map(el => {
+        const { left, right } = el.getBoundingClientRect()
+        return { left, right, centerOffset: Math.abs(left - (document.documentElement.clientWidth - right)) }
+      }),
     )
-    await expect(page.getByRole('link', { name: '预约看房', exact: true })).toHaveCount(1)
-    await expect(page.locator('.summary-rent')).toContainText('1,800')
-    await expect(page.getByRole('row').filter({ hasText: '安静次卧' })).toContainText('已出租')
+    expect(bounds).toHaveLength(4)
+    for (const box of bounds) {
+      expect(box.centerOffset).toBeLessThanOrEqual(2)
+      expect(Math.abs(box.left - bounds[0]!.left)).toBeLessThanOrEqual(1)
+      expect(Math.abs(box.right - bounds[0]!.right)).toBeLessThanOrEqual(1)
+    }
+    const gallery = await page.locator('.unit-gallery').boundingBox()
+    const ownerRow = await landlord.boundingBox()
+    const book = await page.getByRole('link', { name: '预约这间房' }).boundingBox()
+    expect(gallery!.x + gallery!.width).toBeLessThanOrEqual(ownerRow!.x)
+    expect(book!.y).toBeGreaterThanOrEqual(ownerRow!.y + ownerRow!.height)
+    expect(Math.abs(book!.width - ownerRow!.width)).toBeLessThanOrEqual(2)
+    await page.getByRole('button', { name: '查看大图' }).click()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('dialog').locator('img')).toHaveAttribute('src', '/api/files/21/content')
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('link', { name: '预约这间房' })).toHaveAttribute('href', '/orders?kind=bookings&new=1&propertyId=7&unitId=101')
+    await expect(page.locator('.unit-price')).toContainText('1,800')
+    const sibling = page.getByRole('link', { name: '查看详情：安静次卧' })
+    await expect(sibling).toContainText('已出租')
+    await sibling.click()
+    await page.reload()
+    await expect(page).toHaveURL('/homes/7?unitId=102')
+    await expect(page.getByRole('heading', { name: '安静次卧' })).toBeVisible()
+    await expect(page.locator('.unit-price')).toContainText('1,500')
+    await expect(page.locator('.unit-photo-open img')).toHaveAttribute('src', '/api/files/31/content')
+    await expect(page.locator('.unit-facilities')).toContainText('未接入')
+    await expect(page.getByRole('button', { name: '已出租，暂不可预约' })).toBeDisabled()
+    await expect(page.getByRole('link', { name: '查看详情：安静次卧' })).toHaveCount(0)
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: '朝南主卧' })).toBeVisible()
     await screenshot(page, 'detail')
-    await page.getByRole('button', { name: '留言咨询房东' }).click()
-    await expect(page).toHaveURL('/login?redirect=/homes/7')
+    await page.getByRole('button', { name: '咨询房东' }).click()
+    expect(new URL(page.url()).searchParams.get('redirect')).toBe('/homes/7?unitId=101')
   })
   test('出租状态读取失败时保留房源内容且不开放预约', async ({ page }) => {
     await fixture(page, { availabilityFailure: true })
     await page.goto('/homes/7')
     await expect(page.getByRole('button', { name: '重新读取出租状态' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: property.title })).toBeVisible()
-    await expect(page.getByRole('link', { name: '预约看房', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '朝南主卧' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '暂不可预约' })).toBeDisabled()
+  })
+  test('手机详情缺图和缺少房东资料时仍可咨询和预约', async ({ page }) => {
+    const calls = await fixture(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.route('**/api/properties/7/units/101', route => route.fulfill({ json: {
+      code: 0, data: { ...property, propertyId: 7, unit: { ...property.units[0], details: { photoFileIds: [] } },
+        otherRooms: [{ ...property.units[1], coverFileId: null }] },
+    } }))
+    await page.route('**/api/properties/7/social', route => route.fulfill({ status: 503, json: { code: 50301 } }))
+    await page.goto('/homes/7?unitId=101')
+    await expect(page.getByText('房间照片待补充', { exact: true })).toBeVisible()
+    await expect(page.locator('.unit-photo-empty')).toHaveCSS('background-image', /url\(/)
+    await expect(page.getByRole('button', { name: '查看大图' })).toHaveCount(0)
+    const owner = page.getByRole('group', { name: '房东名片' })
+    await expect(owner.getByText('该房源房东', { exact: true })).toBeVisible()
+    await expect(owner.getByRole('link')).toHaveCount(0)
+    const gallery = await page.locator('.unit-gallery').boundingBox()
+    const title = await page.getByRole('heading', { name: '朝南主卧' }).boundingBox()
+    expect(gallery!.height).toBeGreaterThan(100)
+    expect(gallery!.y + gallery!.height).toBeLessThanOrEqual(title!.y)
+    const ask = owner.getByRole('button', { name: '咨询房东' })
+    const avatar = await owner.locator('.unit-landlord-avatar').boundingBox()
+    const contact = await ask.boundingBox()
+    expect(avatar!.x + avatar!.width).toBeLessThan(contact!.x)
+    expect(Math.abs(avatar!.y + avatar!.height / 2 - (contact!.y + contact!.height / 2))).toBeLessThan(2)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect(page.getByRole('link', { name: '预约这间房' })).toHaveAttribute('href', '/orders?kind=bookings&new=1&propertyId=7&unitId=101')
+    await ask.click()
+    await expect(page).toHaveURL('/messages?conversation=2')
+    expect(calls).toContainEqual({ path: '/api/conversations', method: 'POST', body: { contextType: 'PROPERTY', contextId: 7 } })
   })
   test('咨询失败保留详情与房源照片', async ({ page }) => {
     await fixture(page, { contactFailure: true })
     await page.goto('/homes/7')
-    await page.getByRole('button', { name: '留言咨询房东' }).click()
+    await page.getByRole('button', { name: '咨询房东' }).click()
     await expect(page.getByRole('alert')).toContainText('服务暂不可用')
-    await expect(page.getByRole('heading', { name: property.title })).toBeVisible()
-    await expect(page.locator('.gallery-main img')).toBeVisible()
+    await expect(page.getByRole('heading', { name: '朝南主卧' })).toBeVisible()
+    await expect(page.locator('.unit-photo-open img')).toBeVisible()
   })
   test('登录注册入口与返回原房源', async ({ page }) => {
     await fixture(page, { login: false })
@@ -357,7 +424,7 @@ test.describe('批次一：详情与登录', () => {
     await page.getByLabel('用户名', { exact: true }).fill('design_user')
     await page.getByLabel('密码', { exact: true }).fill('TestRent123!')
     await page.getByRole('button', { name: '登录', exact: true }).click()
-    await expect(page).toHaveURL('/homes/7')
+    await expect(page).toHaveURL('/homes/7?unitId=101')
   })
 })
 
@@ -387,19 +454,58 @@ test.describe('批次二：房源管理与编辑', () => {
     await expect(page.getByRole('heading', { name: '编辑房源', exact: true })).toBeVisible()
     await expect(page.getByLabel('出租方式', { exact: true })).toBeDisabled()
     await screenshot(page, 'property-edit')
+    await expect(page.getByText('原地区：浙江省 / 杭州 / 西湖区')).toBeVisible()
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveText('请选择完整的省、市和区县')
+    expect(calls.some((call) => call.method === 'PUT')).toBe(false)
+    await page.getByRole('checkbox', { name: '确认沿用原地区' }).check()
     await page.getByLabel('月租金（元）', { exact: true }).first().fill('1900.50')
+    await page.getByRole('combobox', { name: '洗衣机', exact: true }).first().selectOption('PRIVATE')
     await page.getByRole('button', { name: '保存草稿', exact: true }).click()
     await expect(page).toHaveURL('/owner/properties')
     const saved = calls.find((call) => call.path === '/api/owner/properties/7' && call.method === 'PUT')!
     expect(saved.body).toMatchObject({
       version: 2,
       content: {
+        province: '浙江省',
+        city: '杭州',
+        district: '西湖区',
         units: [
-          { code: 'ROOM_A', name: '朝南主卧', area: 22, monthlyRentFen: 190050 },
-          { code: 'ROOM_B', name: '安静次卧', area: 14.5, monthlyRentFen: 150000 },
+          { code: 'ROOM_A', name: '朝南主卧', area: 22, monthlyRentFen: 190050, details: { wifi: true, washer: 'PRIVATE', photoFileIds: [11, 21] } },
+          { code: 'ROOM_B', name: '安静次卧', area: 14.5, monthlyRentFen: 150000, details: { wifi: false, washer: null, photoFileIds: [31] } },
         ],
       },
     })
+  })
+  test('房东可补全缺省份的旧地区，再次编辑时回显三级和证载地址', async ({ page }) => {
+    const calls = await fixture(page)
+    let savedRegion = { province: '', city: '杭州市', district: '西湖区' }
+    await page.route('**/api/owner/properties/7', async (route) => {
+      if (route.request().method() === 'PUT') {
+        const { province, city, district } = route.request().postDataJSON().content
+        savedRegion = { province, city, district }
+        return route.fallback()
+      }
+      return route.fulfill({ json: { code: 0, data: { ...owned, ...savedRegion, housingApplicationId: 9 } } })
+    })
+    await page.goto('/owner/properties/7/edit')
+    await expect(page.getByText('原地区：未填写省份 / 杭州市 / 西湖区')).toBeVisible()
+    await expect(page.getByLabel('城市', { exact: true })).toBeDisabled()
+    await expect(page.getByLabel('详细地址')).toHaveAttribute('readonly', '')
+    await page.getByLabel('省份', { exact: true }).selectOption({ label: '浙江省' })
+    await page.getByLabel('城市', { exact: true }).selectOption({ label: '杭州市' })
+    await page.getByLabel('区县', { exact: true }).selectOption({ label: '上城区' })
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    await expect(page).toHaveURL('/owner/properties')
+    expect(calls.find((call) => call.method === 'PUT')?.body).toMatchObject({
+      content: { province: '浙江省', city: '杭州市', district: '上城区', address: owned.address },
+    })
+    await page.goto('/owner/properties/7/edit')
+    await expect(page.getByLabel('省份', { exact: true })).toHaveValue('330000')
+    await expect(page.getByLabel('城市', { exact: true })).toHaveValue('330100')
+    await expect(page.getByLabel('区县', { exact: true })).toHaveValue('330102')
+    await expect(page.getByLabel('详细地址')).toHaveValue(owned.address)
+    await expect(page.getByRole('checkbox', { name: '确认沿用原地区' })).toHaveCount(0)
   })
 })
 
@@ -424,10 +530,12 @@ test.describe('批次四：预约社区资金与服务', () => {
     await expect(page.getByRole('heading', { name: post.title, exact: true })).toBeVisible()
     await screenshot(page, 'community')
     await page.goto('/owner/cooperations')
-    await expect(page.getByRole('heading', { name: '我的合作', exact: true })).toBeVisible()
-    await expect(page.getByText(/实得 19.88/)).toBeVisible()
+    await expect(page.getByRole('heading', { name: '合作申请', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: /阳光看房记/ }).click()
+    await expect(page.getByRole('row', {name:/有效到场/})).toContainText('¥19.88')
     await screenshot(page, 'cooperations')
     await page.getByRole('button', { name: '接受报价', exact: true }).click()
+    await page.getByRole('button', { name: '确认授权', exact: true }).click()
     await expect
       .poll(() => calls.filter((call) => call.path === '/api/cooperations/3/decision').length)
       .toBe(1)
@@ -452,9 +560,9 @@ test.describe('批次四：预约社区资金与服务', () => {
   test('服务栏目、通知、咨询与个人资料保持可操作', async ({ page }) => {
     const calls = await fixture(page)
     await page.goto('/service')
-    await expect(page.getByRole('heading', { name: '房东已接受你的看房预约', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: /看房预约已确认/ })).toBeVisible()
     await screenshot(page, 'service')
-    await page.getByRole('button', { name: '文字咨询', exact: true }).click()
+    await page.getByRole('link', { name: '消息', exact: true }).click()
     await page.getByRole('button', { name: '查看留言', exact: true }).click()
     await expect(page.getByText('你好，这周六下午方便看房吗？', { exact: true })).toBeVisible()
     await screenshot(page, 'conversation')

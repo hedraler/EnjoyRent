@@ -1,210 +1,176 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { request, post, user } from '../api'
-import { money, type Property } from '../types'
-import PropertyGallery from '../components/PropertyGallery.vue'
+import { contactLocation } from '../chat-workspace'
+import { request, user } from '../api'
 import { rememberView, viewerScope } from '../browsing'
+import { positiveId } from '../business-notices'
+import { money, type Property, type PublicUnit } from '../types'
+import { facilityLabels, unitPath } from '../unit-details'
+import DiscoverySearch from '../components/DiscoverySearch.vue'
+import OutlineIcon from '../components/OutlineIcon.vue'
+import PropertyGallery from '../components/PropertyGallery.vue'
+import ThemeSwitch from '../components/ThemeSwitch.vue'
+import UnitLandlord from '../components/UnitLandlord.vue'
 
-const route = useRoute(),
-  router = useRouter()
-const property = ref<Property | null>(null),
-  error = ref(''),
-  busy = ref(true)
-const availability = ref<Record<number, string>>({}),
-  availabilityBusy = ref(true),
-  availabilityError = ref('')
-const contactBusy = ref(false),
-  contactError = ref('')
-const availableUnits = computed(
-  () => property.value?.units.filter((unit) => unit.id && availability.value[unit.id] === 'AVAILABLE') ?? [],
-)
-const prices = computed(() => availableUnits.value.map((unit) => unit.monthlyRentFen))
-const lowestRent = computed(() => (prices.value.length ? Math.min(...prices.value) : null))
-const hasRentRange = computed(() => lowestRent.value !== null && Math.max(...prices.value) > lowestRent.value)
-const wholeUnit = computed(() =>
-  property.value?.rentalMode === 'WHOLE' ? property.value.units[0] : undefined,
-)
+const route = useRoute(), router = useRouter()
+const propertyId = positiveId(route.params.id)
+const unitId = positiveId(route.query.unitId)
+const detail = ref<PublicUnit | null>(null)
+const error = ref(''), busy = ref(true)
+const status = ref<Record<number, string>>({}), statusBusy = ref(true), statusError = ref(false)
+const contactBusy = ref(false), contactError = ref('')
+const search = ref({ city: '', q: '' })
+const failedCovers = ref(new Set<number>())
+const room = computed(() => detail.value?.rentalMode === 'ROOM')
+const details = computed(() => detail.value?.unit.details)
+const facilities = computed(() => {
+  const d = details.value
+  return [
+    { icon: 'toilet', name: '卫生间', value: d?.toilet && facilityLabels[d.toilet] },
+    { icon: 'shower', name: '浴室', value: d?.shower && facilityLabels[d.shower] },
+    { icon: 'wifi', name: 'Wi-Fi', value: d?.wifi == null ? null : d.wifi ? '已接入' : '未接入' },
+    { icon: 'washer', name: '洗衣机', value: d?.washer && facilityLabels[d.washer] },
+  ]
+})
+let active = true
+onBeforeUnmount(() => { active = false })
 
-async function contact() {
-  contactBusy.value = true
-  contactError.value = ''
-  try {
-    if (!user.value) {
-      await router.push(`/login?redirect=/homes/${route.params.id}`)
-      return
-    }
-    await post('/api/conversations', { contextType: 'PROPERTY', contextId: Number(route.params.id) })
-    await router.push('/messages')
-  } catch (e) {
-    contactError.value = (e as Error).message
-  } finally {
-    contactBusy.value = false
-  }
+function statusName(id: number) {
+  if (statusBusy.value) return '查询中'
+  if (status.value[id] === 'AVAILABLE') return '可预约'
+  if (status.value[id] === 'RENTED') return '已出租'
+  return '状态待确认'
 }
-async function loadAvailability() {
-  availabilityBusy.value = true
-  availabilityError.value = ''
+async function loadStatus() {
+  statusBusy.value = true
+  statusError.value = false
   try {
-    const units = await request<{ unitId: number; status: string }[]>(
-      `/api/properties/${route.params.id}/availability`,
-      {},
-      false,
-    )
-    availability.value = Object.fromEntries(units.map((unit) => [unit.unitId, unit.status]))
+    const rows = await request<{ unitId: number; status: string }[]>(`/api/properties/${propertyId}/availability`, {}, false)
+    status.value = Object.fromEntries(rows.map(row => [row.unitId, row.status]))
+    statusError.value = !status.value[unitId]
   } catch {
-    availability.value = {}
-    availabilityError.value = '暂时无法确认出租状态，请重新读取后再预约。'
-  } finally {
-    availabilityBusy.value = false
-  }
+    status.value = {}
+    statusError.value = true
+  } finally { statusBusy.value = false }
 }
 async function load() {
   const account = viewerScope()
   busy.value = true
   error.value = ''
   try {
-    property.value = await request<Property>(`/api/properties/${route.params.id}`, {}, false)
-    void rememberView('properties', property.value.id, account)
-    busy.value = false
-    await loadAvailability()
+    if (!propertyId) throw new Error('房源编号无效')
+    const base = `/api/properties/${propertyId}`
+    if (route.query.unitId === undefined) {
+      const legacy = await request<Property>(base, {}, false)
+      const first = legacy.units[0]?.id
+      if (!first) throw new Error('房源暂无公开出租单元')
+      if (active) await router.replace(unitPath(propertyId, first))
+      return
+    }
+    if (!unitId) throw new Error('出租单元编号无效')
+    const item = await request<PublicUnit>(`${base}/units/${unitId}`, {}, false)
+    if (!active) return
+    detail.value = item
+    search.value.city = item.city
+    void rememberView('properties', propertyId, account)
+    void loadStatus()
   } catch (e) {
     error.value = (e as Error).message
-  } finally {
-    busy.value = false
-  }
+  } finally { busy.value = false }
 }
-onMounted(load)
+async function contact() {
+  if (!user.value) {
+    await router.push({ path: '/login', query: { redirect: route.fullPath } })
+    return
+  }
+  contactBusy.value = true
+  contactError.value = ''
+  try {
+    const location = await contactLocation('PERSONAL', 'PROPERTY', propertyId)
+    if (active) await router.push(location)
+  } catch (e) {
+    contactError.value = (e as Error).message
+  } finally { contactBusy.value = false }
+}
+onMounted(() => {
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  void load()
+})
 </script>
+
 <template>
-  <section class="container page property-detail">
-    <RouterLink to="/" class="back-link">返回房源列表</RouterLink>
-    <p v-if="busy" class="empty-state" role="status">正在读取房源…</p>
-    <div v-else-if="error" class="empty-state">
-      <h2>房源暂不可查看</h2>
-      <p role="alert">{{ error }}</p>
+  <div class="unit-page">
+    <header class="unit-mast">
+      <nav aria-label="面包屑">
+        <RouterLink class="unit-brand" to="/" aria-label="享租客首页"><OutlineIcon name="home" :size="32" />享租客</RouterLink>
+        <RouterLink to="/find">找房</RouterLink>
+        <OutlineIcon name="next" :size="14" />
+        <span aria-current="page">{{ detail ? (room ? '房间详情' : '整租详情') : '出租单元详情' }}</span>
+      </nav>
+      <ThemeSwitch />
+      <DiscoverySearch compact v-model="search" />
+    </header>
+    <p v-if="busy" class="empty-state" role="status">正在读取出租单元…</p>
+    <section v-else-if="error" class="empty-state">
+      <h1>出租单元暂不可查看</h1><p role="alert">{{ error }}</p>
       <button class="secondary" @click="load">重试</button>
-    </div>
-    <template v-else-if="property">
-      <header class="property-heading">
-        <span class="badge approved">{{ property.rentalMode === 'WHOLE' ? '整套出租' : '分间出租' }}</span
-        ><span class="hint">房东直租 · 资料已审核</span>
-        <h1>{{ property.title }}</h1>
-        <p>{{ property.city }} · {{ property.district }} · {{ property.community }}</p>
-      </header>
-      <div class="property-layout">
-        <div class="property-content">
-          <PropertyGallery :ids="property.photoFileIds" :title="property.title" />
-          <p class="gallery-caption">看房前，请与房东确认所选房间及对应照片。</p>
-          <section id="rental-units" class="panel property-units">
-            <h2>{{ property.rentalMode === 'WHOLE' ? '整套出租信息' : '房间与租金' }}</h2>
-            <p class="section-caption">
-              {{
-                property.rentalMode === 'WHOLE'
-                  ? '核对面积和月租，再选择预约看房。'
-                  : '每个房间独立报价，请选择你想预约的房间。'
-              }}
-            </p>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th>{{ property.rentalMode === 'WHOLE' ? '房屋' : '房间' }}</th>
-                  <th>面积</th>
-                  <th>月租</th>
-                  <th>出租状态</th>
-                  <th>操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="unit in property.units" :key="unit.id">
-                  <td>
-                    <strong>{{ unit.name }}</strong>
-                    <div class="unit-reference">出租编号 #{{ unit.id }}</div>
-                  </td>
-                  <td>{{ unit.area }} ㎡</td>
-                  <td class="unit-rent">¥{{ money(unit.monthlyRentFen) }}<small> / 月</small></td>
-                  <td>
-                    <span v-if="availabilityBusy" class="hint">查询中</span
-                    ><span v-else-if="availability[unit.id ?? 0] === 'RENTED'" class="badge">已出租</span
-                    ><span v-else-if="availability[unit.id ?? 0] === 'AVAILABLE'" class="badge approved"
-                      >可预约</span
-                    ><span v-else class="hint">待确认</span>
-                  </td>
-                  <td>
-                    <RouterLink
-                      v-if="unit.id && availability[unit.id] === 'AVAILABLE'"
-                      :to="`/bookings?unitId=${unit.id}`"
-                      class="button small"
-                      >预约看房</RouterLink
-                    ><span v-else class="hint">{{ availabilityBusy ? '正在查询' : '暂不可预约' }}</span>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-            <p v-if="availabilityError" class="alert" role="alert">
-              {{ availabilityError }}
-              <button class="text-button" :disabled="availabilityBusy" @click="loadAvailability">
-                重新读取出租状态
-              </button>
-            </p>
-          </section>
-          <article class="panel">
-            <h2>关于这个家</h2>
-            <p class="description">{{ property.description }}</p>
-            <p class="quiet-note">
-              详细门牌和产权材料仅向有权限的用户展示。资料审核用于材料核验，请以实地查看和实际签约信息为准。
-            </p>
-          </article>
-        </div>
-        <aside class="property-summary" aria-label="租金与联系房东">
-          <span class="muted">{{ property.rentalMode === 'WHOLE' ? '整套月租' : '房间月租' }}</span>
-          <p v-if="lowestRent !== null" class="summary-rent">
-            ¥<strong>{{ money(lowestRent) }}</strong
-            ><small>{{ hasRentRange ? '起 / 月' : '/ 月' }}</small>
-          </p>
-          <p v-else class="summary-rent">{{ availabilityBusy ? '正在确认出租状态…' : '当前暂不可预约' }}</p>
-          <dl class="summary-facts">
-            <div>
-              <dt>所在区域</dt>
-              <dd>{{ property.city }} {{ property.district }}</dd>
-            </div>
-            <div>
-              <dt>小区</dt>
-              <dd>{{ property.community }}</dd>
-            </div>
-            <div>
-              <dt>出租方式</dt>
-              <dd>{{ property.rentalMode === 'WHOLE' ? '整套出租' : '分间出租' }}</dd>
-            </div>
-            <div v-if="wholeUnit">
-              <dt>房屋面积</dt>
-              <dd>{{ wholeUnit.area }} ㎡</dd>
-            </div>
-            <div v-else>
-              <dt>房间数量</dt>
-              <dd>{{ property.units.length }} 间</dd>
-            </div>
+    </section>
+    <template v-else-if="detail">
+      <div class="unit-hero">
+        <PropertyGallery :ids="details?.photoFileIds ?? []" :title="detail.unit.name" :label="room ? '房间照片' : '整套照片'" />
+        <article class="unit-offer">
+          <div class="unit-kinds">
+            <span class="unit-mode">{{ room ? '分间出租' : '整套出租' }}</span>
+            <span class="unit-status" :class="{ available: status[unitId] === 'AVAILABLE' }" role="status">{{ statusName(unitId) }}</span>
+          </div>
+          <h1>{{ detail.unit.name }}</h1>
+          <p class="unit-address"><OutlineIcon name="pin" :size="19" />{{ detail.city }}{{ detail.district }}<span v-if="detail.community">{{ detail.community }}</span></p>
+          <p class="unit-price" :aria-label="room ? '本间月租' : '整套月租'"><span>¥</span><strong>{{ money(detail.unit.monthlyRentFen) }}</strong><small>/ 月</small></p>
+          <dl class="unit-facts">
+            <div><dt>{{ room ? '房间面积' : '房屋面积' }}</dt><dd><b>{{ detail.unit.area }}</b> m²</dd></div>
+            <div><dt>朝向</dt><dd>{{ details?.orientation || '待补充' }}</dd></div>
           </dl>
-          <a
-            v-if="property.rentalMode === 'ROOM' && availableUnits.length"
-            href="#rental-units"
-            class="button"
-            >选择房间并预约</a
-          >
-          <RouterLink
-            v-else-if="wholeUnit?.id && availability[wholeUnit.id] === 'AVAILABLE'"
-            :to="`/bookings?unitId=${wholeUnit.id}`"
-            class="button"
-            >预约整套看房</RouterLink
-          >
-          <button v-else disabled>{{ availabilityBusy ? '正在确认出租状态' : '当前暂不可预约' }}</button>
-          <button class="secondary" :disabled="contactBusy" @click="contact">
-            {{ contactBusy ? '正在发起咨询…' : '留言咨询房东' }}
-          </button>
-          <p v-if="contactError" class="error" role="alert">{{ contactError }}</p>
-          <p class="quiet-note">房东接受后支付50元预约款；到场不租全退。可在预约页面查看具体进度。</p>
-        </aside>
+          <UnitLandlord :property-id="propertyId">
+            <button class="unit-ask" :disabled="contactBusy" @click="contact"><OutlineIcon name="message" :size="20" />{{ contactBusy ? '联系中…' : '咨询房东' }}</button>
+          </UnitLandlord>
+          <div class="unit-actions">
+            <RouterLink v-if="status[unitId] === 'AVAILABLE'" class="unit-book" :to="{ path: '/orders', query: { kind: 'bookings', new: '1', propertyId, unitId } }">
+              <OutlineIcon name="calendar" :size="17" />{{ room ? '预约这间房' : '预约整套看房' }}
+            </RouterLink>
+            <button v-else class="unit-book" disabled><OutlineIcon name="calendar" :size="17" />{{ status[unitId] === 'RENTED' ? '已出租，暂不可预约' : '暂不可预约' }}</button>
+          </div>
+          <p class="unit-fee">房东接受后支付 50 元预约款，到场不租可全额退还。</p>
+          <p v-if="statusError" class="unit-warning" role="alert">暂时无法确认出租状态。<button class="text-button" @click="loadStatus">重新读取出租状态</button></p>
+          <p v-if="contactError" class="unit-warning" role="alert">{{ contactError }}</p>
+        </article>
       </div>
+      <div class="unit-spec">
+        <section>
+          <h2>{{ room ? '房间设施' : '屋内设施' }}</h2>
+          <dl class="unit-facilities">
+            <div v-for="f in facilities" :key="f.icon"><dt><OutlineIcon :name="f.icon" :size="21" />{{ f.name }}</dt><dd>{{ f.value || '待补充' }}</dd></div>
+          </dl>
+        </section>
+        <section class="unit-description">
+          <h2>{{ room ? '房间介绍' : '房屋介绍' }}</h2>
+          <p>{{ details?.description || '介绍待补充' }}</p>
+          <span><OutlineIcon name="shield" :size="16" />房东直租 · 资料已审核</span>
+        </section>
+      </div>
+      <section v-if="room && detail.otherRooms.length" class="unit-siblings" aria-labelledby="sibling-heading">
+        <header><h2 id="sibling-heading">同一房源的其他房间</h2></header>
+        <div class="unit-sibling-list">
+          <RouterLink v-for="other in detail.otherRooms" :key="other.id" :to="unitPath(propertyId, other.id)"
+            class="unit-sibling" :aria-label="`查看详情：${other.name}`">
+            <img v-if="other.coverFileId && !failedCovers.has(other.id)" :src="`/api/files/${other.coverFileId}/content`" alt="" @error="failedCovers.add(other.id)" />
+            <span v-else class="unit-thumb-empty" aria-hidden="true"></span>
+            <div class="unit-sibling-name"><strong>{{ other.name }}</strong><small>{{ other.area }} m² <i></i> {{ statusName(other.id) }}</small></div>
+            <span class="unit-sibling-price">¥ <b>{{ money(other.monthlyRentFen) }}</b> / 月</span>
+            <span class="unit-sibling-open">查看详情<OutlineIcon name="next" :size="13" /></span>
+          </RouterLink>
+        </div>
+      </section>
     </template>
-  </section>
+  </div>
 </template>

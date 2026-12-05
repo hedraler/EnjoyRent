@@ -124,6 +124,11 @@ async function fixture(page: Page, person = tenant) {
     if (path === '/api/posts/5') return send(postItem)
     if (path === '/api/posts/5/touch') return send({ recorded: true })
     if (path === '/api/cooperations') return list([coop])
+    if (path === '/api/owner/workspace/offers' || path === '/api/owner/workspace/offers/3') {
+      const row = { quote:{...coop, feePerMille:6, expiresAt:new Date(Date.now()+86400000).toISOString()}, createdAt:time,
+        creator:'合作创作者', home:{propertyId:1, unitId:11, title:'虚构测试好房', unit:'测试卧室', mode:'ROOM', area:20, photoId:null} }
+      return path.endsWith('/3') ? send(row) : list([row])
+    }
     if (path === '/api/cooperations/3/decision') {
       coop = { ...coop, status: 'ACTIVE', version: 2 }
       return send(coop)
@@ -141,6 +146,10 @@ async function fixture(page: Page, person = tenant) {
         units: [{ id: 11, name: '测试卧室', area: 20, monthlyRentFen: 100000 }],
       })
     if (path === '/api/properties/1/availability') return send([{ unitId: 11, status: 'AVAILABLE' }])
+    if (path === '/api/properties/1/units/11') return send({
+      propertyId: 1, rentalMode: 'ROOM', city: '测试市', district: '测试区', community: '测试社区',
+      unit: { id: 11, name:'测试卧室', area:20, monthlyRentFen:100000, details:null }, otherRooms: [],
+    })
     if (path === '/api/wallet/top-up-options') return send({ enabled: true, packages: [] })
     if (path === '/api/bookings') return list([booking])
     if (path === '/api/demo/bookings/8/pay') {
@@ -166,9 +175,8 @@ async function fixture(page: Page, person = tenant) {
         visibility: 'PRIVATE',
         status: 'READY',
       })
-    if (path === '/api/rewards')
-      return list([
-        {
+    if (path === '/api/rewards' || path === '/api/creator/rewards') {
+      const reward = {
           id: 10,
           bookingId: 8,
           intentId: null,
@@ -182,19 +190,20 @@ async function fixture(page: Page, person = tenant) {
           eligibleAt: time,
           reason: '',
           reversed: false,
-        },
-      ])
-    if (path === '/api/notifications')
-      return list([
-        {
-          id: 1,
-          title: '看房预约有新进度',
-          subjectType: 'BOOKING',
-          subjectId: 8,
-          readAt: noticeRead ? time : null,
-          createdAt: time,
-        },
-      ])
+      }
+      if (path === '/api/rewards') return list([reward])
+      return send({
+        summary: { settledNetFen: 0, waitingNetFen: reward.netFen, disputedNetFen: 0 },
+        counts: { all: 1, WAITING: 1 },
+        rewards: { items: [{ ...reward, propertyTitle: booking.title, propertyId: 1, unitId: 11,
+          settledAt: null, reversedAt: null, reversalReason: null }], total: 1, page: 1, size: 6 },
+      })
+    }
+    const businessNotice = { id: 1, title: '看房预约有新进度', intro: '您有来自【虚构房源预约】的预约进度提醒', kind: 'BOOKING', workspace: null, readAt: noticeRead ? time : null, createdAt: time }
+    if (path === '/api/me/business-notices')
+      return send({ items: [businessNotice], page: 1, size: 10, total: 1, unreadTotal: noticeRead ? 0 : 1 })
+    if (path === '/api/me/business-notices/1')
+      return send({ notice: businessNotice, body: '预约进度已更新。', home: { title: booking.title, unit: '一居', owner: '房东' }, booking, contract: null, intent: null, billId: null, deposits: [], depositFen: 5000, paymentsEnabled: true })
     if (path === '/api/notifications/1/read') {
       noticeRead = true
       return send(null)
@@ -228,20 +237,23 @@ test('房源卡先记录登录来源再打开公开房源', async ({ page }) => 
   await page.getByRole('button', { name: '查看关联好房' }).click()
   await expect(page).toHaveURL(/\/homes\/1/)
   expect(state.calls.some((c) => c.path === '/api/posts/5/touch')).toBeTruthy()
-  await expect(page.getByRole('link', { name: '预约看房' })).toHaveAttribute('href', '/bookings?unitId=11')
+  await expect(page.getByRole('link', { name: /^预约(整套看房|这间房)$/ })).toHaveAttribute('href', '/orders?kind=bookings&new=1&propertyId=1&unitId=11')
 })
 test('房东能看清两种独立奖励后接受报价', async ({ page }) => {
   const state = await fixture(page, owner)
   state.setPending()
   await page.goto('/owner/cooperations')
-  await expect(page.getByText(/实得 19.88/)).toBeVisible()
-  await expect(page.getByText(/实得 994/)).toBeVisible()
+  await page.getByRole('button', { name: /合作创作者/ }).click()
+  await expect(page.getByRole('row', { name:/有效到场/ })).toContainText('¥19.88')
+  await expect(page.getByRole('row', { name:/租赁成交/ })).toContainText('¥994.00')
   await page.getByRole('button', { name: '接受报价' }).click()
+  expect(state.calls.find((c) => c.path === '/api/cooperations/3/decision')).toBeUndefined()
+  await page.getByRole('button', { name: '确认授权' }).click()
+  await expect(page.locator('.ow-record-row')).toContainText('已授权')
   expect(state.calls.find((c) => c.path === '/api/cooperations/3/decision')?.body).toMatchObject({
     version: 0,
     approve: true,
   })
-  await expect(page.getByText('生效中')).toBeVisible()
 })
 test('租客按预约支付固定50元并生成到场码', async ({ page }) => {
   const state = await fixture(page)
@@ -282,12 +294,57 @@ test('租客分别确认签约与首租并上传私有凭证', async ({ page }) 
     evidenceFileIds: [91],
   })
 })
+test('订单意向切换保持当前房间、凭证和合同账单一致', async ({ page }) => {
+  const { calls } = await fixture(page)
+  const deadline = new Date(Date.now() + 86_400_000).toISOString()
+  const offline = {
+    ...intentItem, deadline,
+    home: { community: '溪畔庭院', unitName: '南次卧', city: '杭州市', district: '拱墅区' },
+  }
+  const online = {
+    ...offline, id: 10, unitId: 12, bookingId: 18, contractId: 65, contractStatus: 'SIGNED',
+    firstBillId: 101, ownerSignedAt: time, tenantSignedAt: time,
+    home: { ...offline.home, community: '青禾里', unitName: '整套' },
+  }
+  const queried: string[] = []
+  await page.route('**/api/intents?**', (route) => {
+    const url = new URL(route.request().url())
+    queried.push(url.search)
+    return route.fulfill({json:{code:0,data:{items:[online,offline],total:2,page:1,size:10}}})
+  })
+  await page.goto('/orders?kind=intents&id=10')
+  const detail = page.locator('.oi-detail')
+  await expect(detail.getByRole('heading')).toContainText('青禾里')
+  await expect(detail.getByRole('link', { name: '查看首期账单' })).toHaveAttribute('href', /kind=leases&id=65&view=bill&billId=101/)
+  await expect(detail.getByRole('button',{name:'提交成交凭证'})).toHaveCount(0)
+  await page.getByRole('button', {name: /线下成交.*溪畔庭院/}).click()
+  await expect(detail.getByRole('heading')).toContainText('溪畔庭院')
+  await detail.getByRole('button',{name:'提交成交凭证'}).click()
+  await expect(page).toHaveURL(/id=9.*action=evidence/)
+  const submit = page.getByRole('button',{name:'提交本人确认'})
+  await page.getByLabel('添加本人合同或首租凭证').setInputFiles({
+    name:'fixture.png',mimeType:'image/png',buffer:Buffer.from('fixture'),
+  })
+  await page.getByLabel('已完成线下签约').check()
+  await expect(submit).toBeDisabled()
+  await page.getByLabel('已支付首笔租金').check()
+  await submit.click()
+  await expect(page.getByRole('status')).toContainText('本人确认已提交')
+  await expect(detail.getByRole('button',{name:'查看材料 #91'})).toBeVisible()
+  expect(calls.find(c => c.path === '/api/intents/9/confirm')?.body).toEqual({
+    version:0,signed:true,firstRentPaid:true,evidenceFileIds:[91],
+  })
+  expect(queried.some(query => query.includes('perspective=tenant') && query.includes('focusId=10'))).toBe(true)
+})
+
 test('站内通知与文字咨询可刷新并幂等携带消息UUID', async ({ page }) => {
   const state = await fixture(page)
   await page.goto('/service')
-  await page.getByRole('button', { name: '标记已读' }).click()
-  await expect(page.getByText(/已读/)).toBeVisible()
-  await page.getByRole('button', { name: '文字咨询' }).click()
+  await page.getByRole('button', { name: /看房预约有新进度/ }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.getByRole('button', { name: '返回列表' }).click()
+  await expect(page.getByText('0 条未读', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: '消息', exact: true }).click()
   await page.getByRole('button', { name: '查看留言' }).click()
   await expect(page.getByText('周末可以看房。')).toBeVisible()
   await page.getByLabel('文字留言').fill('谢谢，我会提前联系您。')
@@ -308,6 +365,8 @@ test('电脑端预约、社区与服务布局没有横向溢出', async ({ page 
 test('桌面奖励完整显示总额费用和创作者实得', async ({ page }) => {
   await fixture(page)
   await page.goto('/creator/rewards')
-  await expect(page.getByText(/总额 ¥20.*平台费 ¥0.12.*实得 ¥19.88/)).toBeVisible()
+  const reward = page.getByRole('row').filter({ hasText: '奖励 #10' })
+  for (const amount of ['¥20.00', '¥0.12', '¥19.88'])
+    await expect(reward.getByRole('cell', { name: amount, exact: true })).toBeVisible()
   await page.screenshot({ path: '../.local/journey-desktop.png', fullPage: true })
 })

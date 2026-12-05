@@ -59,7 +59,7 @@
 
 ## Apifox 验证约定
 
-本模块不会自行启动后端；启动和真实HTTP联调仍需用户明确批准。
+文件模块随应用启动。测试实例的启动与清理见[运行手册](runbook.md#启动)。
 
 - 登录后取得Access Token。
 - 新建POST `/api/files`，添加`Authorization: Bearer <accessToken>`。
@@ -99,7 +99,7 @@
 
 本模块测试采用真实图片解码、临时文件系统、MockMvc安全过滤链和真实MySQL数据访问；不启动实际HTTP后端。FilePersistenceIT只加载数据库、MyBatis及事务组件，使用随机测试账号，结束后精确清理自身数据。
 
-执行测试时显式列出测试类，避免运行需要启动批准的AuthLiveIT：
+下列命令只运行文件模块的非 HTTP 测试。
 
 ```powershell
 mvn -f backend/pom.xml "-Dtest=AuthWebTest,JwtConfigTest,ImageUploadValidatorTest,LocalFileStorageTest,FileServiceTest,FilePersistenceIT" test

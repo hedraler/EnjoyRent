@@ -1,7 +1,7 @@
 package com.enjoyrent.wallet;
 
 import com.enjoyrent.infrastructure.migration.CreatorRoleMigration;
-import com.enjoyrent.promotion.PromotionContracts.Source;
+import com.enjoyrent.promotion.dto.PromotionContracts.Source;
 import org.junit.jupiter.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;

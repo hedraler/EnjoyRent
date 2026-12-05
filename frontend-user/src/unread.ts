@@ -1,5 +1,14 @@
 import { reactive } from 'vue'
-import { post, request, user } from './api'
+import { user } from './api'
+import { chatRequest, type ChatWorkspace } from './chat-workspace'
+let activeWorkspace: ChatWorkspace = 'PERSONAL'
+export function unreadWorkspace(workspace: ChatWorkspace) {
+  if ((workspace === 'OWNER') !== (activeWorkspace === 'OWNER')) {
+    generation++
+    unread.messages = 0
+  }
+  activeWorkspace = workspace
+}
 export const unread = reactive({ notifications: 0, messages: 0 })
 let generation = 0
 let ownerId: number | undefined
@@ -18,7 +27,10 @@ export async function refreshUnread() {
     return
   }
   try {
-    const value = await request<{ notifications: number; messages: number }>('/api/me/unread-counts')
+    const value = await chatRequest<{ notifications: number; messages: number }>(
+      activeWorkspace,
+      '/api/me/unread-counts',
+    )
     if (current === generation && user.value?.id === id && value) {
       unread.notifications = value.notifications
       unread.messages = value.messages
@@ -28,9 +40,9 @@ export async function refreshUnread() {
   }
 }
 /** 只在后端确认本人参与的会话后刷新角标。 */
-export async function readConversation(id: number) {
+export async function readConversation(id: number, workspace: ChatWorkspace = activeWorkspace) {
   try {
-    await post(`/api/me/conversations/${id}/read`, {})
+    await chatRequest(workspace, `/api/me/conversations/${id}/read`, {})
     await refreshUnread()
   } catch {
     /* 不干扰发送和草稿。 */

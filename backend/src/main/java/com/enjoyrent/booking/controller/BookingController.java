@@ -24,6 +24,11 @@ public class BookingController {
     @PostMapping("/api/bookings") public ApiResponse<Booking> create(@Valid @RequestBody Create body,Authentication auth){return ApiResponse.success(bookings.create(body,actor(auth)));}
     /** 分页读取本人预约及推荐记录。 */
     @GetMapping("/api/bookings") public ApiResponse<PageResult<Booking>> list(Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,@RequestParam(defaultValue="") String perspective){return ApiResponse.success(perspective.isEmpty()?bookings.list(actor(auth),page,size):bookings.personalList(actor(auth),perspective,page,size));}
+    /** 租客视角，上海时区的整月看房日历。 */
+    @GetMapping("/api/bookings/calendar")
+    public ApiResponse<java.util.List<Booking>> calendar(@RequestParam String month, Authentication auth) {
+        return ApiResponse.success(bookings.calendar(actor(auth), month));
+    }
     /** 查看预约详情及当前预约款去向。 */
     @GetMapping("/api/bookings/{id}") public ApiResponse<Booking> detail(@PathVariable long id,Authentication auth){return ApiResponse.success(bookings.detail(id,actor(auth)));}
     /** 房东接受并保障预算。 */
@@ -43,7 +48,16 @@ public class BookingController {
     /** 房东确认租赁意向并独立预留完整成交奖励。 */
     @PostMapping("/api/bookings/{id}/intent") public ApiResponse<Intent> createIntent(@PathVariable long id,@Valid @RequestBody Action body,Authentication auth){return ApiResponse.success(leases.create(id,body,actor(auth)));}
     /** 读取本人意向和管理员队列。 */
-    @GetMapping("/api/intents") public ApiResponse<PageResult<Intent>> intents(Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,@RequestParam(defaultValue="") String perspective){return ApiResponse.success(perspective.isEmpty()?leases.list(actor(auth),page,size):leases.personalList(actor(auth),perspective,page,size));}
+    @GetMapping("/api/intents") public ApiResponse<PageResult<Intent>> intents(Authentication auth,
+            @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,
+            @RequestParam(defaultValue="") String perspective,@RequestParam(required=false) Long focusId,
+            @RequestParam(required=false) Long propertyId,@RequestParam(required=false) Long tenantUserId,
+            @RequestParam(defaultValue="") String keyword) {
+        if ("owner".equals(perspective)) return ApiResponse.success(leases.ownerIntents(actor(auth),page,size,propertyId,tenantUserId,keyword));
+        if (propertyId!=null || tenantUserId!=null || !keyword.isBlank()) throw com.enjoyrent.common.business.BusinessRules.bad("筛选条件仅适用于房东意向");
+        if ("tenant".equals(perspective)) return ApiResponse.success(leases.tenantSchedule(actor(auth),page,size,focusId));
+        return ApiResponse.success(perspective.isEmpty()?leases.list(actor(auth),page,size):leases.personalList(actor(auth),perspective,page,size));
+    }
     /** 查看按权限裁剪凭证的成交详情。 */
     @GetMapping("/api/intents/{id}") public ApiResponse<Intent> intent(@PathVariable long id,Authentication auth){return ApiResponse.success(leases.detail(id,actor(auth)));}
     /** 本人确认签约、首租付款并上传凭证。 */

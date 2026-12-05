@@ -7,7 +7,7 @@ services:
     environment:
       JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m"
     ports:
-      - "127.0.0.1:9876:9876"
+      - "192.168.100.90:9876:9876"
 
   broker:
     image: apache/rocketmq:5.3.4
@@ -23,11 +23,23 @@ services:
     depends_on:
       - namesrv
     ports:
-      - "127.0.0.1:10911:10911"
-      - "127.0.0.1:10909:10909"
+      - "192.168.100.90:10911:10911"
+      - "192.168.100.90:10909:10909"
     volumes:
       - ./rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
       - mq-data:/home/rocketmq/store
+
+  dashboard:
+    image: apacherocketmq/rocketmq-dashboard:2.1.0
+    profiles: ["dashboard"]
+    depends_on:
+      - broker
+    # 管理页面监听虚拟机的开发网卡，供 Windows 浏览器直接访问。
+    network_mode: host
+    environment:
+      ROCKETMQ_CONFIG_NAMESRVADDRS: "192.168.100.90:9876"
+      SERVER_ADDRESS: "192.168.100.90"
+      SERVER_PORT: "8082"
 
   mysql:
     image: mysql:8.4
@@ -41,8 +53,7 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
     ports:
-      # Windows 使用 13306，降低与本机已有 MySQL 的端口冲突概率。
-      - "127.0.0.1:13306:3306"
+      - "192.168.100.90:13306:3306"
     volumes:
       - mysql-data:/var/lib/mysql
 
@@ -53,7 +64,7 @@ services:
       - --appendonly
       - "yes"
     ports:
-      - "127.0.0.1:16379:6379"
+      - "192.168.100.90:16379:6379"
     volumes:
       - redis-data:/data
 

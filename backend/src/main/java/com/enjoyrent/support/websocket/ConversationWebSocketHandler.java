@@ -5,6 +5,7 @@ import com.enjoyrent.common.security.BusinessActor;
 import com.enjoyrent.identity.config.JwtUserConverter;
 import com.enjoyrent.support.SupportContracts.Send;
 import com.enjoyrent.support.SupportService;
+import com.enjoyrent.support.ChatScope;
 import com.enjoyrent.support.event.ConversationChanged;
 import com.enjoyrent.support.websocket.ConversationFrames.Command;
 import com.enjoyrent.support.websocket.ConversationFrames.Event;
@@ -104,7 +105,7 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
             if (command == null || command.type() == null) throw new IllegalArgumentException();
             connection.lastSeen = Instant.now();
             if ("AUTH".equals(command.type()) && connection.jwt == null) {
-                authenticate(connection, command.accessToken());
+                authenticate(connection, command.accessToken(), command.workspace());
                 return;
             }
             BusinessActor actor = actor(connection);
@@ -124,6 +125,8 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
             if (connection.jwt == null) close(connection, CloseStatus.POLICY_VIOLATION);
         } catch (ResponseStatusException exception) {
             error(connection, exception.getStatusCode().value() * 100 + 1, exception.getReason(), command);
+            if (connection.userId == 0 || exception.getStatusCode().value() == 403)
+                close(connection, new CloseStatus(4004, "WORKSPACE_DENIED"));
         } catch (DuplicateKeyException exception) {
             error(connection, 40901, "消息标识已被使用，请核对原消息", command);
         } catch (DataAccessException exception) {
@@ -137,17 +140,20 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
     }
 
     /** 验证访问凭证并绑定用户，同一用户最多保留八个连接。 */
-    private void authenticate(Connection connection, String token) {
+    private void authenticate(Connection connection, String token,String workspace) {
         if (token == null || token.length() > 6000) throw new IllegalArgumentException();
         Jwt jwt = decoder.decode(token);
-        connection.jwt = jwt;
-        BusinessActor actor = actor(connection);
+        BusinessActor actor = actor(jwt);
+        ChatScope scope = ChatScope.workspace(workspace, actor);
         synchronized (connections) {
             long count = connections.values().stream().filter(item -> item.userId == actor.userId()).count();
             if (count >= 8) {
                 close(connection, CloseStatus.SERVICE_OVERLOAD);
                 return;
             }
+            connection.jwt = jwt;
+            connection.workspace = workspace;
+            connection.scope = scope;
             connection.userId = actor.userId();
         }
         write(connection, ApiResponse.success(new Event("AUTHENTICATED", null, null, null)));
@@ -155,7 +161,12 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
 
     /** 从已验签JWT恢复当前业务身份，并重新检查到期、Redis撤销与账号状态。 */
     private BusinessActor actor(Connection connection) {
-        Jwt jwt = connection.jwt;
+        BusinessActor actor = actor(connection.jwt);
+        ChatScope.workspace(connection.workspace, actor);
+        return actor;
+    }
+
+    private BusinessActor actor(Jwt jwt) {
         if (jwt == null || jwt.getExpiresAt() == null || !jwt.getExpiresAt().isAfter(Instant.now())) {
             throw new CredentialsExpiredException("访问凭证已到期");
         }
@@ -169,7 +180,7 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
                 || !validator.validate(input).isEmpty()) {
             throw new IllegalArgumentException();
         }
-        var saved = support.send(command.conversationId(), input, actor);
+        var saved = support.send(command.conversationId(), input, actor,connection.scope);
         write(connection, ApiResponse.success(new Event("MESSAGE_ACK", command.requestId(), command.conversationId(), saved)));
     }
 
@@ -186,7 +197,7 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
 
     /** 向两位参与人的全部在线连接推送，失效登录不能接收私密消息。 */
     private void deliver(ConversationChanged change) {
-        Event event = new Event(change.message() == null ? "CONVERSATION_CREATED" : "NEW_MESSAGE",
+        Event event = new Event(change.type(),
                 change.requestId(), change.conversationId(), change.message());
         for (Connection connection : connections.values()) {
             if (participant(connection, change) && valid(connection)) {
@@ -198,7 +209,7 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
     /** 判断已鉴权连接是否属于数据库确定的会话参与人。 */
     private boolean participant(Connection connection, ConversationChanged change) {
         return connection.userId > 0
-                && (connection.userId == change.firstUserId() || connection.userId == change.secondUserId());
+                && ((connection.userId == change.firstUserId() && connection.scope == change.firstScope()) || (connection.userId == change.secondUserId() && connection.scope == change.secondScope()));
     }
 
     /** 重新验证连接身份，失败时关闭连接并要求客户端刷新或重新登录。 */
@@ -210,6 +221,8 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
             close(connection, new CloseStatus(4001, "AUTH_REQUIRED"));
         } catch (AuthenticationException exception) {
             close(connection, new CloseStatus(4003, "LOGIN_REVOKED"));
+        } catch (ResponseStatusException exception) {
+            close(connection, new CloseStatus(4004, "WORKSPACE_DENIED"));
         } catch (RuntimeException exception) {
             close(connection, CloseStatus.SERVER_ERROR);
         }
@@ -291,6 +304,8 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
         private volatile Instant lastCheck = createdAt;
         private volatile Jwt jwt;
         private volatile long userId;
+        private volatile String workspace;
+        private volatile ChatScope scope;
 
         /** 包装容器连接，限制发送阻塞时间与缓冲字节数。 */
         private Connection(WebSocketSession session) {

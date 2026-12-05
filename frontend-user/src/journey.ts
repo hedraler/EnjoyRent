@@ -28,8 +28,10 @@ export interface Cooperation {
 export interface Post {
   id: number
   authorUserId: number
+  authorUsername?: string
   title: string
   body: string
+  /** 服务端解析后的展示图片：帖子原图优先、公开房源照片兜底，空列表表示文字帖。 */
   photoFileIds: number[]
   cooperationId: number | null
   unitId: number | null
@@ -42,11 +44,21 @@ export interface Post {
   city?: string
   district?: string
   rentalMode?: string
+  community?: string
+  unitName?: string
+  unitArea?: number | null
   monthlyRentFen?: number | null
   postViewed?: boolean
   propertyViewed?: boolean
 }
 export interface Booking {
+  community: string
+  unitName: string
+  city: string
+  district: string
+  coverFileId: number | null
+  depositFen: number
+  acceptedAt: string | null
   id: number
   unitId: number
   propertyId: number
@@ -67,6 +79,8 @@ export interface Booking {
 }
 export interface Intent {
   id: number
+  ownerName?: string
+  tenantName?: string
   bookingId: number
   unitId: number
   tenantUserId: number
@@ -77,6 +91,18 @@ export interface Intent {
   ownerConfirmed: boolean
   tenantConfirmed: boolean
   contractId?: number | null
+  home?: {
+    title: string
+    community: string
+    unitName: string
+    city: string
+    district: string
+    coverFileId: number | null
+  }
+  contractStatus?: string | null
+  ownerSignedAt?: string | null
+  tenantSignedAt?: string | null
+  firstBillId?: number | null
   ownerEvidence: number[]
   tenantEvidence: number[]
   source: Source | null

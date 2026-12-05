@@ -39,7 +39,41 @@
 | PUT / DELETE | `/api/users/{id}/follow` | 幂等关注或取消关注 |
 | POST | `/api/properties/{id}/comments` | `{body, requestId, replyToCommentId?}` 评论或回复 |
 
-非法分类、分页或自关注返回 400；不存在、下架内容或他人私有通知返回 404。关注双方按账号编号顺序加锁，重复关注只产生一条关系和一次通知。点赞、收藏、评论与通知共享房源写入事务；取消互动不删除历史通知。
+非法分类、分页或自关注返回 400。不存在、已下架的房源或他人私有通知返回 404。关注双方按账号编号顺序加锁，重复关注只产生一条关系和一次通知。取消互动后可以继续查阅历史通知。
+
+## 三期互动事件
+
+`app.phase3.enabled=true` 时，`app.phase3.social.actions` 指定切换到 Outbox 的动作，默认值为 `LIKE,FAVORITE,COMMENT,FOLLOW`，其中回复和删除评论归入 `COMMENT`。每次有效的房源变更在同一事务中修改关系或评论、递增统计版本，并登记 `PropertyInteraction`。事件固定房东及回复目标作者的账号 ID。新关注登记 `UserFollowed`，取关后重新关注会获得新的事件 ID。未切换的动作走原有同步通知和提交后缓存失效。
+
+两个消费组独立订阅 `app.phase3.topic.social`，默认主题名为 `enjoy-rent-social-events`。通知组按事件收件人去重、排除操作者，按接收人与来源事件 ID 写入。历史通知按源事务时间排序，Broker 重投后保持原有 `read_at`。取消点赞、取消收藏和删除评论的事件只推进统计失效。失效组在 Redis 版本推进、本机 Caffeine 失效并发送 Pub/Sub 后确认消息，失败时等待重投。
+
+| 用途 | 消费组配置 | 暂停该组 |
+| --- | --- | --- |
+| 互动收件箱 | `app.phase3.social.notifications.group` | `app.phase3.social.notifications.enabled=false` |
+| 房源统计失效 | `app.phase3.social.invalidation.group` | `app.phase3.social.invalidation.enabled=false` |
+
+已有通知库启用异步动作前执行一次 [来源事件键迁移](../infra/sql/migrate_social_notification_source.sql) 和 [三期通用 Outbox 迁移](../infra/sql/migrate_phase3_outbox.sql)。历史通知的来源键保留 NULL。新安装的 [互动表](../infra/sql/create_social_notification_tables.sql) 已包含来源键。
+
+### 2026-12-03 虚拟机验收
+
+两个独立的 Spring HTTP 实例在同一个测试 JVM 中运行。每个实例拥有自己的端口、Caffeine、Redis 连接及 Pub/Sub 订阅。三个中间件均在 `192.168.100.90`。只有 A 注册统计失效组，只有 B 注册互动通知组。测试用闩锁暂停 B 的通知处理，持续通过 HTTP 向 A 写入。两组均通过真实 RocketMQ 投递。[双实例测试](../backend/src/test/java/com/enjoyrent/infrastructure/cache/SocialEventsHttpIT.java)
+
+| 场景 | 结果 |
+| --- | --- |
+| Outbox 插入失败后重复点赞 | 故障请求返回 5xx，点赞关系和统计版本同时回滚。移除故障后两次 PUT 均返回计数 1，只产生一个事件。 |
+| 通知组暂停 | 收件箱 0 条。Redis 版本为 1，旧统计 Hash 已删除，两个节点的 Caffeine 版本均为 1。两端再读均返回计数 1，Redis 重新写入 likes=1。 |
+| 已读后经 Broker 重发同一来源，再取消和重新点赞 | 已读时间与重发前精确相等。两次有效点赞各保留一条历史通知，两个来源 ID 不同。两次取消只扣一次计数。 |
+| 评论与回复 | 同一 UUID 重试返回原评论 ID。跨房源或已删除父评论均返回 404。第三人回复租客时房东和租客各收 1 条。回复房东时只通知房东 1 次，租客回复自己的评论时也只通知房东。重复删除未多扣计数。 |
+| 下架与历史 | 删除后的通知无正文。下架后本人收件箱仍有历史评论记录，每条均为不可访问，正文、房源标题和首图均为空。 |
+| 关注历史 | 重复关注只产生一个事件。取关后历史通知显示当前已取关，再关注产生新通知。反向关注后两个方向的状态均为 true。 |
+
+专项产生 14 条 SOCIAL 源事件、12 条互动通知，12 条均有关联来源。两组的随机主题路由及消费偏移清理后为 0，使用过的两座随机数据库均已删除。双节点用例 1/1 通过，用时 30.78 秒，原事务和二期缓存回归 10/10 通过，用时 26.09 秒。联合 Maven 结果为 11 项通过，0 项失败、错误或跳过。工作区日志为 `.local/social-phase3-final.log`。
+
+在仓库根目录使用 JDK 21 和已配置的测试数据库凭据复现。以下用例会创建并回收独立的临时资源。
+
+```powershell
+mvn -o -f backend/pom.xml '-Dtest=PropertyPostPersistenceIT,SocialEventsHttpIT' '-Dtest.mysql.host=192.168.100.90' '-Dtest.redis.host=192.168.100.90' '-Dspring.data.redis.host=192.168.100.90' '-Dproperty.it.namesrv=192.168.100.90:9876' '-Dproperty.it.broker=192.168.100.90:10911' '-DargLine=-XX:ActiveProcessorCount=4' test
+```
 
 ## 数据安装
 

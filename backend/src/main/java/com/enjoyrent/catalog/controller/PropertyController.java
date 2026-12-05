@@ -28,6 +28,12 @@ public class PropertyController {
     @GetMapping("/api/properties/{id}")
     public ApiResponse<View> publicDetail(@PathVariable long id) { return ApiResponse.success(service.publicDetail(id)); }
 
+    /** 匿名查看单个出租对象及同房源的其他房间。 */
+    @GetMapping("/api/properties/{id}/units/{unitId}")
+    public ApiResponse<PublicUnit> publicUnit(@PathVariable long id, @PathVariable long unitId) {
+        return ApiResponse.success(service.publicUnit(id, unitId));
+    }
+
     /** 已认证房东创建房源草稿。 */
     @PostMapping("/api/owner/properties")
     @ResponseStatus(HttpStatus.CREATED)

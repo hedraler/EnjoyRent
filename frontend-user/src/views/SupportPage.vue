@@ -5,17 +5,11 @@ import { request, post } from '../api'
 import { refreshUnread } from '../unread'
 import { localTime, money, type Page } from '../types'
 import { emptyPage, type Post } from '../journey'
+import { positiveId } from '../business-notices'
 import FileUploader from '../components/FileUploader.vue'
 import MaterialPreview from '../components/MaterialPreview.vue'
 import PaginationBar from '../components/PaginationBar.vue'
-interface Notice {
-  id: number
-  title: string
-  subjectType: string
-  subjectId: number
-  readAt: string | null
-  createdAt: string
-}
+import BusinessNoticesPage from './BusinessNoticesPage.vue'
 interface SupportCase {
   id: number
   reporterUserId: number
@@ -36,23 +30,24 @@ interface Deposit {
   reason: string
   createdAt: string
 }
-const props = defineProps<{ initialTab?: string; notificationsOnly?: boolean }>()
+const props = defineProps<{ initialTab?: string }>()
 const router = useRouter()
-const initialTab = String(props.initialTab ?? useRoute().query.tab ?? 'notifications')
+const route = useRoute()
+const initialTab = String(props.initialTab ?? route.query.tab ?? 'notifications')
+const linkedIntent = initialTab === 'cases' && route.query.subjectType === 'INTENT' ? positiveId(route.query.subjectId) : 0
 const tab = ref(
     ['notifications', 'cases', 'favorites', 'deposits', 'profile'].includes(initialTab)
       ? initialTab
       : 'notifications',
   ),
-  notices = ref(emptyPage<Notice>()),
   cases = ref(emptyPage<SupportCase>()),
   favorites = ref(emptyPage<Post>()),
   deposits = ref(emptyPage<Deposit>())
 const error = ref(''),
   notice = ref(''),
   busy = ref(false),
-  type = ref('POST'),
-  subject = ref<number | null>(null),
+  type = ref(linkedIntent ? 'INTENT' : 'POST'),
+  subject = ref<number | null>(linkedIntent || null),
   reason = ref(''),
   evidence = ref<number[]>([]),
   uploading = ref(false)
@@ -78,7 +73,6 @@ async function load(page = 1, background = false) {
       tab.value === 'cases' ? 'support-cases' : tab.value === 'deposits' ? 'deposit-transactions' : tab.value
     const result = await request<Page<unknown>>(`/api/${path}?page=${page}`)
     if (sequence !== loadSequence || !mounted || requestedTab !== tab.value) return
-    if (tab.value === 'notifications') notices.value = result as Page<Notice>
     if (tab.value === 'cases') cases.value = result as Page<SupportCase>
     if (tab.value === 'favorites') favorites.value = result as Page<Post>
     if (tab.value === 'deposits') deposits.value = result as Page<Deposit>
@@ -116,21 +110,12 @@ function report() {
     evidence.value = []
   })
 }
-const noticeLink = (type: string) =>
-  ({
-    COOPERATION: '/community?tab=cooperations',
-    POST: '/community',
-    CONVERSATION: '/messages',
-    CASE: '/service?tab=cases',
-    INTENT: '/bookings?tab=intents',
-    REWARD: '/bookings?tab=rewards',
-  })[type] ?? '/bookings'
 const depositName = (kind: string): string =>
   ({ PAY: '模拟付款', REFUND: '全额退款', RENT_CREDIT: '抵首笔租金', COMPENSATE: '核实爽约后补偿房东' })[
     kind
   ] ?? kind
 const tabs = [
-  { id: 'notifications', name: '站内通知' },
+  { id: 'notifications', name: '业务通知' },
   { id: 'conversations', name: '文字咨询' },
   { id: 'cases', name: '举报与申诉' },
   { id: 'favorites', name: '我的收藏' },
@@ -139,6 +124,10 @@ const tabs = [
 ]
 /** 文字咨询进入独立消息页，其余服务保留原栏目。 */
 function switchTab(id: string) {
+  if (id === 'notifications') {
+    void router.push('/service')
+    return
+  }
   if (id === 'conversations') {
     void router.push('/messages')
     return
@@ -150,7 +139,7 @@ function switchTab(id: string) {
 }
 onMounted(() => {
   mounted = true
-  void load()
+  if (tab.value !== 'notifications') void load()
 })
 onUnmounted(() => {
   mounted = false
@@ -158,8 +147,9 @@ onUnmounted(() => {
 })
 </script>
 <template>
-  <section class="container page service-page">
-    <header v-if="!props.notificationsOnly" class="page-heading">
+  <BusinessNoticesPage v-if="tab === 'notifications'" />
+  <section v-else class="container page service-page">
+    <header class="page-heading">
       <div>
         <h1>消息与服务</h1>
         <p class="muted">查看通知、联系房东，处理个人资料与业务事项。</p>
@@ -168,8 +158,8 @@ onUnmounted(() => {
     </header>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>
     <p v-if="notice" role="status" class="quiet-note">{{ notice }}</p>
-    <div class="service-layout" :style="props.notificationsOnly ? { display: 'block' } : undefined">
-      <aside v-if="!props.notificationsOnly" class="service-nav" aria-label="服务栏目">
+    <div class="service-layout">
+      <aside class="service-nav" aria-label="服务栏目">
         <button v-for="t in tabs" :key="t.id" :aria-pressed="tab === t.id" @click="switchTab(t.id)">
           {{ t.name }}
         </button>
@@ -188,25 +178,8 @@ onUnmounted(() => {
             ><label>个人简介<textarea v-model="profile.bio" maxlength="500"></textarea></label
             ><button :disabled="busy">保存个人资料</button>
           </form>
-          <template v-if="tab === 'notifications'"
-            ><article v-for="n in notices.items" :key="n.id" class="panel notification-row">
-              <h2>{{ n.title }}</h2>
-              <p class="hint">{{ localTime(n.createdAt) }} · {{ n.readAt ? '已读' : '未读' }}</p>
-              <RouterLink :to="noticeLink(n.subjectType)">查看相关进度</RouterLink
-              ><button
-                v-if="!n.readAt"
-                class="text-button"
-                :disabled="busy"
-                @click="act(() => post(`/api/notifications/${n.id}/read`, {}))"
-              >
-                标记已读
-              </button>
-            </article>
-            <p v-if="!notices.items.length" class="empty-state">暂无通知。</p>
-            <PaginationBar :page="notices.page" :size="notices.size" :total="notices.total" @change="load"
-          /></template>
           <template v-if="tab === 'cases'"
-            ><details class="panel">
+            ><details class="panel" :open="!!linkedIntent">
               <summary>提交举报 / 业务申诉</summary>
               <form class="form-stack" @submit.prevent="report">
                 <label

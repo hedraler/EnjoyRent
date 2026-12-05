@@ -1,27 +1,31 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { readConversation, refreshUnread } from '../unread'
-import { request, user } from '../api'
+import { hasRole, user } from '../api'
 import { localTime, type Page } from '../types'
 import { emptyPage } from '../journey'
 import {
   ConversationSocket,
   type Conversation,
+  type ChatContext,
   type ConversationEvent,
   type ConversationMessage,
   type ConnectionState,
 } from '../conversations'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import PaginationBar from '../components/PaginationBar.vue'
+import SharedPostCard from '../components/SharedPostCard.vue'
 
-interface OutgoingMessage {
-  requestId: string
-  conversationId: number
-  body: string
-  status: 'sending' | 'unconfirmed'
-  error: string
+import { chatRequest, chatSession, workspaceOf, workspacePath, type OutgoingMessage } from '../chat-workspace'
+const workspace = workspaceOf(useRoute())
+const session = chatSession(workspace)
+function sourceName(c: ChatContext) {
+  return { PROPERTY: '房源', POST: '帖子', COOPERATION: '推广合作' }[c.type] + ' #' + c.id
 }
 const conversations = ref(emptyPage<Conversation>())
+const route = useRoute(),
+  entryError = ref('')
 const messages = ref(emptyPage<ConversationMessage>())
 const selected = ref<Conversation | null>(null)
 const listBusy = ref(true),
@@ -30,8 +34,13 @@ const listError = ref(''),
   messageError = ref(''),
   socketError = ref('')
 const connectionState = ref<ConnectionState>('offline')
-const drafts = reactive<Record<number, string>>({})
-const outgoing = ref<OutgoingMessage[]>([])
+const drafts = session.drafts
+const outgoing = computed({
+  get: () => session.outgoing,
+  set: (rows: OutgoingMessage[]) => {
+    session.outgoing = rows
+  },
+})
 const timeline = ref<HTMLElement | null>(null),
   composer = ref<HTMLTextAreaElement | null>(null)
 const nearBottom = ref(true),
@@ -64,19 +73,22 @@ const visibleMessages = computed(() => [...messages.value.items].sort((a, b) => 
 const pendingMessages = computed(() =>
   outgoing.value.filter((item) => item.conversationId === selected.value?.id),
 )
-const socket = new ConversationSocket({
-  state: (state) => {
-    connectionState.value = state
+const socket = new ConversationSocket(
+  {
+    state: (state) => {
+      connectionState.value = state
+    },
+    ready: () => {
+      socketError.value = ''
+      void syncConversations()
+    },
+    event: receiveConversationEvent,
+    error: (message) => {
+      socketError.value = message
+    },
   },
-  ready: () => {
-    socketError.value = ''
-    void syncConversations()
-  },
-  event: receiveConversationEvent,
-  error: (message) => {
-    socketError.value = message
-  },
-})
+  workspace,
+)
 
 /** 旧接口或未设置昵称时仍使用明确的账号占位，避免虚构联系人资料。 */
 function displayName(conversation: Conversation) {
@@ -92,10 +104,7 @@ function listTime(value: string) {
 }
 /** 缩略文字使用最近消息；没有消息时明确提示会话对应的上下文。 */
 function preview(conversation: Conversation) {
-  return (
-    conversation.lastMessage ||
-    `${conversation.contextType === 'PROPERTY' ? '房源' : '帖子'} #${conversation.contextId} · 暂无消息`
-  )
+  return conversation.lastMessage || '还没有消息，打个招呼吧'
 }
 /** HTTP补查时保留已通过WebSocket收到的更新摘要。 */
 function withLivePreview(conversation: Conversation) {
@@ -113,9 +122,13 @@ async function load(page = 1, background = false) {
     listError.value = ''
   }
   try {
-    const result = await request<Page<Conversation>>(`/api/conversations?page=${page}`)
+    const result = await chatRequest<Page<Conversation>>(workspace, `/api/conversations?page=${page}`)
     if (!mounted || sequence !== listSequence) return
     conversations.value = { ...result, items: result.items.map(withLivePreview) }
+    for (const item of result.items) {
+      if (item.unread) unread.value.add(item.id)
+      else unread.value.delete(item.id)
+    }
     const current = conversations.value.items.find((item) => item.id === selected.value?.id)
     if (current) selected.value = current
     listError.value = ''
@@ -135,8 +148,16 @@ async function syncConversations() {
 /** 接收真实事件更新摘要和当前对话；确认与广播按消息编号去重。 */
 function receiveConversationEvent(event: ConversationEvent) {
   if (!mounted) return
+  if (event.type === 'CONVERSATION_READ') {
+    void load(conversations.value.page, true)
+    void refreshUnread()
+    return
+  }
   if (event.message && event.conversationId) {
-    outgoing.value = outgoing.value.filter((item) => item.requestId !== event.requestId)
+    if (event.message.senderUserId === user.value?.id)
+      outgoing.value = outgoing.value.filter(
+        (item) => item.requestId !== event.requestId || item.conversationId !== event.conversationId,
+      )
     const prior = previews.get(event.conversationId)
     if (!prior || event.message.id > prior.id) {
       previews.set(event.conversationId, event.message)
@@ -149,7 +170,7 @@ function receiveConversationEvent(event: ConversationEvent) {
     }
     if (selected.value?.id === event.conversationId) {
       mergeMessage(event.message)
-      void readConversation(event.conversationId)
+      if (!document.hidden) void readConversation(event.conversationId, workspace)
     } else {
       if (event.message.senderUserId !== user.value?.id) unread.value.add(event.conversationId)
       void refreshUnread()
@@ -191,8 +212,6 @@ async function open(conversation: Conversation, page = 1, background = false) {
     nearBottom.value = true
   }
   selected.value = conversation
-  void readConversation(conversation.id)
-  unread.value.delete(conversation.id)
   messageAttempt = page
   messageError.value = ''
   if (!background) {
@@ -201,10 +220,15 @@ async function open(conversation: Conversation, page = 1, background = false) {
   }
   const follow = changed || !background || nearBottom.value
   try {
-    const result = await request<Page<ConversationMessage>>(
+    const result = await chatRequest<Page<ConversationMessage>>(
+      workspace,
       `/api/conversations/${conversation.id}/messages?page=${page}`,
     )
     if (!mounted || sequence !== messageSequence || selected.value?.id !== conversation.id) return
+    if (!document.hidden && page === 1) {
+      unread.value.delete(conversation.id)
+      void readConversation(conversation.id, workspace)
+    }
     result.items.forEach((message) => knownMessages.add(message.id))
     if (page === 1) {
       const newest = Math.max(0, ...result.items.map((message) => message.id))
@@ -304,12 +328,35 @@ watch(
   () => user.value?.id,
   () => socket.stop(),
 )
+/** 主页私信按已授权会话ID进入，不依赖该会话出现在当前列表页，也不自动发送消息。 */
+async function enter() {
+  entryError.value = ''
+  await load()
+  const id = Number(route.query.conversation)
+  if (!Number.isSafeInteger(id) || id <= 0 || !mounted || selected.value) return
+  try {
+    const target = await chatRequest<Conversation>(workspace, `/api/conversations/${id}`)
+    if (mounted && !selected.value) await open(target)
+  } catch (failure) {
+    if (mounted) entryError.value = (failure as Error).message
+  }
+}
+function visible() {
+  if (!document.hidden) void syncConversations()
+}
 onMounted(() => {
+  document.addEventListener('visibilitychange', visible)
   mounted = true
-  void load()
+  void enter()
   socket.start()
 })
 onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', visible)
+  for (const item of outgoing.value)
+    if (item.status === 'sending') {
+      item.status = 'unconfirmed'
+      item.error = '消息待确认'
+    }
   mounted = false
   listSequence++
   messageSequence++
@@ -356,7 +403,11 @@ onBeforeUnmount(() => {
             >
             <span class="messages-person-copy"
               ><span class="messages-person-top"
-                ><strong>{{ displayName(conversation) }}</strong
+                ><strong
+                  >{{ displayName(conversation) }}
+                  <small v-if="conversation.other">{{
+                    conversation.other.chatScope === 'OWNER' ? '房东' : '个人'
+                  }}</small></strong
                 ><time
                   v-if="conversation.lastMessageAt"
                   :datetime="conversation.lastMessageAt"
@@ -390,7 +441,18 @@ onBeforeUnmount(() => {
           >{{ displayName(selected).slice(0, 1) }}</span
         >
         <div class="messages-heading-copy">
-          <h2>{{ displayName(selected) }}</h2>
+          <h2>
+            {{ displayName(selected) }}
+            <small v-if="selected.other">{{ selected.other.chatScope === 'OWNER' ? '房东' : '个人' }}</small>
+          </h2>
+          <span
+            v-if="selected.other?.hasCreatorRole || selected.other?.hasOwnerRole"
+            class="messages-roles"
+            aria-label="对方账号资格"
+          >
+            <span v-if="selected.other.hasCreatorRole">创作者</span>
+            <span v-if="selected.other.hasOwnerRole">认证房东</span>
+          </span>
           <span
             class="messages-connection"
             :class="{ connected: connectionState === 'connected' }"
@@ -399,9 +461,8 @@ onBeforeUnmount(() => {
           >
         </div>
         <div class="messages-thread-tools">
-          <RouterLink v-if="selected.contextType === 'PROPERTY'" :to="`/homes/${selected.contextId}`"
-            >查看关联房源</RouterLink
-          ><RouterLink v-else to="/community">查看关联帖子</RouterLink
+          <RouterLink :to="workspacePath(workspace, '/users/' + selected.otherUserId)"
+            >查看对方主页</RouterLink
           ><button
             class="messages-icon-button"
             aria-label="刷新留言"
@@ -452,7 +513,12 @@ onBeforeUnmount(() => {
               }}</span
             >
             <div class="messages-bubble-copy">
-              <p class="messages-bubble">{{ message.body }}</p>
+              <SharedPostCard
+                v-if="message.kind === 'POST_SHARE' && message.sharedPost"
+                :card="message.sharedPost"
+              />
+              <p v-else class="messages-bubble">{{ message.body }}</p>
+              <small v-if="message.context">{{ sourceName(message.context) }}</small>
               <time class="messages-bubble-time" :datetime="message.createdAt"
                 >{{ localTime(message.createdAt)
                 }}<span v-if="message.senderUserId === user?.id"> · 已发送</span></time
@@ -519,6 +585,17 @@ onBeforeUnmount(() => {
       </footer>
     </section>
     <div v-else class="messages-welcome">
+      <p v-if="entryError" class="messages-error" role="alert">
+        {{ entryError }} <button class="text-button" @click="enter">重新打开会话</button>
+        <RouterLink
+          v-if="workspace !== 'OWNER' && hasRole('OWNER')"
+          :to="{ path: '/owner/messages', query: route.query }"
+          >用房东身份打开</RouterLink
+        >
+        <RouterLink v-else-if="workspace === 'OWNER'" :to="{ path: '/messages', query: route.query }"
+          >用个人身份打开</RouterLink
+        >
+      </p>
       <OutlineIcon name="message" :size="52" />
       <h2>让一次交流，成为好生活的开始</h2>
       <p>选择左侧会话，聊聊房子，也聊聊生活。</p>

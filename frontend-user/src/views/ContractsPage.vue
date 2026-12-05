@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { positiveId } from '../business-notices'
 import { useRoute, useRouter } from 'vue-router'
 import { hasRole, post, request, user } from '../api'
 import { money, localTime, type Page } from '../types'
 import { emptyPage, toFen } from '../journey'
-import { canPayBill, contractState, inclusiveEnd, type LeaseContract, type RentBill } from '../contracts'
+import { billCredit, canPayBill, contractState, inclusiveEnd, payRentBill, signContract, type LeaseContract, type RentBill } from '../contracts'
 import PaginationBar from '../components/PaginationBar.vue'
 
 const props = withDefaults(defineProps<{ perspective?: 'tenant' | 'owner' }>(), { perspective: 'tenant' })
@@ -23,6 +24,7 @@ const now = ref(Date.now()),
   }, 1000)
 onUnmounted(() => clearInterval(timer))
 const bookingId = Number(route.query.bookingId) || null
+const billId = positiveId(route.query.bill)
 const startDate = ref(new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10))
 const months = ref(12),
   cycle = ref(1),
@@ -42,8 +44,16 @@ async function load(page = 1) {
 }
 async function open(id: number) {
   try {
-    selected.value = await request<LeaseContract>(`/api/contracts/${id}`)
+    const prefix = props.perspective === 'owner' ? '/api/owner/workspace' : '/api'
+    const item = await request<LeaseContract>(`${prefix}/contracts/${id}`)
+    if (props.perspective === 'owner' && item.ownerUserId !== user.value?.id)
+      throw new Error('此合同不属于当前房东')
+    selected.value = item
     acknowledged.value = false
+    if (billId) {
+      await nextTick()
+      document.getElementById('rent-bill-' + billId)?.focus()
+    }
   } catch (e) {
     error.value = (e as Error).message
   }
@@ -77,25 +87,20 @@ async function invite() {
       }),
     '合同邀请已发送，租客可在线查看并签署。',
   )
-  if (selected.value && !error.value) await router.replace(`/contracts?id=${selected.value.id}`)
+  if (selected.value && !error.value) await router.replace({ path: route.path, query: { id: selected.value.id } })
 }
 function sign() {
   const contract = selected.value
   if (!contract || !acknowledged.value || !canSign.value) return
   return act(
-    () =>
-      post<LeaseContract>(`/api/contracts/${contract.id}/sign`, {
-        version: contract.version,
-        bodySha256: contract.bodySha256,
-      }),
+    () => signContract(contract),
     '已使用当前登录用户名签署合同，请继续支付首期租金。',
   )
 }
 function pay(bill: RentBill) {
   if (!paymentRequests.has(bill.id)) paymentRequests.set(bill.id, crypto.randomUUID())
   return act(
-    () =>
-      post<LeaseContract>(`/api/demo/rent-bills/${bill.id}/pay`, { requestId: paymentRequests.get(bill.id) }),
+    () => payRentBill(bill.id, paymentRequests.get(bill.id)!),
     bill.periodNo === 1 ? '首期租金已模拟支付，成交已确认。' : '本期租金已模拟支付。',
   )
 }
@@ -112,11 +117,7 @@ function cancel() {
   )
 }
 function credit(bill: RentBill) {
-  return bill.status === 'PAID'
-    ? bill.creditFen
-    : bill.periodNo === 1
-      ? (selected.value?.availableCreditFen ?? 0)
-      : 0
+  return selected.value ? billCredit(selected.value, bill) : 0
 }
 onMounted(async () => {
   try {
@@ -134,10 +135,10 @@ onMounted(async () => {
   <section class="container page contracts-page">
     <header class="page-heading">
       <div>
-        <h1>合同与租金</h1>
-        <p class="muted">在线查看并签署合同，按约定周期主动支付租金。</p>
+        <h1>{{ props.perspective === 'owner' ? '租赁合同' : '合同与租金' }}</h1>
+        <p class="muted">{{ props.perspective === 'owner' ? '查看合同签署进度与分期账单。' : '在线查看并签署合同，按约定周期主动支付租金。' }}</p>
       </div>
-      <RouterLink to="/bookings" class="button secondary">查看看房预约</RouterLink>
+      <RouterLink :to="props.perspective === 'owner' ? '/owner/bookings' : '/bookings'" class="button secondary">查看看房预约</RouterLink>
     </header>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>
     <p v-if="notice" class="success" role="status">{{ notice }}</p>
@@ -255,7 +256,7 @@ onMounted(async () => {
                 </tr>
               </thead>
               <tbody>
-                <tr v-for="bill in selected.bills" :key="bill.id">
+                <tr v-for="bill in selected.bills" :id="'rent-bill-' + bill.id" :key="bill.id" :class="{ 'ow-current-bill': bill.id === billId }" :tabindex="bill.id === billId ? -1 : undefined">
                   <td>
                     第{{ bill.periodNo }}期<br /><small
                       >{{ bill.periodStart }} 至 {{ inclusiveEnd(bill.periodEnd) }}</small
@@ -306,12 +307,12 @@ onMounted(async () => {
   width: 100%;
   margin-bottom: 12px;
   text-align: left;
-  color: #253b30;
-  background: white;
+  color: var(--theme-text, #253b30);
+  background: var(--theme-surface, white);
 }
 .contract-choice.chosen {
-  border-color: #267551;
-  box-shadow: 0 0 0 1px #267551;
+  border-color: var(--theme-accent, #267551);
+  box-shadow: 0 0 0 1px var(--theme-accent, #267551);
 }
 .contract-detail {
   min-width: 0;
@@ -334,14 +335,14 @@ onMounted(async () => {
 }
 .contract-stages li {
   flex: 1;
-  background: #f1f6f2;
+  background: var(--theme-raised, #f1f6f2);
   padding: 12px;
   border-radius: 6px;
   font-size: 14px;
 }
 .contract-stages span {
   display: block;
-  color: #617367;
+  color: var(--theme-muted, #617367);
   margin-top: 6px;
 }
 .contract-text {
@@ -350,14 +351,14 @@ onMounted(async () => {
   font: inherit;
   font-size: 14px;
   line-height: 1.9;
-  background: #fafbf8;
-  border: 1px solid #dde5dc;
+  background: var(--theme-raised, #fafbf8);
+  border: 1px solid var(--theme-border, #dde5dc);
   padding: 22px;
   max-height: 460px;
   overflow-y: auto;
 }
 .signature-record {
-  border-bottom: 1px solid #e0e6df;
+  border-bottom: 1px solid var(--theme-border, #e0e6df);
   margin-bottom: 16px;
 }
 .contract-consent {
@@ -386,9 +387,9 @@ onMounted(async () => {
 .rent-bills th {
   text-align: left;
   padding: 14px 8px;
-  border-bottom: 1px solid #e0e6df;
+  border-bottom: 1px solid var(--theme-border, #e0e6df);
 }
 .rent-bills small {
-  color: #65756b;
+  color: var(--theme-muted, #65756b);
 }
 </style>

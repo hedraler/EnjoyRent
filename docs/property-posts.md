@@ -23,10 +23,11 @@
 | GET `/api/properties/{id}/comments?page=1&size=20` | 否 | 按发布顺序分页读取未删除评论，每页1至50条 |
 | PUT / DELETE `/api/properties/{id}/like` | 是 | 幂等设置/取消本人点赞，返回最新互动信息 |
 | PUT / DELETE `/api/properties/{id}/favorite` | 是 | 幂等设置/取消本人房源收藏，返回最新互动信息 |
-| POST `/api/properties/{id}/comments` | 是 | 提交 `{body, requestId}`，返回持久化评论 |
+| POST `/api/properties/{id}/comments` | 是 | 提交 `{body, requestId, replyToCommentId?}`，返回持久化评论或回复 |
+| PUT/DELETE `/api/properties/{id}/comments/{commentId}/like` | 是 | 幂等点赞或取消本人对该评论的点赞 |
 | DELETE `/api/properties/{id}/comments/{commentId}` | 是 | 评论作者或管理员软删除评论 |
 
-评论为1至1000字的非空文字，`requestId` 为UUID。同一房源、作者和UUID重试返回原评论；更换正文复用UUID返回409；删除后复用原UUID也返回409。非公开房源的互动读写返回404，未登录写入返回401，删除他人评论返回403。评论响应只含ID、作者公开资料、正文和时间。
+评论为1至1000字的非空文字，`requestId` 为UUID。同一房源、作者和UUID重试返回原评论；更换正文或回复目标复用UUID返回409；删除后复用原UUID也返回409。非公开房源的互动读写返回404，未登录写入返回401，删除他人评论返回403。评论响应含ID、作者公开资料、正文、时间、回复目标及点赞计数和本人状态。新版评论点赞和公开主页见 [帖子评论、回复与公开主页](post-comments.md)，升级还须安装其中的三张新增评论关系表。
 
 互动写入与房源上下架共享房源行锁。点赞和收藏使用联合主键去重；评论使用 `(property_id, author_user_id, request_id)` 唯一键，删除保留幂等记录。新房源收藏位于 `property_post_favorite`，与社区分享的 `post_favorite` 分开存储。
 

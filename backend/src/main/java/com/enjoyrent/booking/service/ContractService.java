@@ -1,12 +1,13 @@
 package com.enjoyrent.booking.service;
 
 import com.enjoyrent.booking.dto.BookingContracts.Action;
+import com.enjoyrent.booking.dto.OrderHome;
 import com.enjoyrent.booking.dto.ContractContracts.*;
 import com.enjoyrent.common.api.PageResult;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
 import com.enjoyrent.common.security.BusinessActor;
-import com.enjoyrent.promotion.PromotionService;
+import com.enjoyrent.promotion.service.PromotionService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -22,6 +23,10 @@ import static com.enjoyrent.common.business.BusinessRules.*;
 @Service @RequiredArgsConstructor @Transactional(isolation=Isolation.READ_COMMITTED)
 public class ContractService {
     public static final ZoneId RENT_ZONE=ZoneId.of("Asia/Shanghai");
+    private static final String CONTRACT_VIEW = """
+            SELECT c.*,i.booking_id,b.property_snapshot_json FROM lease_contract c
+            JOIN lease_intent i ON i.id=c.intent_id JOIN booking b ON b.id=i.booking_id
+            """;
     private final BusinessStore db;
     private final BookingService bookings;
     private final LeaseService leases;
@@ -101,7 +106,7 @@ public class ContractService {
         PageResult.validate(page,size);boolean admin=actor.roles().contains("ROLE_ADMIN");
         String filter=admin?"":" WHERE c.owner_user_id=? OR c.tenant_user_id=?";
         Object[] args=admin?new Object[]{}:new Object[]{actor.userId(),actor.userId()};var values=new ArrayList<>(Arrays.asList(args));values.add(size);values.add((page-1)*size);
-        return new PageResult<>(db.list("SELECT c.*,i.booking_id FROM lease_contract c JOIN lease_intent i ON i.id=c.intent_id"+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?",values.toArray()).stream().map(this::view).toList(),page,size,db.count("SELECT COUNT(*) FROM lease_contract c"+filter,args));
+        return new PageResult<>(db.list(CONTRACT_VIEW+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?",values.toArray()).stream().map(this::view).toList(),page,size,db.count("SELECT COUNT(*) FROM lease_contract c"+filter,args));
     }
 
     /** 按本人租客或房东身份读取合同，两个工作台的分页和总数均独立计算。 */
@@ -110,21 +115,39 @@ public class ContractService {
         PageResult.validate(page,size);
         String column=switch(perspective){case "tenant"->"c.tenant_user_id";case "owner"->{actor.require("OWNER");yield "c.owner_user_id";}default->throw bad("合同视角不合法");};
         String filter=" WHERE "+column+"=?";
-        return new PageResult<>(db.list("SELECT c.*,i.booking_id FROM lease_contract c JOIN lease_intent i ON i.id=c.intent_id"+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size).stream().map(this::view).toList(),page,size,db.count("SELECT COUNT(*) FROM lease_contract c"+filter,actor.userId()));
+        return new PageResult<>(db.list(CONTRACT_VIEW+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size).stream().map(this::view).toList(),page,size,db.count("SELECT COUNT(*) FROM lease_contract c"+filter,actor.userId()));
     }
 
     /** 读取包含签署及全部分期账单的合同详情，不向无关用户或创作者公开合同。 */
     @Transactional(readOnly=true)
     public Contract detail(long id,BusinessActor actor){
-        Row row=db.one("SELECT c.*,i.booking_id FROM lease_contract c JOIN lease_intent i ON i.id=c.intent_id WHERE c.id=?",id);if(row==null)throw missing();
+        Row row=db.one(CONTRACT_VIEW+" WHERE c.id=?",id);if(row==null)throw missing();
         if(!actor.roles().contains("ROLE_ADMIN"))participant(row,actor);return view(row);
     }
 
-    /** 将合同及最多36期账单组装为只读结果。 */
+    /** 按出租方账号读取一份合同，兼有其他角色的房东也只能定位本人出租的合同。 */
+    @Transactional(readOnly = true)
+    public Contract ownerDetail(long id, BusinessActor actor) {
+        actor.require("OWNER");
+        Row row = db.one(CONTRACT_VIEW+" WHERE c.id=? AND c.owner_user_id=?", id, actor.userId());
+        if (row == null) throw missing();
+        return view(row);
+    }
+
+    @Transactional(readOnly = true)
+    public Contract tenantBill(long billId, BusinessActor actor) {
+        Row row = db.one(CONTRACT_VIEW + " JOIN rent_bill rb ON rb.contract_id=c.id WHERE rb.id=? AND c.tenant_user_id=?",
+                billId, actor.userId());
+        if (row == null) throw missing();
+        return view(row);
+    }
+
+    /** 将合同、签署情况和分期账单组装为同一份详情。 */
     private Contract view(Row r){
         List<Bill> bills=db.list("SELECT b.*,p.id payment_id,COALESCE(p.credit_fen,0) credit_fen,COALESCE(p.paid_fen,0) paid_fen FROM rent_bill b LEFT JOIN rent_payment p ON p.bill_id=b.id WHERE b.contract_id=? ORDER BY b.period_no",r.number("id")).stream().map(b->new Bill(b.number("id"),(int)b.number("period_no"),date(b,"period_start"),date(b,"period_end"),b.time("due_at"),b.number("amount_fen"),b.text("status"),b.time("paid_at"),b.number("credit_fen"),b.number("paid_fen"),b.nullable("payment_id"))).toList();
         long credit=db.count("SELECT COUNT(*) FROM booking_payment WHERE booking_id=? AND status='PAID'",r.number("booking_id"))>0?DepositService.AMOUNT_FEN:0;
-        return new Contract(r.number("id"),r.number("intent_id"),r.number("booking_id"),r.number("unit_id"),r.number("owner_user_id"),r.number("tenant_user_id"),r.text("owner_username"),r.text("tenant_username"),r.number("monthly_rent_fen"),date(r,"start_date"),date(r,"end_date"),(int)r.number("term_months"),(int)r.number("payment_cycle_months"),r.text("body_text"),r.text("body_sha256"),r.text("status"),r.number("version"),r.time("deadline"),r.time("owner_signed_at"),r.time("tenant_signed_at"),r.text("tenant_signature"),credit,bills);
+        OrderHome home = OrderHome.from(json.readTree(r.text("property_snapshot_json")), r.number("unit_id"));
+        return new Contract(r.number("id"),r.number("intent_id"),r.number("booking_id"),r.number("unit_id"),r.number("owner_user_id"),r.number("tenant_user_id"),r.text("owner_username"),r.text("tenant_username"),r.number("monthly_rent_fen"),date(r,"start_date"),date(r,"end_date"),(int)r.number("term_months"),(int)r.number("payment_cycle_months"),r.text("body_text"),r.text("body_sha256"),r.text("status"),r.number("version"),r.time("deadline"),r.time("owner_signed_at"),r.time("tenant_signed_at"),r.text("tenant_signature"),credit,bills,home);
     }
 
     /** 校验合同参与者身份。 */

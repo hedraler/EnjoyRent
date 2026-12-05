@@ -42,7 +42,7 @@ class OwnerCatalogWebTest {
     /** 匿名请求无法查询本人材料、房源管理或管理员队列。 */
     @Test
     void privateRoutesRequireAuthentication() throws Exception {
-        for(String path:List.of("/api/owner-applications","/api/owner/properties","/api/admin/owner-applications","/api/admin/properties"))
+        for(String path:List.of("/api/owner-applications","/api/owner/properties","/api/owner/housing-applications","/api/admin/housing-applications","/api/admin/owner-applications","/api/admin/properties"))
             mvc.perform(get(path)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(40101));
         verifyNoInteractions(owners,properties);
     }
@@ -50,7 +50,7 @@ class OwnerCatalogWebTest {
     /** 普通租客不能进入房东管理和管理员接口，避免仅靠前端隐藏按钮授权。 */
     @Test
     void tenantCannotManageOwnerOrAdminResources() throws Exception {
-        for(String path:List.of("/api/owner/properties","/api/admin/owner-applications","/api/admin/properties"))
+        for(String path:List.of("/api/owner/properties","/api/owner/housing-applications","/api/admin/housing-applications","/api/admin/owner-applications","/api/admin/properties"))
             mvc.perform(get(path).with(jwt().jwt(t->t.subject("42")).authorities(new SimpleGrantedAuthority("ROLE_TENANT"))))
                     .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value(40301));
         verifyNoInteractions(owners,properties);

@@ -1,0 +1,221 @@
+.creator-app button {
+  padding: 0;
+  min-height: 0;
+  border-radius: 0;
+  font-weight: 400;
+  line-height: 1.6;
+}
+.creator-app .cw-main {
+  height: calc(100dvh - 80px);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.creator-app .cw-all-posts {
+  display: block;
+}
+.creator-app .cw-account {
+  max-width: 190px;
+}
+.creator-app .cw-account > span:last-of-type {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.creator-app .cw-avatar {
+  flex-shrink: 0;
+}
+.creator-app .cw-empty {
+  padding: 30px 16px;
+  text-align: center;
+  color: var(--theme-muted, #939e97);
+  font-size: 12px;
+}
+.creator-app .cw-error {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 16px;
+  margin: 0 0 20px;
+  background: var(--theme-danger-soft, #fff1ed);
+  color: var(--theme-danger, #a15f4c);
+  border-radius: 8px;
+  font-size: 13px;
+}
+.creator-app .cw-error button {
+  color: var(--theme-accent, #147d73);
+  flex-shrink: 0;
+}
+.creator-app .cw-post-menu {
+  position: relative;
+  flex: none;
+}
+.creator-app .cw-post-menu summary {
+  list-style: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 32px;
+  color: var(--theme-muted, #929e95);
+  cursor: pointer;
+}
+.creator-app .cw-post-menu summary::-webkit-details-marker {
+  display: none;
+}
+.creator-app .cw-post-menu > div {
+  position: absolute;
+  right: 0;
+  top: 32px;
+  z-index: 3;
+  display: grid;
+  width: 128px;
+  padding: 6px;
+  border: 1px solid var(--theme-border, #e6ece7);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px var(--theme-shadow, #0001);
+  background: var(--theme-raised, white);
+}
+.creator-app .cw-post-menu > div > * {
+  text-align: left;
+  padding: 8px 10px;
+  color: var(--theme-muted, #6a796e);
+  font-size: 12px;
+}
+.creator-app .cw-post-menu > div > *:hover {
+  background: var(--theme-hover, #edf6f1);
+}
+.creator-app .cw-post-title a:hover {
+  color: var(--theme-accent, #147d73);
+}
+.creator-app .cw-text-cover {
+  overflow: hidden;
+  padding: 10px;
+  font-size: 10px;
+  line-height: 1.6;
+  letter-spacing: 0;
+}
+.creator-app .cw-panel:has(.cw-post-list) {
+  overflow: visible;
+}
+.creator-app .cw-required {
+  color: var(--theme-accent, #147d73);
+}
+.creator-app .cw-publish-fieldset {
+  padding: 0;
+  margin: 0;
+  border: 0;
+  min-width: 0;
+}
+.creator-app .cw-field label {
+  flex-direction: row;
+  align-items: center;
+}
+.creator-app .cw-text-mode {
+  height: 431px;
+}
+.creator-app .cw-upload-area {
+  height: auto;
+  min-height: 288px;
+  padding: 24px 20px;
+}
+.creator-app .cw-upload-hint {
+  margin-top: 13px;
+  font-size: 10px;
+}
+.creator-app .cw-upload-component {
+  border: 0;
+  padding: 0;
+  background: none;
+  margin-top: 18px;
+}
+.creator-app .cw-upload-component .upload-label {
+  position: relative;
+  display: block;
+  width: fit-content;
+  margin: auto;
+  padding: 9px 24px;
+  border-radius: 8px;
+  color: var(--theme-on-action, white);
+  background: var(--theme-action, #147d73);
+  font-size: 12px;
+  cursor: pointer;
+}
+.creator-app .cw-upload-component input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.creator-app .cw-upload-component .hint,
+.creator-app .cw-upload-component .file-tags {
+  display: none;
+}
+.creator-app .cw-upload-component .error {
+  margin-top: 8px;
+  font-size: 12px;
+}
+.creator-app .cw-upload-preview {
+  position: relative;
+}
+.creator-app .cw-upload-preview button {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  background: var(--theme-raised, #fff);
+  border-radius: 50%;
+  color: var(--theme-muted, #647468);
+}
+.creator-app .cw-draft-preview {
+  width: 680px;
+  max-height: calc(100dvh - 100px);
+  border: 0;
+  border-radius: 16px;
+  padding: 28px;
+  color: var(--theme-text, #34463a);
+  background: var(--theme-raised, Canvas);
+}
+.creator-app .cw-draft-preview::backdrop {
+  background: #0007;
+}
+.creator-app .cw-draft-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 20px;
+}
+.creator-app .cw-draft-preview h2 {
+  font-size: 18px;
+}
+.creator-app .cw-draft-preview img {
+  display: block;
+  max-width: 100%;
+  max-height: 340px;
+  margin: 0 auto 20px;
+  border-radius: 10px;
+}
+.creator-app .cw-draft-preview h3 {
+  margin: 16px 0;
+  font-size: 20px;
+}
+.creator-app .cw-draft-preview p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.9;
+  margin-top: 12px;
+}
+.creator-app .pagination {
+  margin: 14px 24px;
+  padding: 0;
+  font-size: 12px;
+}
+.creator-app .pagination button {
+  padding: 6px 12px;
+  border-radius: 7px;
+}

@@ -20,6 +20,11 @@ public class ContractController {
     @GetMapping("/api/contracts") public ApiResponse<PageResult<Contract>> list(Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,@RequestParam(defaultValue="") String perspective){return ApiResponse.success(perspective.isEmpty()?contracts.list(BusinessActor.from(auth),page,size):contracts.personalList(BusinessActor.from(auth),perspective,page,size));}
     /** 查看固定合同内容、签署记录和自动生成的各期租金账单。 */
     @GetMapping("/api/contracts/{id}") public ApiResponse<Contract> detail(@PathVariable long id,Authentication auth){return ApiResponse.success(contracts.detail(id,BusinessActor.from(auth)));}
+    /** 从一张账单定位当前租客的合同，包含该合同全部期间和最新付款记录。 */
+    @GetMapping("/api/me/rent-bills/{id}/contract")
+    public ApiResponse<Contract> tenantBill(@PathVariable long id, Authentication auth) {
+        return ApiResponse.success(contracts.tenantBill(id, BusinessActor.from(auth)));
+    }
     /** 当前租客签署已查看的固定合同内容。 */
     @PostMapping("/api/contracts/{id}/sign") public ApiResponse<Contract> sign(@PathVariable long id,@Valid @RequestBody Sign body,Authentication auth){return ApiResponse.success(contracts.sign(id,body,BusinessActor.from(auth)));}
     /** 参与者取消尚未首付生效的合同。 */

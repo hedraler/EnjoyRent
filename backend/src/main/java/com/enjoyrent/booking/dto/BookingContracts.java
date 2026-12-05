@@ -1,6 +1,6 @@
 package com.enjoyrent.booking.dto;
 
-import com.enjoyrent.promotion.PromotionContracts.Source;
+import com.enjoyrent.promotion.dto.PromotionContracts.Source;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.util.*;
@@ -16,7 +16,7 @@ public final class BookingContracts {
     /** 房东核验租客出示的一次性到场码。 */
     public record Verify(@Min(0) long version,@NotBlank @Pattern(regexp="[a-f0-9]{32}") String code){}
     /** 租客本人取得的短期一次性核验码，禁止缓存。 */
-    public record Code(String code,Instant expiresAt){}
+    public record Code(String code, Instant expiresAt, Instant issuedAt){}
     /** 公开出租状态，仅返回当前已审核上架版本中房间的可预约状态。 */
     public record Availability(long unitId,String status){}
     /** 管理员对争议预约的明确判断，必须提供独立核查依据。 */
@@ -29,9 +29,16 @@ public final class BookingContracts {
     /** 成交审核或争议结论，理由用于追溯人工处理依据。 */
     public record Decision(@Min(0) long version,boolean approve,@NotBlank @Size(min=10,max=1000) String reason){}
     /** 参与方可读预约视图，不包含产权材料或到场码摘要。 */
-    public record Booking(long id,long unitId,long propertyId,long tenantUserId,long ownerUserId,String title,String address,Instant startsAt,String status,long version,Source source,Long arrivalReservationId,Instant paymentDeadline,String paymentStatus,Instant arrivedAt,String reviewReason,Instant createdAt){}
+    public record Booking(long id,long unitId,long propertyId,long tenantUserId,long ownerUserId,String title,String address,
+                          Instant startsAt,String status,long version,Source source,Long arrivalReservationId,Instant paymentDeadline,
+                          String paymentStatus,Instant arrivedAt,String reviewReason,Instant createdAt,String community,
+                          String unitName,String city,String district,Long coverFileId,long depositFen,Instant acceptedAt){}
     /** 成交意向视图，仅对上传者本人及管理员显示相应私有凭证引用。 */
-    public record Intent(long id,long bookingId,long unitId,long tenantUserId,long ownerUserId,String status,long version,Instant deadline,boolean ownerConfirmed,boolean tenantConfirmed,List<Long> ownerEvidence,List<Long> tenantEvidence,Source source,String reviewReason,Long contractId){}
+    public record Intent(long id,long bookingId,long unitId,long tenantUserId,long ownerUserId,String status,long version,
+                         Instant deadline,boolean ownerConfirmed,boolean tenantConfirmed,List<Long> ownerEvidence,
+                         List<Long> tenantEvidence,Source source,String reviewReason,Long contractId,OrderHome home,
+                         String contractStatus,Instant ownerSignedAt,Instant tenantSignedAt,Long firstBillId,
+                         String ownerName,String tenantName){}
     /** 奖励视图，区分已满足条件、异议冻结和已经模拟结算。 */
     public record Reward(long id,long bookingId,Long intentId,String kind,long ownerUserId,long creatorUserId,long grossFen,long feeFen,long netFen,String status,Instant eligibleAt,String reason,boolean reversed){}
 }

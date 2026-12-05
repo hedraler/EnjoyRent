@@ -3,7 +3,7 @@
   "info": {
     "title": "享租客 EnjoyRent 全量API",
     "version": "1.0-SNAPSHOT",
-    "description": "整理日期：2026-11-18。\n\n依据当前后端生产源码整理：83个Controller映射，加文件内容HEAD与2个已配置的Actuator健康接口，共86个操作。\n\n默认地址 http://127.0.0.1:8088。业务鉴权仅Authorization: Bearer Access Token；refreshToken在刷新/退出JSON中提交，不使用认证Cookie、Session或CSRF Token。\n\n按角色和资源归属调试：TENANT、OWNER、CREATOR、ADMIN可多身份，管理员单独授予。模拟充值及50元付款仅demo且非prod开放；导入文件不会启用demo或启动服务。\n\n示例全部为虚构值：需替换实际账号、文件/房源/房间/合作/预约等ID、最新version、日期及UUID。新业务换UUID，重试保留同UUID；刷新成功替换双Token。金额均为人民币整数分，时间UTC。\n\n本文件仅静态导出与格式/覆盖校验；本次未启动后端、未执行真实HTTP或MQ验收。\n\n目录按后端模块及指定顺序整理：booking, catalog, common, health, identity, infrastructure, mq, owner, promotion, support, wallet。接口的tags和x-apifox-folder使用相同模块名。common与mq没有独立HTTP接口，仅保留模块声明；若导入时未生成空目录，请在项目根目录手动补建。"
+    "description": "首版整理于 2026-11-18，房东认证接口更新于 2026-11-30，创作者申请及审核更新于 2026-12-02。\n\n导入文件收录 102 个操作、88 条路径和 146 个模型，含文件内容 HEAD 与两项 Actuator 健康接口。\n\n默认地址 http://127.0.0.1:8088。业务鉴权仅Authorization: Bearer Access Token；refreshToken在刷新/退出JSON中提交，不使用认证Cookie、Session或CSRF Token。\n\n按角色和资源归属调试：TENANT、OWNER、CREATOR、ADMIN可多身份，管理员单独授予。模拟充值及50元付款仅demo且非prod开放；导入文件不会启用demo或启动服务。\n\n示例全部为虚构值：需替换实际账号、文件/房源/房间/合作/预约等ID、最新version、日期及UUID。新业务换UUID，重试保留同UUID；刷新成功替换双Token。金额均为人民币整数分，时间UTC。\n\n房东身份与产权接口已使用隔离数据库及真实 HTTP 验证，各模块验收范围见项目文档。\n\n目录按后端模块及指定顺序整理：booking, catalog, common, health, identity, infrastructure, mq, owner, promotion, support, wallet。接口的tags和x-apifox-folder使用相同模块名。common与mq没有独立HTTP接口，仅保留模块声明；若导入时未生成空目录，请在项目根目录手动补建。"
   },
   "servers": [
     {
@@ -1115,6 +1115,63 @@
           },
           "415": {
             "$ref": "#/components/responses/Error415"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/admin/booking-outbox/{eventId}/retry": {
+      "post": {
+        "tags": [
+          "booking"
+        ],
+        "summary": "按事件标识恢复预约消息",
+        "description": "管理员重新投递指定待办。付款超时使用 BOOKING_<预约ID>，接受通知使用 BOOKING_ACCEPTED_<接受审计ID>。已完成的任务幂等处理。",
+        "operationId": "BookingOutboxAdminController_retry_post",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "booking",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/booking/controller/BookingOutboxAdminController.java",
+        "x-source-method": "retry",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^BOOKING_(ACCEPTED_)?[1-9][0-9]{0,18}$"
+            },
+            "example": "BOOKING_ACCEPTED_78109"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "单项恢复任务已入队",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfEmpty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "503": {
             "$ref": "#/components/responses/Error503"
@@ -2919,8 +2976,8 @@
         "tags": [
           "catalog"
         ],
-        "summary": "已认证房东创建房源草稿",
-        "description": "已认证房东创建房源草稿。\n\n鉴权：OWNER且仅本人房源。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
+        "summary": "为已通过产权认证的住房创建出租草稿",
+        "description": "OWNER 使用尚未绑定的本人产权记录。ownershipFileId 取证书首图，address 填证载坐落。",
         "operationId": "PropertyController_create_post",
         "security": [
           {
@@ -5129,8 +5186,8 @@
         "tags": [
           "owner"
         ],
-        "summary": "创建本人认证申请，成功返回201",
-        "description": "创建本人认证申请，成功返回201。\n\n鉴权：已登录Bearer Access Token；具体角色及资源归属见说明。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
+        "summary": "首次一并提交房东身份及首套产权",
+        "description": "登录申请人一次提交两项待审材料。同账号同 UUID 的相同请求返回原组，内容不同返回 409。",
         "operationId": "OwnerApplicationController_submit_post",
         "security": [
           {
@@ -5153,8 +5210,18 @@
                   "value": {
                     "legalName": "虚构测试姓名",
                     "identityFileIds": [
-                      1
-                    ]
+                      1,
+                      2
+                    ],
+                    "housing": {
+                      "certificateFileIds": [
+                        3,
+                        4
+                      ],
+                      "certificateNumber": "虚构产权证号",
+                      "propertyLocation": "虚构路一号一栋二单元301室"
+                    },
+                    "requestId": "c3328bf2-a749-4a8b-84f7-1d14362f635a"
                   }
                 }
               }
@@ -5180,14 +5247,32 @@
                         "applicantUserId": 2,
                         "legalName": "虚构测试姓名",
                         "identityFileIds": [
-                          1
+                          1,
+                          2
                         ],
                         "status": "PENDING",
                         "reviewReason": null,
                         "verifiedOwnerId": null,
                         "createdAt": "2026-11-15T08:00:00Z",
                         "reviewedAt": null,
-                        "history": []
+                        "history": [],
+                        "firstHousing": {
+                          "id": 42,
+                          "applicantUserId": 2,
+                          "identityApplicationId": 41,
+                          "legalName": "虚构测试姓名",
+                          "certificateFileIds": [
+                            3,
+                            4
+                          ],
+                          "certificateNumber": "虚构产权证号",
+                          "propertyLocation": "虚构路一号一栋二单元301室",
+                          "status": "PENDING",
+                          "reviewReason": null,
+                          "createdAt": "2026-11-15T08:00:00Z",
+                          "reviewedAt": null,
+                          "rentalPropertyId": null
+                        }
                       }
                     }
                   }
@@ -5283,14 +5368,32 @@
                             "applicantUserId": 2,
                             "legalName": "虚构测试姓名",
                             "identityFileIds": [
-                              1
+                              1,
+                              2
                             ],
                             "status": "PENDING",
                             "reviewReason": null,
                             "verifiedOwnerId": null,
                             "createdAt": "2026-11-15T08:00:00Z",
                             "reviewedAt": null,
-                            "history": []
+                            "history": [],
+                            "firstHousing": {
+                              "id": 42,
+                              "applicantUserId": 2,
+                              "identityApplicationId": 41,
+                              "legalName": "虚构测试姓名",
+                              "certificateFileIds": [
+                                3,
+                                4
+                              ],
+                              "certificateNumber": "虚构产权证号",
+                              "propertyLocation": "虚构路一号一栋二单元301室",
+                              "status": "PENDING",
+                              "reviewReason": null,
+                              "createdAt": "2026-11-15T08:00:00Z",
+                              "reviewedAt": null,
+                              "rentalPropertyId": null
+                            }
                           }
                         ],
                         "page": 1,
@@ -5403,14 +5506,32 @@
                             "applicantUserId": 2,
                             "legalName": "虚构测试姓名",
                             "identityFileIds": [
-                              1
+                              1,
+                              2
                             ],
                             "status": "PENDING",
                             "reviewReason": null,
                             "verifiedOwnerId": null,
                             "createdAt": "2026-11-15T08:00:00Z",
                             "reviewedAt": null,
-                            "history": []
+                            "history": [],
+                            "firstHousing": {
+                              "id": 42,
+                              "applicantUserId": 2,
+                              "identityApplicationId": 41,
+                              "legalName": "虚构测试姓名",
+                              "certificateFileIds": [
+                                3,
+                                4
+                              ],
+                              "certificateNumber": "虚构产权证号",
+                              "propertyLocation": "虚构路一号一栋二单元301室",
+                              "status": "PENDING",
+                              "reviewReason": null,
+                              "createdAt": "2026-11-15T08:00:00Z",
+                              "reviewedAt": null,
+                              "rentalPropertyId": null
+                            }
                           }
                         ],
                         "page": 1,
@@ -5446,8 +5567,8 @@
         "tags": [
           "owner"
         ],
-        "summary": "管理员提交审核决定，通过时将OWNER角色与稳定身份一起保存",
-        "description": "管理员提交审核决定，通过时将OWNER角色与稳定身份一起保存。\n\n鉴权：ADMIN；仍需通过服务端资源归属、状态及利益关系检查。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
+        "summary": "管理员审核房东身份",
+        "description": "禁止自审。只有同组身份和首套产权均通过时，系统才建立房东关联并授予 OWNER。",
         "operationId": "OwnerApplicationController_review_post",
         "security": [
           {
@@ -5518,7 +5639,8 @@
                         "applicantUserId": 2,
                         "legalName": "虚构测试姓名",
                         "identityFileIds": [
-                          1
+                          1,
+                          2
                         ],
                         "status": "APPROVED",
                         "reviewReason": "已独立核对虚构身份材料",
@@ -5536,7 +5658,24 @@
                             "reason": "已独立核对虚构身份材料",
                             "createdAt": "2026-11-15T08:00:00Z"
                           }
-                        ]
+                        ],
+                        "firstHousing": {
+                          "id": 42,
+                          "applicantUserId": 2,
+                          "identityApplicationId": 41,
+                          "legalName": "虚构测试姓名",
+                          "certificateFileIds": [
+                            3,
+                            4
+                          ],
+                          "certificateNumber": "虚构产权证号",
+                          "propertyLocation": "虚构路一号一栋二单元301室",
+                          "status": "PENDING",
+                          "reviewReason": null,
+                          "createdAt": "2026-11-15T08:00:00Z",
+                          "reviewedAt": null,
+                          "rentalPropertyId": null
+                        }
                       }
                     }
                   }
@@ -5569,35 +5708,95 @@
       }
     },
     "/api/me/creator-enrollment": {
-      "post": {
+      "get": {
         "tags": [
           "promotion"
         ],
-        "summary": "本人申请创作者身份并确认规则",
-        "description": "已登录用户本人确认规则并开通创作者身份。\n\n鉴权：有效Bearer Access Token，无需预先具有CREATOR；用户身份仅来自服务端认证结果。\n\n本人确认agreeRules=true后幂等取得CREATOR身份，保留已有角色；不授予OWNER或ADMIN，当前无需人工审批。原/api/creator/enroll已移除；/api/creator/**统一要求CREATOR。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
-        "operationId": "PromotionController_enroll_post",
+        "summary": "读取本人的最新创作者申请",
+        "description": "登录后读取最近一次申请、作品及审核原因。首次申请前 data 为 null。",
+        "operationId": "CreatorApplicationController_mine_get",
         "security": [
           {
             "BearerAuth": []
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
-        "x-source-method": "enroll",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorApplicationController.java",
+        "x-source-method": "mine",
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfLatestCreatorApplication"
+                },
+                "example": {
+                  "code": 0,
+                  "message": "成功",
+                  "data": null
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "提交创作者申请",
+        "description": "服务端校验本人已公开的普通帖并保存快照，或保存填写的纯文字样稿。申请提交为 PENDING。相同操作重试复用 requestId，收到退回后修改材料并使用新 UUID。",
+        "operationId": "CreatorApplicationController_submit_post",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorApplicationController.java",
+        "x-source-method": "submit",
         "requestBody": {
           "required": true,
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PromotionContractsEnroll"
+                "$ref": "#/components/schemas/CreatorApplicationSubmit"
               },
               "examples": {
-                "standard": {
-                  "summary": "虚构请求示例，须替换实际ID/版本/日期",
+                "draft": {
+                  "summary": "手写稿",
                   "value": {
-                    "displayName": "虚构创作者",
-                    "bio": "仅分享已授权的房源。",
-                    "agreeRules": true
+                    "displayName": "小陈",
+                    "agreeRules": true,
+                    "sampleType": "DRAFT",
+                    "draftBody": "我会核对房间里的热水器由谁使用。",
+                    "requestId": "28a8cf1c-b196-413d-a93e-d6ac1cac17d7"
+                  }
+                },
+                "post": {
+                  "summary": "本人已发布的普通帖",
+                  "value": {
+                    "displayName": "小陈",
+                    "agreeRules": true,
+                    "sampleType": "POST",
+                    "postId": 42,
+                    "requestId": "74bb2f1d-7550-4c80-b76f-f5540dc239a1"
                   }
                 }
               }
@@ -5610,17 +5809,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResponseOfEmpty"
-                },
-                "examples": {
-                  "success": {
-                    "summary": "虚构成功响应示例",
-                    "value": {
-                      "code": 0,
-                      "message": "成功",
-                      "data": null
-                    }
-                  }
+                  "$ref": "#/components/schemas/ResponseOfCreatorApplicationView"
                 }
               }
             }
@@ -5640,8 +5829,309 @@
           "409": {
             "$ref": "#/components/responses/Error409"
           },
-          "415": {
-            "$ref": "#/components/responses/Error415"
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/me/creator-enrollment/posts": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "按标题搜索本人的已公开普通帖",
+        "description": "仅返回登录账号发布的 PUBLIC 普通帖。返回作品标题、正文、图片文件 ID 和发布时间。",
+        "operationId": "CreatorApplicationController_samples_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorApplicationController.java",
+        "x-source-method": "samples",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": ""
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPageOfCreatorApplicationSamplePost"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/admin/creator-applications": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "按状态查询创作者申请",
+        "description": "需要 ADMIN。按申请编号倒序返回选定状态的审核材料。",
+        "operationId": "CreatorApplicationController_queue_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorApplicationController.java",
+        "x-source-method": "queue",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED"
+              ],
+              "default": "PENDING"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPageOfCreatorApplicationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/admin/creator-applications/{id}": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "读取创作者申请的审核材料",
+        "description": "需要 ADMIN。作品为提交时的快照。",
+        "operationId": "CreatorApplicationController_detail_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorApplicationController.java",
+        "x-source-method": "detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfCreatorApplicationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/admin/creator-applications/{id}/review": {
+      "post": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "通过或退回创作者申请",
+        "description": "需要 ADMIN。仅可审核其他账号的待审申请。通过后同一事务保存创作者档案并追加 CREATOR 角色，保留其他角色。退回时需填写原因。",
+        "operationId": "CreatorApplicationController_review_post",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorApplicationController.java",
+        "x-source-method": "review",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatorApplicationReview"
+              },
+              "examples": {
+                "approve": {
+                  "summary": "通过",
+                  "value": {
+                    "approve": true
+                  }
+                },
+                "return": {
+                  "summary": "退回修改",
+                  "value": {
+                    "approve": false,
+                    "reason": "请补充现场观察细节。"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfCreatorApplicationView"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "503": {
             "$ref": "#/components/responses/Error503"
@@ -5663,7 +6153,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "offer",
         "requestBody": {
           "required": true,
@@ -5781,7 +6271,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "mine",
         "parameters": [
           {
@@ -5889,7 +6379,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "decide",
         "requestBody": {
           "required": true,
@@ -6001,7 +6491,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "revoke",
         "requestBody": {
           "required": true,
@@ -6098,6 +6588,137 @@
         }
       }
     },
+    "/api/discovery/posts": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "筛选公开可租单元的推广帖",
+        "description": "按当前公开房源版本和合作指定的出租单元筛选，再分页返回推广帖。匿名可读，登录后包含本人阅读状态。",
+        "operationId": "PromotionController_find_get",
+        "security": [
+          {},
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
+        "x-source-method": "find",
+        "parameters": [
+          {
+            "name": "province",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            }
+          },
+          {
+            "name": "city",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            }
+          },
+          {
+            "name": "district",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 50
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "rentalMode",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "WHOLE",
+                "ROOM"
+              ]
+            }
+          },
+          {
+            "name": "minRentFen",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "maximum": 100000000,
+              "description": "月租边界，单位为分，包含端点"
+            }
+          },
+          {
+            "name": "maxRentFen",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "maximum": 100000000,
+              "description": "月租边界，单位为分，包含端点"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 12
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPageOfPromotionContractsPost"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          }
+        }
+      }
+    },
     "/api/posts": {
       "get": {
         "tags": [
@@ -6108,7 +6729,7 @@
         "operationId": "PromotionController_browse_get",
         "security": [],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "browse",
         "parameters": [
           {
@@ -6215,7 +6836,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "publish",
         "requestBody": {
           "required": true,
@@ -6319,7 +6940,7 @@
         "operationId": "PromotionController_detail_get",
         "security": [],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "detail",
         "parameters": [
           {
@@ -6397,7 +7018,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "hide",
         "requestBody": {
           "required": true,
@@ -6491,7 +7112,7 @@
           }
         ],
         "x-apifox-folder": "promotion",
-        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/PromotionController.java",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
         "x-source-method": "touch",
         "parameters": [
           {
@@ -8625,6 +9246,922 @@
           }
         }
       }
+    },
+    "/api/creator/overview": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "读取本人创作者工作台概览",
+        "description": "要求 CREATOR，仅从已验证 JWT 取得本人身份，不支持指定其他用户；ADMIN 不隐式放行。返回本人公开帖子、未到期合作与报价、未冲正已结算净收益以及最近发布分页。只读既有业务表。",
+        "operationId": "CreatorWorkspaceController_overview_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorWorkspaceController.java",
+        "x-source-method": "overview",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "内容类型",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "normal",
+                "promotion"
+              ],
+              "default": "all"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "页码，从1开始",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "每页数量；工作台最近发布请求3条",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 5
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfCreatorWorkspaceOverview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/creator/posts": {
+      "post": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "创作者发布已授权房源的推广帖",
+        "description": "要求 CREATOR。必须传入本人已授权且当前有效的 cooperationId，服务端重检归属、授权期限和房源状态。允许 photoFileIds 为空数组；返回图片按帖子原图、公开房源照片的顺序解析，均无则为空。",
+        "operationId": "PromotionController_publishPromotion_post",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/PromotionController.java",
+        "x-source-method": "publishPromotion",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatorPostInput"
+              },
+              "examples": {
+                "withoutPostPhotos": {
+                  "summary": "无图推广帖，展示时使用房源照片",
+                  "value": {
+                    "title": "虚构授权房源分享",
+                    "body": "仅用于接口调试的推广内容。",
+                    "photoFileIds": [],
+                    "cooperationId": 21
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPromotionContractsPost"
+                },
+                "examples": {
+                  "success": {
+                    "summary": "虚构成功响应示例",
+                    "value": {
+                      "code": 0,
+                      "message": "成功",
+                      "data": {
+                        "id": 31,
+                        "authorUserId": 3,
+                        "title": "虚构社区好房分享",
+                        "body": "用于接口调试的虚构图文分享。",
+                        "photoFileIds": [
+                          3
+                        ],
+                        "cooperationId": 21,
+                        "unitId": 11,
+                        "propertyId": 1,
+                        "cardActive": true,
+                        "status": "PUBLIC",
+                        "version": 0,
+                        "createdAt": "2026-11-15T08:00:00Z"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/creator/discovery/properties": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "寻找可申请合作的房源",
+        "description": "要求 CREATOR，身份仅来自 JWT。候选为当前审核通过、已发布、未出租且非本人/同产权人的出租对象，剔除本人未到期 ACTIVE/PENDING 合作。筛选先于房源聚合与分页；units 仅含匹配对象，最低租金从这些对象计算。推荐按是否曾合作、更新时间与编号排序，不生成评分。只读，无数据库变更。",
+        "operationId": "CreatorDiscoveryController_find_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorDiscoveryController.java",
+        "x-source-method": "find",
+        "parameters": [
+          {
+            "name": "city",
+            "in": "query",
+            "description": "城市，杭州和杭州市兼容",
+            "schema": {
+              "type": "string",
+              "maxLength": 50,
+              "default": ""
+            }
+          },
+          {
+            "name": "district",
+            "in": "query",
+            "description": "区县",
+            "schema": {
+              "type": "string",
+              "maxLength": 50,
+              "default": ""
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "出租方式",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "",
+                "WHOLE",
+                "ROOM"
+              ],
+              "default": ""
+            }
+          },
+          {
+            "name": "minRentFen",
+            "in": "query",
+            "description": "最低月租（分）",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "maximum": 100000000
+            }
+          },
+          {
+            "name": "maxRentFen",
+            "in": "query",
+            "description": "最高月租（分），不得小于最低值",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "maximum": 100000000
+            }
+          },
+          {
+            "name": "keyword",
+            "in": "query",
+            "description": "房源标题或小区关键词",
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "default": ""
+            }
+          },
+          {
+            "name": "includePast",
+            "in": "query",
+            "description": "是否包含曾接受过本人合作、当前已结束的对象；有效授权和待确认仍排除",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "推荐、更新时间倒序或最低租金升序",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "recommended",
+                "updated",
+                "rent"
+              ],
+              "default": "recommended"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "description": "",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 6
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPageOfCreatorDiscoveryProperty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/creator/discovery/properties/{id}": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "核对房源当前可申请的出租对象",
+        "description": "要求 CREATOR，按相同本人资格返回房源当前全部可申请对象，无可申请对象时404。仅公开展示字段和可见照片，提交仍由 POST /api/cooperations 加锁复核。",
+        "operationId": "CreatorDiscoveryController_detail_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorDiscoveryController.java",
+        "x-source-method": "detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "房源编号",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "required": true
+          },
+          {
+            "name": "includePast",
+            "in": "query",
+            "description": "是否包含曾接受过本人合作、当前已结束的对象；有效授权和待确认仍排除",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfCreatorDiscoveryProperty"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/creator/discovery/regions": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "读取合作候选城市与区域",
+        "description": "要求 CREATOR，仅从当前可申请候选房源提取去重城市/区县，不暴露本人无权申请或私有房源信息。",
+        "operationId": "CreatorDiscoveryController_regions_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "promotion",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/promotion/controller/CreatorDiscoveryController.java",
+        "x-source-method": "regions",
+        "parameters": [
+          {
+            "name": "includePast",
+            "in": "query",
+            "description": "是否包含曾接受过本人合作、当前已结束的对象；有效授权和待确认仍排除",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfCreatorDiscoveryRegions"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/owner/housing-applications": {
+      "post": {
+        "tags": [
+          "owner"
+        ],
+        "summary": "追加住房产权申请",
+        "description": "OWNER 仅提交新住房的三项产权材料，使用已有的核实姓名。",
+        "operationId": "OwnerApplicationController_addHousing_post",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "owner",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/owner/controller/OwnerApplicationController.java",
+        "x-source-method": "addHousing",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerContractsAddHousing"
+              },
+              "examples": {
+                "standard": {
+                  "summary": "虚构请求示例，须替换实际ID/版本/日期",
+                  "value": {
+                    "housing": {
+                      "certificateFileIds": [
+                        3,
+                        4
+                      ],
+                      "certificateNumber": "虚构产权证号",
+                      "propertyLocation": "虚构路一号一栋二单元301室"
+                    },
+                    "requestId": "c3328bf2-a749-4a8b-84f7-1d14362f635a"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "创建成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfOwnerContractsHousingView"
+                },
+                "examples": {
+                  "success": {
+                    "summary": "虚构成功响应示例",
+                    "value": {
+                      "code": 0,
+                      "message": "成功",
+                      "data": {
+                        "id": 42,
+                        "applicantUserId": 2,
+                        "identityApplicationId": null,
+                        "legalName": "虚构测试姓名",
+                        "certificateFileIds": [
+                          3,
+                          4
+                        ],
+                        "certificateNumber": "虚构产权证号",
+                        "propertyLocation": "虚构路一号一栋二单元301室",
+                        "status": "PENDING",
+                        "reviewReason": null,
+                        "createdAt": "2026-11-15T08:00:00Z",
+                        "reviewedAt": null,
+                        "rentalPropertyId": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "owner"
+        ],
+        "summary": "查询本人已提交的住房产权",
+        "description": "OWNER 查询本人的首套及后续产权，available=true 仅返回可创建出租房源的记录。",
+        "operationId": "OwnerApplicationController_myHousing_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "owner",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/owner/controller/OwnerApplicationController.java",
+        "x-source-method": "myHousing",
+        "parameters": [
+          {
+            "name": "available",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，从1开始",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "default": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，最大50",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "example": 10
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPageOfOwnerContractsHousingView"
+                },
+                "examples": {
+                  "success": {
+                    "summary": "虚构成功响应示例",
+                    "value": {
+                      "code": 0,
+                      "message": "成功",
+                      "data": {
+                        "items": [
+                          {
+                            "id": 42,
+                            "applicantUserId": 2,
+                            "identityApplicationId": 41,
+                            "legalName": "虚构测试姓名",
+                            "certificateFileIds": [
+                              3,
+                              4
+                            ],
+                            "certificateNumber": "虚构产权证号",
+                            "propertyLocation": "虚构路一号一栋二单元301室",
+                            "status": "PENDING",
+                            "reviewReason": null,
+                            "createdAt": "2026-11-15T08:00:00Z",
+                            "reviewedAt": null,
+                            "rentalPropertyId": null
+                          }
+                        ],
+                        "page": 1,
+                        "size": 10,
+                        "total": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/admin/housing-applications": {
+      "get": {
+        "tags": [
+          "owner"
+        ],
+        "summary": "按状态读取产权认证队列",
+        "description": "ADMIN 读取含权利人、证号、坐落和私有证书图片的产权申请。",
+        "operationId": "OwnerApplicationController_housingQueue_get",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "owner",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/owner/controller/OwnerApplicationController.java",
+        "x-source-method": "housingQueue",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "description": "管理队列审核状态",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "REJECTED"
+              ],
+              "default": "PENDING"
+            },
+            "example": "PENDING"
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "页码，从1开始",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "default": 1
+            },
+            "example": 1
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "description": "每页条数，最大50",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 10
+            },
+            "example": 10
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfPageOfOwnerContractsHousingView"
+                },
+                "examples": {
+                  "success": {
+                    "summary": "虚构成功响应示例",
+                    "value": {
+                      "code": 0,
+                      "message": "成功",
+                      "data": {
+                        "items": [
+                          {
+                            "id": 42,
+                            "applicantUserId": 2,
+                            "identityApplicationId": 41,
+                            "legalName": "虚构测试姓名",
+                            "certificateFileIds": [
+                              3,
+                              4
+                            ],
+                            "certificateNumber": "虚构产权证号",
+                            "propertyLocation": "虚构路一号一栋二单元301室",
+                            "status": "PENDING",
+                            "reviewReason": null,
+                            "createdAt": "2026-11-15T08:00:00Z",
+                            "reviewedAt": null,
+                            "rentalPropertyId": null
+                          }
+                        ],
+                        "page": 1,
+                        "size": 10,
+                        "total": 1
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/admin/housing-applications/{id}/review": {
+      "post": {
+        "tags": [
+          "owner"
+        ],
+        "summary": "独立审核住房产权",
+        "description": "ADMIN 按三项产权材料审核并记录原因。首套与同组身份均通过时授予 OWNER。",
+        "operationId": "OwnerApplicationController_reviewHousing_post",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "x-apifox-folder": "owner",
+        "x-source-file": "backend/src/main/java/com/enjoyrent/owner/controller/OwnerApplicationController.java",
+        "x-source-method": "reviewHousing",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnerContractsHousingReview"
+              },
+              "examples": {
+                "standard": {
+                  "summary": "虚构请求示例，须替换实际ID/版本/日期",
+                  "value": {
+                    "approve": true,
+                    "reason": "已核对权利人、单独所有和证载信息"
+                  }
+                },
+                "reject": {
+                  "summary": "拒绝申请，无需号码",
+                  "value": {
+                    "approve": false,
+                    "reason": "虚构材料信息不完整，需补充后重新提交",
+                    "identityNumber": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "业务记录ID",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "example": 1
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResponseOfOwnerContractsHousingView"
+                },
+                "examples": {
+                  "success": {
+                    "summary": "虚构成功响应示例",
+                    "value": {
+                      "code": 0,
+                      "message": "成功",
+                      "data": {
+                        "id": 42,
+                        "applicantUserId": 2,
+                        "identityApplicationId": 41,
+                        "legalName": "虚构测试姓名",
+                        "certificateFileIds": [
+                          3,
+                          4
+                        ],
+                        "certificateNumber": "虚构产权证号",
+                        "propertyLocation": "虚构路一号一栋二单元301室",
+                        "status": "APPROVED",
+                        "reviewReason": "已核对权利人、单独所有和证载信息",
+                        "createdAt": "2026-11-15T08:00:00Z",
+                        "reviewedAt": "2026-11-15T08:00:00Z",
+                        "rentalPropertyId": null
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8637,6 +10174,147 @@
       }
     },
     "schemas": {
+      "CreatorWorkspaceStats": {
+        "type": "object",
+        "required": [
+          "publishedCount",
+          "normalCount",
+          "promotionCount",
+          "activeCooperations",
+          "expiringCooperations",
+          "pendingOffers",
+          "settledNetFen"
+        ],
+        "properties": {
+          "publishedCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本人当前 PUBLIC 帖子总数"
+          },
+          "normalCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本人未关联合作的公开帖子数量"
+          },
+          "promotionCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本人关联合作的公开帖子数量"
+          },
+          "activeCooperations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本人 ACTIVE 且尚未到期的合作数量"
+          },
+          "expiringCooperations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "有效合作中未来三天内到期的数量"
+          },
+          "pendingOffers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本人 PENDING 且尚未到期的报价数量"
+          },
+          "settledNetFen": {
+            "type": "integer",
+            "format": "int64",
+            "description": "本人未冲正的 SETTLED 奖励净额合计，单位为分；当前为模拟资金"
+          }
+        }
+      },
+      "CreatorWorkspaceContent": {
+        "type": "object",
+        "required": [
+          "post",
+          "likeCount",
+          "favoriteCount",
+          "commentCount"
+        ],
+        "properties": {
+          "post": {
+            "$ref": "#/components/schemas/PromotionContractsPost"
+          },
+          "likeCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "帖子当前点赞数"
+          },
+          "favoriteCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "帖子当前收藏数"
+          },
+          "commentCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "未删除评论数量"
+          }
+        }
+      },
+      "CreatorWorkspaceOverview": {
+        "type": "object",
+        "required": [
+          "stats",
+          "posts"
+        ],
+        "properties": {
+          "stats": {
+            "$ref": "#/components/schemas/CreatorWorkspaceStats"
+          },
+          "posts": {
+            "type": "object",
+            "required": [
+              "items",
+              "page",
+              "size",
+              "total"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreatorWorkspaceContent"
+                }
+              },
+              "page": {
+                "type": "integer",
+                "description": "当前页码，从1开始"
+              },
+              "size": {
+                "type": "integer",
+                "description": "当前每页数量"
+              },
+              "total": {
+                "type": "integer",
+                "format": "int64",
+                "description": "本人所选类型的公开帖子总数"
+              }
+            }
+          }
+        }
+      },
+      "ResponseOfCreatorWorkspaceOverview": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CreatorWorkspaceOverview"
+          }
+        }
+      },
       "ApiError": {
         "type": "object",
         "description": "业务失败响应；HTTP状态保留错误语义，data为null。认证失败的具体业务码以实际响应为准。",
@@ -9928,6 +11606,12 @@
             "format": "date-time",
             "description": "更新时间，UTC ISO8601",
             "example": "2026-11-15T08:00:00Z"
+          },
+          "housingApplicationId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true,
+            "description": "管理视图的产权申请编号，历史未绑定房源及公开视图为空"
           }
         },
         "required": [
@@ -9947,7 +11631,8 @@
           "photoFileIds",
           "units",
           "history",
-          "updatedAt"
+          "updatedAt",
+          "housingApplicationId"
         ],
         "example": {
           "id": 1,
@@ -9976,7 +11661,8 @@
             }
           ],
           "history": [],
-          "updatedAt": "2026-11-15T08:00:00Z"
+          "updatedAt": "2026-11-15T08:00:00Z",
+          "housingApplicationId": null
         }
       },
       "CatalogContractsRentalMode": {
@@ -10321,7 +12007,7 @@
           "area": {
             "type": "number",
             "minimum": 0.1,
-            "maximum": 10000.0,
+            "maximum": 10000,
             "multipleOf": 0.01,
             "description": "面积，平方米，最多两位小数"
           },
@@ -11066,7 +12752,6 @@
       },
       "OwnerContractsSubmit": {
         "type": "object",
-        "description": "房东认证提交数据，承载真实姓名及本人上传的身份材料文件ID。",
         "properties": {
           "legalName": {
             "type": "string",
@@ -11080,23 +12765,43 @@
             "items": {
               "type": "integer",
               "format": "int64",
-              "minimum": 0,
-              "exclusiveMinimum": true
+              "minimum": 1
             },
-            "maxItems": 3,
-            "minItems": 1,
-            "description": "本人上传的私有OWNER_IDENTITY材料ID列表"
+            "uniqueItems": true,
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "按人像面、国徽面顺序提交两张本人私有身份证图片"
+          },
+          "housing": {
+            "$ref": "#/components/schemas/OwnerContractsHousingMaterials"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "每次新申请生成一个标识，相同内容重试沿用原标识"
           }
         },
         "required": [
           "legalName",
-          "identityFileIds"
+          "identityFileIds",
+          "housing",
+          "requestId"
         ],
         "example": {
           "legalName": "虚构测试姓名",
           "identityFileIds": [
-            1
-          ]
+            1,
+            2
+          ],
+          "housing": {
+            "certificateFileIds": [
+              3,
+              4
+            ],
+            "certificateNumber": "虚构产权证号",
+            "propertyLocation": "虚构路一号一栋二单元301室"
+          },
+          "requestId": "c3328bf2-a749-4a8b-84f7-1d14362f635a"
         }
       },
       "OwnerContractsView": {
@@ -11161,6 +12866,16 @@
               "$ref": "#/components/schemas/ReviewEvent"
             },
             "description": "已授权对象的审核历史"
+          },
+          "firstHousing": {
+            "type": "object",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OwnerContractsHousingView"
+              }
+            ],
+            "description": "同组首套产权，旧记录可为空"
           }
         },
         "required": [
@@ -11173,21 +12888,40 @@
           "verifiedOwnerId",
           "createdAt",
           "reviewedAt",
-          "history"
+          "history",
+          "firstHousing"
         ],
         "example": {
           "id": 41,
           "applicantUserId": 2,
           "legalName": "虚构测试姓名",
           "identityFileIds": [
-            1
+            1,
+            2
           ],
           "status": "PENDING",
           "reviewReason": null,
           "verifiedOwnerId": null,
           "createdAt": "2026-11-15T08:00:00Z",
           "reviewedAt": null,
-          "history": []
+          "history": [],
+          "firstHousing": {
+            "id": 42,
+            "applicantUserId": 2,
+            "identityApplicationId": 41,
+            "legalName": "虚构测试姓名",
+            "certificateFileIds": [
+              3,
+              4
+            ],
+            "certificateNumber": "虚构产权证号",
+            "propertyLocation": "虚构路一号一栋二单元301室",
+            "status": "PENDING",
+            "reviewReason": null,
+            "createdAt": "2026-11-15T08:00:00Z",
+            "reviewedAt": null,
+            "rentalPropertyId": null
+          }
         }
       },
       "ResponseOfOwnerContractsView": {
@@ -11308,41 +13042,460 @@
           "identityNumber": "000000000000000001"
         }
       },
-      "PromotionContractsEnroll": {
+      "CreatorApplicationSubmit": {
         "type": "object",
-        "description": "创作者身份申请，记录本人展示资料和对当前推广规则的确认。",
         "properties": {
           "displayName": {
             "type": "string",
             "maxLength": 40,
-            "minLength": 1,
-            "pattern": "\\S",
-            "description": "展示名称"
+            "minLength": 1
           },
           "bio": {
             "type": "string",
-            "maxLength": 500,
-            "description": "个人简介"
+            "maxLength": 500
           },
           "agreeRules": {
             "type": "boolean",
             "enum": [
               true
-            ],
-            "description": "必须明确为true，表示同意当前推广规则",
-            "example": true
+            ]
+          },
+          "sampleType": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "POST"
+            ]
+          },
+          "draftTitle": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "draftBody": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "现场样稿正文。选择普通帖时可携带先前保存的手稿供本人回显。"
+          },
+          "postId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
           }
         },
         "required": [
           "displayName",
-          "bio",
-          "agreeRules"
+          "agreeRules",
+          "sampleType",
+          "requestId"
         ],
-        "example": {
-          "displayName": "虚构创作者",
-          "bio": "仅分享已授权的房源。",
-          "agreeRules": true
-        }
+        "oneOf": [
+          {
+            "required": [
+              "draftBody"
+            ],
+            "properties": {
+              "sampleType": {
+                "enum": [
+                  "DRAFT"
+                ]
+              },
+              "draftBody": {
+                "type": "string",
+                "minLength": 1
+              },
+              "postId": {
+                "type": "integer",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "postId"
+            ],
+            "properties": {
+              "sampleType": {
+                "enum": [
+                  "POST"
+                ]
+              },
+              "postId": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 1
+              }
+            }
+          }
+        ]
+      },
+      "CreatorApplicationReview": {
+        "type": "object",
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "approve"
+        ],
+        "oneOf": [
+          {
+            "properties": {
+              "approve": {
+                "enum": [
+                  true
+                ]
+              }
+            }
+          },
+          {
+            "required": [
+              "reason"
+            ],
+            "properties": {
+              "approve": {
+                "enum": [
+                  false
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        ]
+      },
+      "CreatorApplicationSamplePost": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "photoFileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "maxItems": 9
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "body",
+          "photoFileIds",
+          "createdAt"
+        ]
+      },
+      "CreatorApplicationView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "applicantUserId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "username": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "sampleType": {
+            "type": "string",
+            "enum": [
+              "DRAFT",
+              "POST"
+            ]
+          },
+          "postId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true
+          },
+          "sampleTitle": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "sampleBody": {
+            "type": "string",
+            "maxLength": 5000
+          },
+          "photoFileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "maxItems": 9,
+            "description": "提交时固定的图片引用，手写稿为空数组。"
+          },
+          "draftTitle": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "本人回显的手稿标题，在管理端响应中为空串。"
+          },
+          "draftBody": {
+            "type": "string",
+            "maxLength": 5000,
+            "description": "本人回显的手稿正文，在管理端响应中为空串。"
+          },
+          "agreeRules": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "rulesVersion": {
+            "type": "string",
+            "maxLength": 24
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reviewReason": {
+            "type": "string",
+            "maxLength": 500,
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "applicantUserId",
+          "username",
+          "displayName",
+          "bio",
+          "sampleType",
+          "postId",
+          "sampleTitle",
+          "sampleBody",
+          "photoFileIds",
+          "draftTitle",
+          "draftBody",
+          "agreeRules",
+          "rulesVersion",
+          "status",
+          "reviewReason",
+          "createdAt",
+          "reviewedAt"
+        ]
+      },
+      "ResponseOfCreatorApplicationView": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CreatorApplicationView"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "ResponseOfLatestCreatorApplication": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CreatorApplicationView"
+              },
+              {
+                "type": "object",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "PageOfCreatorApplicationSamplePost": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorApplicationSamplePost"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ]
+      },
+      "ResponseOfPageOfCreatorApplicationSamplePost": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageOfCreatorApplicationSamplePost"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
+      },
+      "PageOfCreatorApplicationView": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorApplicationView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ]
+      },
+      "ResponseOfPageOfCreatorApplicationView": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageOfCreatorApplicationView"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ]
       },
       "PromotionContractsOffer": {
         "type": "object",
@@ -11688,6 +13841,58 @@
             "format": "int64",
             "description": "帖子作者ID"
           },
+          "authorUsername": {
+            "type": "string",
+            "description": "发帖账号的用户名"
+          },
+          "province": {
+            "type": "string",
+            "description": "省份"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市"
+          },
+          "district": {
+            "type": "string",
+            "description": "区县"
+          },
+          "rentalMode": {
+            "type": "string",
+            "description": "关联房源的出租方式",
+            "enum": [
+              "",
+              "WHOLE",
+              "ROOM"
+            ]
+          },
+          "community": {
+            "type": "string",
+            "description": "当前公开房源版本的小区名称，无公开版本时为空串"
+          },
+          "unitName": {
+            "type": "string",
+            "description": "合作所指向的出租单元名称，缺失时为空串"
+          },
+          "unitArea": {
+            "type": "number",
+            "description": "合作所指向的出租单元面积，单位为平方米",
+            "nullable": true
+          },
+          "monthlyRentFen": {
+            "type": "integer",
+            "description": "合作所指向的出租单元月租，单位为分",
+            "format": "int64",
+            "nullable": true
+          },
+          "postViewed": {
+            "type": "boolean",
+            "description": "当前访问者已阅读该推广帖"
+          },
+          "propertyViewed": {
+            "type": "boolean",
+            "description": "当前访问者已浏览该关联房源"
+          },
           "title": {
             "type": "string",
             "description": "标题"
@@ -11702,7 +13907,7 @@
               "type": "integer",
               "format": "int64"
             },
-            "description": "本人上传的公开图片ID列表"
+            "description": "最终展示图片：帖子原图优先；未上传时取关联房源当前公开版本的照片；两者均无图则为空列表，呈现文字帖。不会回写帖子原始图片。"
           },
           "cooperationId": {
             "type": "integer",
@@ -11864,7 +14069,7 @@
       },
       "PromotionContractsPostInput": {
         "type": "object",
-        "description": "帖子内容输入，可选一个已经生效的本人推广合作。",
+        "description": "帖子内容输入，图片允许为空。普通入口可关联合作；创作者入口必须关联本人已授权且有效的合作。",
         "properties": {
           "title": {
             "type": "string",
@@ -11889,7 +14094,7 @@
               "exclusiveMinimum": true
             },
             "maxItems": 9,
-            "description": "本人上传的公开图片ID列表"
+            "description": "本人上传的公开图片 ID 列表，可传空数组。展示时优先使用这些图片，无图则取关联房源的公开照片。"
           },
           "cooperationId": {
             "type": "integer",
@@ -13592,6 +15797,518 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "CreatorPostInput": {
+        "type": "object",
+        "description": "创作者中心专用输入，只能发布推广帖，必须关联本人已授权且仍有效的合作。",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "标题"
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 5000,
+            "minLength": 1,
+            "pattern": "\\S",
+            "description": "纯文字内容，不执行HTML"
+          },
+          "photoFileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0,
+              "exclusiveMinimum": true
+            },
+            "maxItems": 9,
+            "description": "本人上传的公开图片 ID 列表，可传空数组。展示时优先使用这些图片，无图则取关联房源的公开照片。"
+          },
+          "cooperationId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "nullable": false,
+            "description": "已生效的推广合作ID"
+          }
+        },
+        "required": [
+          "title",
+          "body",
+          "photoFileIds",
+          "cooperationId"
+        ],
+        "example": {
+          "title": "虚构授权房源分享",
+          "body": "仅用于接口调试的推广内容。",
+          "photoFileIds": [],
+          "cooperationId": 21
+        }
+      },
+      "CreatorDiscoveryUnit": {
+        "type": "object",
+        "required": [
+          "unitId",
+          "name",
+          "area",
+          "monthlyRentFen",
+          "previouslyCooperated"
+        ],
+        "properties": {
+          "unitId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "area": {
+            "type": "number"
+          },
+          "monthlyRentFen": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "previouslyCooperated": {
+            "type": "boolean",
+            "description": "该对象曾有本人被房东接受的合作"
+          }
+        }
+      },
+      "CreatorDiscoveryProperty": {
+        "type": "object",
+        "required": [
+          "propertyId",
+          "title",
+          "city",
+          "district",
+          "community",
+          "rentalMode",
+          "photoFileIds",
+          "ownerName",
+          "updatedAt",
+          "units"
+        ],
+        "properties": {
+          "propertyId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "title": {
+            "type": "string"
+          },
+          "city": {
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          },
+          "community": {
+            "type": "string"
+          },
+          "rentalMode": {
+            "type": "string",
+            "enum": [
+              "WHOLE",
+              "ROOM"
+            ]
+          },
+          "photoFileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "ownerName": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "units": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorDiscoveryUnit"
+            }
+          }
+        }
+      },
+      "CreatorDiscoveryRegion": {
+        "type": "object",
+        "required": [
+          "city",
+          "district"
+        ],
+        "properties": {
+          "city": {
+            "type": "string"
+          },
+          "district": {
+            "type": "string"
+          }
+        }
+      },
+      "PageOfCreatorDiscoveryProperty": {
+        "type": "object",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorDiscoveryProperty"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ResponseOfCreatorDiscoveryProperty": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/CreatorDiscoveryProperty"
+          }
+        }
+      },
+      "ResponseOfPageOfCreatorDiscoveryProperty": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageOfCreatorDiscoveryProperty"
+          }
+        }
+      },
+      "ResponseOfCreatorDiscoveryRegions": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CreatorDiscoveryRegion"
+            }
+          }
+        }
+      },
+      "OwnerContractsHousingMaterials": {
+        "type": "object",
+        "properties": {
+          "certificateFileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 10,
+            "description": "本人私有且就绪的产权证书图片"
+          },
+          "certificateNumber": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "propertyLocation": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "certificateFileIds",
+          "certificateNumber",
+          "propertyLocation"
+        ],
+        "example": {
+          "certificateFileIds": [
+            3,
+            4
+          ],
+          "certificateNumber": "虚构产权证号",
+          "propertyLocation": "虚构路一号一栋二单元301室"
+        }
+      },
+      "OwnerContractsHousingView": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "applicantUserId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "identityApplicationId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "legalName": {
+            "type": "string"
+          },
+          "certificateFileIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            },
+            "uniqueItems": true,
+            "minItems": 1,
+            "maxItems": 10
+          },
+          "certificateNumber": {
+            "type": "string"
+          },
+          "propertyLocation": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "reviewReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reviewedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "rentalPropertyId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "applicantUserId",
+          "identityApplicationId",
+          "legalName",
+          "certificateFileIds",
+          "certificateNumber",
+          "propertyLocation",
+          "status",
+          "reviewReason",
+          "createdAt",
+          "reviewedAt",
+          "rentalPropertyId"
+        ],
+        "example": {
+          "id": 42,
+          "applicantUserId": 2,
+          "identityApplicationId": 41,
+          "legalName": "虚构测试姓名",
+          "certificateFileIds": [
+            3,
+            4
+          ],
+          "certificateNumber": "虚构产权证号",
+          "propertyLocation": "虚构路一号一栋二单元301室",
+          "status": "PENDING",
+          "reviewReason": null,
+          "createdAt": "2026-11-15T08:00:00Z",
+          "reviewedAt": null,
+          "rentalPropertyId": null
+        }
+      },
+      "OwnerContractsAddHousing": {
+        "type": "object",
+        "properties": {
+          "housing": {
+            "$ref": "#/components/schemas/OwnerContractsHousingMaterials"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "每次新申请生成一个标识，相同内容重试沿用原标识"
+          }
+        },
+        "required": [
+          "housing",
+          "requestId"
+        ],
+        "example": {
+          "housing": {
+            "certificateFileIds": [
+              3,
+              4
+            ],
+            "certificateNumber": "虚构产权证号",
+            "propertyLocation": "虚构路一号一栋二单元301室"
+          },
+          "requestId": "c3328bf2-a749-4a8b-84f7-1d14362f635a"
+        }
+      },
+      "OwnerContractsHousingReview": {
+        "type": "object",
+        "properties": {
+          "approve": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "approve",
+          "reason"
+        ],
+        "example": {
+          "approve": true,
+          "reason": "已核对权利人、单独所有和证载信息"
+        }
+      },
+      "PageOfOwnerContractsHousingView": {
+        "type": "object",
+        "description": "有界分页结果。page从1开始，size最多50。",
+        "required": [
+          "items",
+          "page",
+          "size",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnerContractsHousingView"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "example": 1
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "example": 10
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "example": 1
+          }
+        }
+      },
+      "ResponseOfOwnerContractsHousingView": {
+        "type": "object",
+        "description": "统一成功响应。HTTP成功状态与code=0共同表示成功。",
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ],
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/OwnerContractsHousingView"
+          }
+        }
+      },
+      "ResponseOfPageOfOwnerContractsHousingView": {
+        "type": "object",
+        "description": "统一成功响应。HTTP成功状态与code=0共同表示成功。",
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "enum": [
+              0
+            ],
+            "example": 0
+          },
+          "message": {
+            "type": "string",
+            "example": "成功"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PageOfOwnerContractsHousingView"
           }
         }
       }

@@ -23,7 +23,22 @@ export interface ReviewEvent {
   reason: string
   createdAt: string
 }
+export interface HousingApplication {
+  id: number
+  applicantUserId: number
+  identityApplicationId: number | null
+  legalName: string
+  certificateFileIds: number[]
+  certificateNumber: string
+  propertyLocation: string
+  status: string
+  reviewReason: string | null
+  createdAt: string
+  reviewedAt: string | null
+  rentalPropertyId: number | null
+}
 export interface OwnerApplication {
+  firstHousing: HousingApplication | null
   id: number
   applicantUserId: number
   legalName: string
@@ -32,6 +47,24 @@ export interface OwnerApplication {
   reviewReason: string | null
   createdAt: string
   history: ReviewEvent[]
+}
+export interface CreatorApplication {
+  id: number
+  applicantUserId: number
+  username: string
+  displayName: string
+  bio: string | null
+  sampleType: 'DRAFT' | 'POST'
+  postId: number | null
+  sampleTitle: string | null
+  sampleBody: string
+  photoFileIds: number[]
+  agreeRules: boolean
+  rulesVersion: string
+  status: 'PENDING' | 'APPROVED' | 'REJECTED'
+  reviewReason: string | null
+  createdAt: string
+  reviewedAt: string | null
 }
 export interface FileInfo {
   id: number

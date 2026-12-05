@@ -4,6 +4,7 @@ export interface PublicAuthor {
   userId: number
   displayName: string
   bio: string
+  username?: string
 }
 export interface PropertySocial {
   owner: PublicAuthor
@@ -19,5 +20,8 @@ export interface PropertyComment {
   body: string
   createdAt: string
   replyToCommentId?: number | null
+  replyToUsername?: string | null
+  likeCount?: number
+  liked?: boolean
 }
 export const emptyComments = (): Page<PropertyComment> => ({ items: [], page: 1, size: 20, total: 0 })

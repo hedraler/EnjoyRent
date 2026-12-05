@@ -21,7 +21,7 @@ import static org.assertj.core.api.Assertions.*;
 /**
  * 账号认证的真实HTTP集成测试，负责验证注册、登录、刷新、退出以及退出后凭证失效的完整流程。
  * 连接本机MySQL和Redis，使用随机账号及独立Redis命名空间，并仅清理本测试创建的数据。
- * 本测试会启动临时HTTP后端，只能在用户明确批准后显式运行。
+ * 测试后端使用随机本机端口，随测试上下文关闭。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class AuthLiveIT {
@@ -64,7 +64,6 @@ class AuthLiveIT {
 
     /**
      * 通过真实HTTP、MySQL和Redis验收注册、登录、刷新和退出闭环，并清理本测试随机创建的数据。
-     * 此测试会启动临时HTTP后端，执行前须获得用户批准。
      *
      * @throws Exception HTTP调用、数据访问或资源清理失败
      */

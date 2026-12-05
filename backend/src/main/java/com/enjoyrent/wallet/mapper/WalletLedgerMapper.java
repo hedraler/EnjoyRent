@@ -51,6 +51,19 @@ public interface WalletLedgerMapper {
     @Select("SELECT COUNT(DISTINCT transaction_id) FROM wallet_entry WHERE account_id=#{accountId}")
     long count(long accountId);
 
+    String SEARCH_FILTER = " FROM wallet_transaction t WHERE EXISTS(SELECT 1 FROM wallet_entry e WHERE e.transaction_id=t.id AND e.account_id=#{accountId})"
+            + " AND (CAST(t.id AS CHAR)=#{keyword} OR LOCATE(#{keyword},t.business_key)>0 OR LOCATE(#{keyword},t.note)>0)";
+
+    /** 搜索在分页之前执行，操作后余额仍按本人历史分录计算。 */
+    @Select("SELECT t.id,t.operation_key,t.request_hash,#{accountId} account_id,t.kind,t.business_type,t.business_key,t.amount_fen,t.note,t.created_at,"
+            + "COALESCE((SELECT balance_after FROM wallet_entry h WHERE h.account_id=#{accountId} AND h.bucket='AVAILABLE' AND h.id<=(SELECT MAX(x.id) FROM wallet_entry x WHERE x.transaction_id=t.id) ORDER BY h.id DESC LIMIT 1),0) available_after,"
+            + "COALESCE((SELECT balance_after FROM wallet_entry h WHERE h.account_id=#{accountId} AND h.bucket='FROZEN' AND h.id<=(SELECT MAX(x.id) FROM wallet_entry x WHERE x.transaction_id=t.id) ORDER BY h.id DESC LIMIT 1),0) frozen_after "
+            + SEARCH_FILTER + " ORDER BY t.id DESC LIMIT #{size} OFFSET #{offset}")
+    List<WalletTransaction> search(@Param("accountId") long accountId,@Param("keyword") String keyword,@Param("size") int size,@Param("offset") int offset);
+
+    @Select("SELECT COUNT(*)" + SEARCH_FILTER)
+    long searchCount(@Param("accountId") long accountId,@Param("keyword") String keyword);
+
     /** 从分录独立计算某个账户余额桶的净额。 */
     @Select("SELECT COALESCE(SUM(delta_fen),0) FROM wallet_entry WHERE account_id=#{accountId} AND bucket=#{bucket}")
     long balance(@Param("accountId") long accountId,@Param("bucket") String bucket);

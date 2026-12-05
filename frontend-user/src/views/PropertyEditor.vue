@@ -2,53 +2,114 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { post, put, request } from '../api'
-import type { Property, PropertyContent } from '../types'
+import type { HousingApplication, Page, Property, PropertyContent, Unit } from '../types'
+import { facilityLabels, sharedFacilities } from '../unit-details'
 import FileUploader from '../components/FileUploader.vue'
+import MaterialPreview from '../components/MaterialPreview.vue'
+import RegionPicker from '../components/RegionPicker.vue'
+import type { Region } from '../location'
+import { matchRegion } from '../region-options'
+import { useOwnerWorkspace } from '../owner-workspace'
+const workspace = useOwnerWorkspace()
 const route = useRoute(),
   router = useRouter(),
   editing = computed(() => Boolean(route.params.id))
-const content = reactive<PropertyContent>({
+const region = ref<Region>({ province: '', city: '', district: '' })
+const originalRegion = ref<Region | null>(null)
+const useOriginalRegion = ref(false)
+function editableUnit(unit: Unit) {
+  const { code, name, area, monthlyRentFen, details } = unit
+  return { code, name, area, monthlyRentFen, details: {
+    ...details, photoFileIds: [...(details?.photoFileIds ?? [])], wifi: details?.wifi ?? null,
+    toilet: details?.toilet ?? null, shower: details?.shower ?? null, washer: details?.washer ?? null,
+  } }
+}
+const newWhole = () => editableUnit({ code: 'WHOLE', name: '整套房屋', area: 60, monthlyRentFen: 300000 })
+const uploadingRooms = reactive(new Set<string>())
+function roomUpload(code: string, busy: boolean) {
+  if (busy) uploadingRooms.add(code)
+  else uploadingRooms.delete(code)
+}
+const content = reactive<Omit<PropertyContent, keyof Region | 'units'> & { units: ReturnType<typeof editableUnit>[] }>({
   rentalMode: 'WHOLE',
   title: '',
-  city: '',
-  province: '',
-  district: '',
   community: '',
   address: '',
   description: '',
   ownershipFileId: null,
   photoFileIds: [],
-  units: [{ code: 'WHOLE', name: '整套房屋', area: 60, monthlyRentFen: 300000 }],
+  units: [newWhole()],
 })
-const proof = ref<number[]>([]),
-  version = ref(0),
+const available = ref<HousingApplication[]>([]),
+  housingPage = ref(0),
+  housingTotal = ref(0),
+  housingId = ref(0)
+const legacy = ref(false),
+  legacyProofBusy = ref(false)
+const legacyProof = computed<number[]>({
+  get: () => (content.ownershipFileId ? [content.ownershipFileId] : []),
+  set: (ids) => {
+    content.ownershipFileId = ids[0] ?? null
+  },
+})
+const version = ref(0),
   error = ref(''),
   busy = ref(false),
-  proofUploading = ref(false),
   photosUploading = ref(false),
   loading = ref(false),
-  loaded = ref(!editing.value)
+  loaded = ref(false)
+function chooseHousing() {
+  const chosen = available.value.find((item) => item.id === housingId.value)
+  content.address = chosen?.propertyLocation ?? ''
+  content.ownershipFileId = chosen?.certificateFileIds[0] ?? null
+}
+async function loadAvailable() {
+  const page = await request<Page<HousingApplication>>(
+    `/api/owner/housing-applications?available=true&page=${housingPage.value + 1}&size=30`,
+  )
+  available.value.push(...page.items)
+  housingPage.value = page.page
+  housingTotal.value = page.total
+  if (page.total === 1) {
+    housingId.value = page.items[0]?.id ?? 0
+    chooseHousing()
+  }
+}
+async function loadMore() {
+  loading.value = true
+  error.value = ''
+  try {
+    await loadAvailable()
+  } catch (e) {
+    error.value = (e as Error).message
+  } finally {
+    loading.value = false
+  }
+}
 onMounted(async () => {
-  if (!editing.value) return
   loading.value = true
   try {
+    if (!editing.value) {
+      await loadAvailable()
+      loaded.value = true
+      return
+    }
     const item = await request<Property>(`/api/owner/properties/${route.params.id}`)
     if (item.status === 'PENDING') throw new Error('房源正在审核，请等待审核完成')
+    legacy.value = !item.housingApplicationId
     version.value = item.version
+    region.value = { province: item.province ?? '', city: item.city ?? '', district: item.district ?? '' }
+    if (!matchRegion(region.value).district) originalRegion.value = { ...region.value }
     Object.assign(content, {
       rentalMode: item.rentalMode,
       title: item.title,
-      city: item.city,
-      province: item.province ?? '',
-      district: item.district,
       community: item.community,
       address: item.address ?? '',
       description: item.description,
       ownershipFileId: item.ownershipFileId,
       photoFileIds: [...item.photoFileIds],
-      units: item.units.map((u) => ({ ...u })),
+      units: item.units.map(editableUnit),
     })
-    proof.value = item.ownershipFileId ? [item.ownershipFileId] : []
     loaded.value = true
   } catch (e) {
     error.value = (e as Error).message
@@ -57,35 +118,29 @@ onMounted(async () => {
   }
 })
 function modeChanged() {
-  content.units =
-    content.rentalMode === 'WHOLE'
-      ? [{ code: 'WHOLE', name: '整套房屋', area: 60, monthlyRentFen: 300000 }]
-      : [{ code: 'ROOM_1', name: '房间一', area: 15, monthlyRentFen: 150000 }]
+  content.units = content.rentalMode === 'WHOLE' ? [newWhole()] : []
+  if (content.rentalMode === 'ROOM') addRoom()
 }
 function addRoom() {
-  const codes = new Set(content.units.map((u) => u.code))
-  let n = 1
-  while (codes.has(`ROOM_${n}`)) n++
-  content.units.push({ code: `ROOM_${n}`, name: `房间${n}`, area: 15, monthlyRentFen: 150000 })
+  // 新增房间不能复用已从旧版本移除的房间编码和预约对象。
+  const code = 'R_' + crypto.randomUUID().replaceAll('-', '').slice(0, 22).toUpperCase()
+  content.units.push(editableUnit({ code, name: `房间${content.units.length + 1}`, area: 15, monthlyRentFen: 150000 }))
 }
 function setMonthlyRent(index: number, event: Event) {
   content.units[index]!.monthlyRentFen = Math.round(Number((event.target as HTMLInputElement).value) * 100)
 }
 async function save() {
+  if (busy.value || photosUploading.value || legacyProofBusy.value || uploadingRooms.size) return
   busy.value = true
   error.value = ''
   try {
-    if (proof.value.length !== 1) throw new Error('请上传一张产权证明')
+    if (!content.ownershipFileId) throw new Error('请选择一套已通过产权认证的住房')
     if (!content.photoFileIds.length) throw new Error('请上传至少一张公开房源照片')
-    content.ownershipFileId = proof.value[0]!
+    const confirmedRegion = useOriginalRegion.value ? originalRegion.value : null
+    if (!confirmedRegion && !matchRegion(region.value).district) throw new Error('请选择完整的省、市和区县')
     const payload = {
       ...content,
-      units: content.units.map(({ code, name, area, monthlyRentFen }) => ({
-        code,
-        name,
-        area,
-        monthlyRentFen,
-      })),
+      ...(confirmedRegion ?? region.value),
     }
     if (editing.value)
       await put(`/api/owner/properties/${route.params.id}`, { version: version.value, content: payload })
@@ -109,10 +164,34 @@ async function save() {
     </div>
     <p v-if="loading">正在读取房源…</p>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>
-    <div v-if="loaded" class="editor-layout">
+    <div v-if="loaded && !editing && !available.length" class="empty-state">
+      <h2>暂无可发布的已认证住房</h2>
+      <p>本人的住房通过产权审核后，即可在这里填写出租资料。</p>
+      <button type="button" class="button" aria-haspopup="dialog" @click="workspace.open({ kind: 'housingCertification' })">新增住房认证</button>
+    </div>
+    <div v-else-if="loaded" class="editor-layout">
       <form class="editor-form" @submit.prevent="save">
         <section id="property-basic" class="panel form-panel">
           <h2>基本信息</h2>
+          <template v-if="!editing">
+            <label
+              >已认证住房<select v-model="housingId" required @change="chooseHousing">
+                <option :value="0" disabled>选择要发布的住房</option>
+                <option v-for="home in available" :key="home.id" :value="home.id">
+                  {{ home.propertyLocation }} · {{ home.certificateNumber }}
+                </option>
+              </select></label
+            >
+            <button
+              v-if="available.length < housingTotal"
+              type="button"
+              class="text-button"
+              :disabled="loading"
+              @click="loadMore"
+            >
+              加载更多已认证住房
+            </button>
+          </template>
           <label
             >房源标题<input
               v-model="content.title"
@@ -121,20 +200,22 @@ async function save() {
               maxlength="80"
               placeholder="如：近地铁，朝南明亮的两居室"
           /></label>
-          <div class="form-grid">
-            <label
-              >省份<input v-model="content.province" required maxlength="50" placeholder="如：浙江省"
-            /></label>
-            <label
-              >城市<input v-model="content.city" required maxlength="50" placeholder="如：杭州市" /></label
-            ><label
-              >城区<input v-model="content.district" required maxlength="50" placeholder="如：西湖区"
-            /></label>
+          <div v-if="originalRegion" class="legacy-region">
+            <p>
+              原地区：{{ originalRegion.province || '未填写省份' }} /
+              {{ originalRegion.city || '未填写城市' }} /
+              {{ originalRegion.district || '未填写区县' }}
+            </p>
+            <label v-if="originalRegion.city.trim() && originalRegion.district.trim()">
+              <input v-model="useOriginalRegion" type="checkbox" />确认沿用原地区
+            </label>
           </div>
+          <RegionPicker v-if="!useOriginalRegion" v-model="region" required />
           <label>小区 / 社区<input v-model="content.community" required maxlength="80" /></label
           ><label
             >详细地址<input
               v-model="content.address"
+              readonly
               required
               maxlength="200"
               placeholder="街道、楼栋、门牌；仅本人和管理员可见" /></label
@@ -154,7 +235,7 @@ async function save() {
             >出租方式<select
               aria-label="出租方式"
               v-model="content.rentalMode"
-              :disabled="editing"
+              :disabled="editing || !!uploadingRooms.size"
               @change="modeChanged"
             >
               <option value="WHOLE">整套出租</option>
@@ -162,7 +243,7 @@ async function save() {
             </select></label
           >
           <p class="hint">创建后出租方式固定。月租以元填写，最多两位小数。</p>
-          <div v-for="(unit, index) in content.units" :key="index" class="unit-editor">
+          <div v-for="(unit, index) in content.units" :key="unit.code" class="unit-editor">
             <div class="form-grid">
               <label>名称<input v-model="unit.name" required maxlength="40" /></label
               ><label
@@ -184,10 +265,27 @@ async function save() {
                   step="0.01"
               /></label>
             </div>
+            <label>朝向<input v-model.trim="unit.details.orientation" maxlength="20" placeholder="如：朝南、南北通透" /></label>
+            <div class="form-grid">
+              <label v-for="facility in sharedFacilities" :key="facility.key">{{ facility.name }}
+                <select v-model="unit.details[facility.key]">
+                  <option :value="null">待补充</option>
+                  <option v-for="(label, value) in facilityLabels" :key="value" :value="value">{{ label }}</option>
+                </select>
+              </label>
+              <label>Wi-Fi<select v-model="unit.details.wifi">
+                <option :value="null">待补充</option><option :value="true">已接入</option><option :value="false">未接入</option>
+              </select></label>
+            </div>
+            <label>单元介绍<textarea v-model.trim="unit.details.description" rows="3" maxlength="2000" /></label>
+            <FileUploader v-model="unit.details.photoFileIds" purpose="PUBLIC_IMAGE" label="上传本单元照片（公开）"
+              :max="10" @busy="roomUpload(unit.code, $event)" />
+            <p v-if="content.rentalMode === 'WHOLE'" class="hint">整套照片和介绍留空时，详情页使用房源照片和介绍。</p>
             <button
               v-if="content.rentalMode === 'ROOM' && content.units.length > 1"
               type="button"
               class="text-button danger"
+              :disabled="uploadingRooms.has(unit.code)"
               @click="content.units.splice(index, 1)"
             >
               移除房间
@@ -206,11 +304,16 @@ async function save() {
         <section id="property-materials" class="panel form-panel">
           <h2>产权材料与房源照片</h2>
           <FileUploader
-            v-model="proof"
+            v-if="legacy"
+            v-model="legacyProof"
             purpose="PROPERTY_OWNERSHIP"
             label="上传产权证明（私有）"
-            @busy="proofUploading = $event"
-          /><FileUploader
+            @busy="legacyProofBusy = $event"
+          />
+          <div v-else-if="content.ownershipFileId" class="file-tags">
+            <span>已关联的产权证明</span><MaterialPreview :id="content.ownershipFileId" />
+          </div>
+          <FileUploader
             v-model="content.photoFileIds"
             purpose="PUBLIC_IMAGE"
             label="上传房源照片（公开）"
@@ -225,7 +328,7 @@ async function save() {
           <p class="hint">
             {{ editing ? '修改已审核房源会立即下架，并需要重新审核。' : '保存后，可到“我的房源”提交审核。' }}
           </p>
-          <button :disabled="busy || proofUploading || photosUploading">
+          <button :disabled="busy || !content.ownershipFileId || legacyProofBusy || photosUploading || !!uploadingRooms.size">
             {{ busy ? '保存中…' : '保存草稿' }}
           </button>
         </div>
@@ -239,7 +342,7 @@ async function save() {
         <dl>
           <div>
             <dt>产权证明</dt>
-            <dd>{{ proof.length ? '已上传' : '待上传' }}</dd>
+            <dd>{{ content.ownershipFileId ? '已关联' : '待选择住房' }}</dd>
           </div>
           <div>
             <dt>房源照片</dt>
@@ -255,3 +358,20 @@ async function save() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.legacy-region {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px;
+  border-left: 3px solid var(--green);
+  background: var(--theme-accent-soft, #f3f7f3);
+}
+.legacy-region p {
+  margin: 0;
+}
+.legacy-region label {
+  flex-direction: row;
+  align-items: center;
+}
+</style>

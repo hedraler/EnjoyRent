@@ -50,12 +50,13 @@ function endpoint(path: string) {
   return path
 }
 async function fetchTimed(path: string, options: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(15000)
   try {
     return await fetch(endpoint(path), {
       ...options,
       credentials: 'omit',
       cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     })
   } catch {
     throw new ApiError(0, '连接失败，请确认服务可用后重试')
@@ -112,18 +113,20 @@ export async function refreshTokens(failedAccess: string) {
 
 /** 业务请求只携带Access Token，401最多刷新一次，认证接口和公开请求不自动刷新。 */
 export async function request<T>(path: string, options: RequestInit = {}, authenticated = true): Promise<T> {
-  const access = authenticated ? storedTokens()?.accessToken : undefined
+  const initial = authenticated ? storedTokens() : null
+  const access = initial?.accessToken
   const headers = new Headers(options.headers)
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (access) headers.set('Authorization', `Bearer ${access}`)
   let response = await fetchTimed(path, { ...options, headers })
-  if (response.status === 401 && authenticated && access && !path.startsWith('/api/auth/')) {
+  if (response.status === 401 && initial && access && !path.startsWith('/api/auth/')) {
+    if (storedTokens()?.user.id !== initial.user.id) throw new ApiError(401, '登录状态已变化，请重新登录')
     await refreshTokens(access)
-    const replacement = storedTokens()?.accessToken
-    if (!replacement) throw new ApiError(401, '请重新登录')
-    headers.set('Authorization', `Bearer ${replacement}`)
+    const replacement = storedTokens()
+    if (replacement?.user.id !== initial.user.id) throw new ApiError(401, '登录状态已变化，请重新登录')
+    headers.set('Authorization', `Bearer ${replacement.accessToken}`)
     response = await fetchTimed(path, { ...options, headers })
-    if (response.status === 401) saveTokens(null)
+    if (response.status === 401 && storedTokens()?.accessToken === replacement.accessToken) saveTokens(null)
   }
   return unpack<T>(response)
 }

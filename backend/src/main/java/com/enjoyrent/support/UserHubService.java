@@ -5,6 +5,7 @@ import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.security.BusinessActor;
 import com.enjoyrent.catalog.dto.CatalogContracts.View;
 import com.enjoyrent.catalog.service.PropertyService;
+import com.enjoyrent.support.notice.BusinessNoticeService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.*;
@@ -25,16 +26,28 @@ public class UserHubService {
         return new PageResult<>(db.list("SELECT r.id"+from+" ORDER BY f.created_at DESC,r.id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size)
                 .stream().map(row->properties.publicDetail(row.number("id"))).toList(),page,size,db.count("SELECT COUNT(*)"+from,actor.userId()));
     }
-    /** 只统计本人未读数据，咨询通知不重复出现在通知角标。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.context.ApplicationEventPublisher events;
+
     @Transactional(readOnly=true)
-    public Unread unread(BusinessActor actor){
-        return new Unread(db.count("SELECT COUNT(*) FROM social_notification WHERE recipient_user_id=? AND read_at IS NULL",actor.userId())
-                +db.count("SELECT COUNT(*) FROM notification WHERE user_id=? AND subject_type<>'CONVERSATION' AND read_at IS NULL",actor.userId()),
-                db.count("SELECT COUNT(DISTINCT subject_id) FROM notification WHERE user_id=? AND subject_type='CONVERSATION' AND read_at IS NULL",actor.userId()));
+    public Unread unread(BusinessActor actor) { return unread(actor,ChatScope.PERSONAL); }
+
+    @Transactional(readOnly=true)
+    public Unread unread(BusinessActor actor,ChatScope scope) {
+        scope.authorize(actor);
+        long me=actor.userId();
+        return new Unread(db.count("SELECT COUNT(*) FROM social_notification WHERE recipient_user_id=? AND read_at IS NULL",me)
+                +BusinessNoticeService.countUnread(db,me),
+                db.count("SELECT COUNT(DISTINCT c.id) FROM notification n JOIN conversation c ON c.id=n.subject_id "+
+                        "WHERE n.user_id=? AND n.subject_type='CONVERSATION' AND n.read_at IS NULL AND "+ChatAccess.MEMBER,
+                        me,me,scope.name(),me,scope.name()));
     }
-    /** 本人打开合法对话时标记对应收到的咨询通知，不更改消息正文或他人通知。 */
-    public void readConversation(long id,BusinessActor actor){
-        if(db.one("SELECT id FROM conversation WHERE id=? AND (user_low=? OR user_high=?)",id,actor.userId(),actor.userId())==null)throw missing();
-        db.update("UPDATE notification SET read_at=COALESCE(read_at,UTC_TIMESTAMP(3)) WHERE user_id=? AND subject_type='CONVERSATION' AND subject_id=? AND read_at IS NULL",actor.userId(),id);
+    public void readConversation(long id,BusinessActor actor) { readConversation(id,actor,ChatScope.PERSONAL); }
+
+    public void readConversation(long id,BusinessActor actor,ChatScope scope) {
+        long target=ChatAccess.member(db,id,actor,scope,true).number("id");
+        int read=db.update("UPDATE notification SET read_at=UTC_TIMESTAMP(3) WHERE user_id=? AND subject_type='CONVERSATION' AND subject_id=? AND read_at IS NULL",
+                actor.userId(),target);
+        if(read>0) events.publishEvent(com.enjoyrent.support.event.ConversationChanged.read(target,actor.userId(),scope));
     }
 }

@@ -1,12 +1,59 @@
 # 一对一咨询 WebSocket
 
-独立消息页 `/messages` 使用原生WebSocket双向收发，由Spring的`TextWebSocketHandler`处理。旧 `/service?tab=conversations` 自动转入消息页，服务页「文字咨询」与房源、帖子咨询入口也进入该页面。连接地址为同站点`/ws/conversations`，与HTTP后端共用8088端口。浏览器按页面协议选择`ws`或`wss`。
+## 当前会话与工作区
+
+截至 2026-12-03，会话由两端的账号和聊天身份共同确定。`TENANT` 和 `CREATOR` 共用 `PERSONAL`，房东使用 `OWNER`。数据库将账号由小到大排序，身份随其所属账号一起排序。`UNIQUE(user_low,low_scope,user_high,high_scope)` 处理并发发起。[会话结构方案](聊天会话结构调整方案.md)
+
+| 入口 | 发起方与对方 | 打开后的来源 |
+| --- | --- | --- |
+| 个人主页 | 当前工作区 → 对方个人 | 普通聊天 |
+| 帖子详情联系作者 | 当前工作区 → 作者个人 | `POST` 和帖子 ID |
+| 咨询房东 | 个人 → 该房源房东 | `PROPERTY` 和房源 ID |
+| 推广合作详情 | 合作记录中的房东 ↔ 该记录中的创作者个人 | `COOPERATION` 和合作 ID |
+| 回复、分享、旧链接 | 使用会话已登记的两端 | 直接发送正文 |
+
+HTTP 请求通过 `X-Chat-Workspace` 传 `TENANT`、`CREATOR`、`OWNER` 或 `PERSONAL`，省略时使用个人身份。服务端校验登录和工作区资格，再按本人所在端的账号和身份访问会话。会话响应的 `self`、`other` 都包含 `userId`、`chatScope`、`hasCreatorRole`、`hasOwnerRole`。角色标志读取 `user_role`，两项可以同时为真。已核实的旧 ID 返回正式会话的 `id`。无权访问会话返回 404，缺少工作区资格返回 403。
+
+| HTTP 接口 | 行为 |
+| --- | --- |
+| `POST /api/conversations` | 服务端由 `contextType` 和 `contextId` 解析对方。登记来源，返回会话、可用来源和未读状态。 |
+| `GET /api/conversations`、`GET /api/conversations/{id}` | 返回本工作区列表或深链详情。详情包含 `contexts`。 |
+| `GET /api/conversations/{id}/messages`、`POST /api/conversations/{id}/messages` | 分页查询或提交文字。文字发送仅需 `body`、`requestId`。 |
+| `GET /api/me/unread-counts`、`POST /api/me/conversations/{id}/read` | 按有未读通知的正式会话计数。只标记该账号在该会话的通知，保留已有 `read_at`。 |
+| `GET /api/me/share-recipients`、`POST /api/posts/{id}/shares` | 按本工作区会话选择目标，传 `conversationIds`。见[帖子分享](post-sharing.md)。 |
+
+消息页为 `/messages`、`/creator/messages`、`/owner/messages`，均支持 `?conversation={id}`。房源、帖子和推广合作入口负责找到参与双方，打开时只登记会话来源。进入聊天后直接输入正文即可发送。新留言、分享卡片和附言均不绑定业务来源，卡片继续保存所分享的帖子 ID。迁移前已经明确的来源可在历史消息中查看。草稿及未确认的发送按账号、聊天身份和会话保存在内存中，退出账号后清理。
+
+当前推送在本应用实例的事务提交后发出。在线连接按账号和聊天身份接收事件。标记已读后，`CONVERSATION_READ` 通知该读者同身份的其他在线页面重新查询。跨实例 MQ 广播与工作台业务提示的规划见[后续消息方案](rocketmq-decoupling-plan.md)。
+
+## MySQL 8 升级
+
+1. 新库使用最新初始化结构。旧库先备份并记录消息、分享明细、聊天通知及已读时间，检查 `SHOW CREATE TABLE conversation`。若仍是原始 `conversation_chk_2`，先执行旧版主页私信升级，使上下文约束名为 `chk_conversation_context`。[原始约束升级](../infra/sql/migrate_user_conversation_context.sql)
+2. 有能证明整条旧会话两端身份的历史凭据时，预先创建 `conversation_scope_evidence`，按低位和高位账号填写身份与可追查的凭据引用。其余记录留给迁移分类。[准备证据表](../infra/sql/prepare_chat_scope_evidence.sql)
+3. 暂停旧版会话、消息、分享和通知已读写入，将旧版意向候选查询移出流量。在同一个 MySQL 客户端连接选中目标库，从项目根目录执行 `SOURCE infra/sql/migrate_conversation_scopes.sql`。数据归并在一个事务中完成，前后 DDL 由 MySQL 隐式提交。遇错停止发布，按备份恢复完整旧结构后再演练。[正式迁移](../infra/sql/migrate_conversation_scopes.sql)
+4. 对照备份逐项比对消息 ID、正文、时间、分享卡片和附言 ID、通知 ID 和 `read_at`，核对后一起发布前后端。新版房东意向租客候选使用独立快照键，原浮窗令牌失效后重开。[房东筛选](booking.md)
+
+可证实的房源咨询按该房源的出租方判定。经过旧版“按账号找最近会话”投递的分享可能混有身份，只有经复核的整段记录才进入正式会话。其他缺证或找不到房源的会话保留原号等待核实。`conversation_legacy_map` 记录原入口、目标 ID、依据及状态，每组已确认记录沿用最小旧 ID。保留的旧行以 `legacy_only` 标识，私信访问只接受已核实的映射与当前身份。
+
+```sql
+SHOW INDEX FROM conversation;
+SHOW INDEX FROM post_share_recipient;
+SELECT resolution, evidence, COUNT(*) AS old_conversations,
+       COUNT(DISTINCT conversation_id) AS target_conversations
+FROM conversation_legacy_map GROUP BY resolution,evidence;
+SELECT legacy_id, original_type, original_id, evidence
+FROM conversation_legacy_map WHERE resolution='PENDING' ORDER BY legacy_id;
+SELECT COUNT(*) AS messages FROM consultation_message;
+SELECT COUNT(*) AS shares FROM post_share_recipient;
+SELECT COUNT(*) AS notices, COUNT(read_at) AS read_notices
+FROM notification WHERE subject_type='CONVERSATION';
+```
 
 ## 电脑端消息界面（2026-11-24）
 
 沿用全站唯一固定侧栏，中间为会话列表，右侧为聊天记录。消息页采用全高会话布局，以联系人标题替代常规页面的顶部房源搜索。列表与聊天分别滚动，双方头像、联系人标题及底部输入区保持各自布局；本人气泡采用松石绿，对方使用浅灰。头像继续使用昵称首字，不请求第三方图片。
 
-暂不提供表情面板、贴纸或图片消息。输入框右侧为「发送」文字与纸飞机线框图标；空白输入、历史加载中和连接未就绪时禁用发送。支持 Enter 发送、Shift+Enter 换行，输入法选字确认不触发发送。切换联系人时分别保留未发草稿；连接恢复及新消息不抢走输入焦点，阅读旧消息时提供查看最新入口。
+暂不提供表情面板、贴纸或独立图片上传消息。帖子分享卡片可展示帖子首图，另见下方分享协议。输入框右侧为「发送」文字与纸飞机线框图标；空白输入、历史加载中和连接未就绪时禁用发送。支持 Enter 发送、Shift+Enter 换行，输入法选字确认不触发发送。切换联系人时分别保留未发草稿；连接恢复及新消息不抢走输入焦点，阅读旧消息时提供查看最新入口。
 
 `GET /api/conversations` 在原参与人限制下，增加 `otherDisplayName`、`lastMessage`、`lastMessageAt`，按最近留言排序；昵称仅来自公开资料或账号展示名，摘要仅来自本人参与的对应会话。不新增表、不写业务数据。旧客户端仍能使用原 `id`、`otherUserId`、`contextType`、`contextId`；前端兼容缺少摘要的旧响应。
 
@@ -16,10 +63,10 @@
 
 ## 连接与权限
 
-进入文字咨询栏目后建立连接，离开栏目、退出或切换账号时关闭。首条指令为`AUTH`，仅提交Access Token。后端复用`JwtDecoder`与`JwtUserConverter`校验签名、到期时间、Redis登录撤销状态和最新账号状态。Refresh Token只交给现有HTTP刷新接口。
+浏览器连接同源 `/ws/conversations`，首帧携带 Access Token 和当前工作区。服务端使用 `JwtDecoder` 和 `JwtUserConverter` 检查凭证、撤销状态及当前角色。工作区不可用时关闭码为 4004。登录撤销使用 4003，访问凭证失效使用 4001。Refresh Token 只用于现有 HTTP 刷新接口。
 
 ```json
-{"type":"AUTH","accessToken":"实际Access Token"}
+{"type":"AUTH","accessToken":"实际 Access Token","workspace":"OWNER"}
 ```
 
 收到`AUTHENTICATED`后可以发送留言。服务端从连接身份取得发送人，从数据库会话关系取得接收人。同一用户最多八个连接，当前实例最多512个连接。未鉴权十秒、心跳失联六十秒会被关闭。文本帧上限8192字节，留言最多1000字符。
@@ -36,7 +83,7 @@
 {"type":"SEND_MESSAGE","conversationId":7,"requestId":"10000000-0000-4000-8000-000000000001","body":"明天下午方便看房吗？"}
 ```
 
-服务端输出统一`ApiResponse`，`data`包含事件类型、请求UUID、会话ID和持久化消息。类型包括`AUTHENTICATED`、`MESSAGE_ACK`、`NEW_MESSAGE`、`CONVERSATION_CREATED`、`PONG`和`ERROR`。
+服务端输出统一`ApiResponse`，`data`包含事件类型、请求UUID、会话ID和持久化消息。类型包括`AUTHENTICATED`、`MESSAGE_ACK`、`NEW_MESSAGE`、`CONVERSATION_CREATED`、`CONVERSATION_READ`、`PONG`和`ERROR`。
 
 ```json
 {
@@ -51,7 +98,7 @@
 }
 ```
 
-留言与通知在原数据库事务中写入。`MESSAGE_ACK`在服务事务返回后发给当前连接，表示服务器保存完成。`NEW_MESSAGE`由提交后事件触发，向参与双方的所有在线连接推送。重试已保存消息时返回原结果，不重复创建通知。回滚不会推送。
+留言与通知在原数据库事务中写入。`MESSAGE_ACK`在服务事务返回后发给当前连接，表示服务器保存完成。`NEW_MESSAGE`由提交后事件触发，向双方账号与聊天身份均匹配的在线连接推送。重试已保存消息时返回原结果，不重复创建通知。回滚不会推送。
 
 客户端每20秒发送`{"type":"PING"}`，服务端返回`PONG`。重连期间沿用原UUID重发仍在等待的消息。超过15秒未确认时保留消息和重试按钮。确认和推送可以先后到达，前端按消息ID去重。
 
@@ -59,12 +106,72 @@
 
 ## 历史和恢复
 
-HTTP会话创建、会话列表和分页历史查询继续使用现有API，前端实际留言发送全部走WebSocket。旧HTTP发送端点暂保留兼容既有调用者。WebSocket独立于OpenAPI的HTTP操作，Apifox可用WebSocket调试单独连接并按上述顺序发送指令。
+HTTP会话创建、会话列表和分页历史查询继续使用现有API，前端聊天输入框的文字留言通过WebSocket发送；帖子分享及其独立附言通过下方HTTP批次接口提交。旧HTTP文字发送端点暂保留兼容既有调用者。WebSocket独立于OpenAPI的HTTP操作，Apifox可用WebSocket调试单独连接并按上述顺序发送指令。
 
 连接建立或重连成功后补查会话与当前对话的最新一页。实时事件直接更新页面，不周期请求消息接口。查看历史页时保留当前内容，显示查看最新留言的入口。后台更新和迟到响应不会清空当前草稿或覆盖另一会话。
 
 当前连接注册表和实时投递适用于单应用实例。MySQL保留消息记录，重启、断线或推送失败后通过重连查询恢复。多实例部署需要增加跨实例事件广播与连接路由。推送使用有界线程池和串行会话缓冲，失败时关闭连接促使客户端恢复。
 
-## 验证边界
+## 帖子分享消息（2026-11-25）
 
-自动化测试使用事务代理、模拟Servlet、WebSocket连接替身和浏览器模拟服务端帧，覆盖鉴权、权限、提交/回滚、UUID重试、实时显示与恢复。真实后端启动与两账号完整联调仍须事先获得用户明确批准。
+`POST /api/posts/{id}/shares` 将帖子卡片与可选附言保存为两条独立消息，整批成功后沿用 `NEW_MESSAGE` 向双方推送。该请求使用HTTP响应确认整批结果，不发送新的WebSocket指令。详见[帖子详情与私信分享](post-sharing.md)。
+
+历史和实时 `message` 新增 `kind` 与可空 `sharedPost`。原四个字段继续保留，旧文字消息为 `kind=TEXT`、`sharedPost=null`。帖子示例：
+
+```json
+{
+  "id": 100,
+  "senderUserId": 42,
+  "body": "分享了一个帖子",
+  "createdAt": "2026-11-25T08:00:00Z",
+  "kind": "POST_SHARE",
+  "sharedPost": {
+    "postId": 5,
+    "available": true,
+    "title": "在杭州，找到一个有阳光的家",
+    "body": "搬来杭州的第三个月，终于拥有了一个能晒到太阳的小客厅。",
+    "photoFileId": 11,
+    "authorUserId": 99,
+    "authorUsername": "住在阳光里"
+  }
+}
+```
+
+没有图片时 `photoFileId=null`，前端展示截断的正文及作者；帖子隐藏或作者停用后，历史卡片返回 `available=false` 并清空内容和作者信息。客户端不能通过普通 `SEND_MESSAGE` 构造卡片，也不能将卡片的消息UUID复用于文字消息。
+
+## 2026-12-03 验收与复现
+
+在项目根目录使用 JDK 21 和已安装的前端依赖。集成测试启动一台 Spring Boot 实例并访问 `192.168.100.90` 的 MySQL 和 Redis。测试读取项目配置，创建随机测试库、Redis 键命名空间和临时账号，结束后清理。先构建前端，真实页面验收会加载该构建。
+
+```powershell
+npm.cmd --prefix frontend-user run build
+npm.cmd --prefix frontend-user test
+npm.cmd --prefix frontend-user run test:e2e -- messages.spec.ts post-share.spec.ts user-home.spec.ts
+
+$chatTests = @(
+  'ConversationMigrationIT', 'PostSharePersistenceIT', 'UserHomePersistenceIT',
+  'OrdersDesktopLiveIT#scopedChatThroughHttpWebSocketAndBrowser+ownerFiltersIntentsInDesktopBrowser',
+  'SupportMessageTransactionTest', 'ConversationWebSocketHandlerTest', 'PostShareWebTest',
+  'UserHomeWebTest', 'UserHubWebTest',
+  'WorkflowPersistenceIT#conversationsAndNotificationsArePrivate+userHubAndPerspectivesStayPersonal+conversationSummariesArePrivateAndSorted'
+) -join ','
+mvn -o -f backend/pom.xml "-Dtest=$chatTests" '-Dtest.mysql.host=192.168.100.90' '-Dspring.data.redis.host=192.168.100.90' '-Dspring.data.redis.port=16379' test
+```
+
+| 实测项 | 核对方法 |
+| --- | --- |
+| 双向发起、角色与来源 | 两个同时持有三种角色的账号并发打开个人主页，再分别从两套房源、合作及反向房源进入。对比正式 ID、双方资格、会话入口和分页历史。移除一个账号的创作者资格后重新读取原会话。 |
+| 在线推送、未读、重试 | 两个账号各打开租客、创作者和房东连接。匹配的连接收到消息与标读事件，另一身份的连接继续响应心跳。重连和 HTTP 重试使用同一 UUID。切换身份访问深链、历史、标读和分享均经过服务端校验。 |
+| 分享 | 同一批次选中同一联系人的个人与房东会话，同时提交并重试。两个目标各收到一张卡片和一条附言。另测从曾经咨询房源的会话分享帖子，核对卡片引用的 `sharedPost.postId` 和卡片、附言均为空的业务来源。 |
+| 实际页面 | Edge 在 1440 × 960 打开真实出租单元，直接发送文字并核对 WebSocket 帧和数据库记录，进入对方主页、返回草稿、从创作者和房东报价详情进入同一会话，切换工作区并刷新。页面回归另外覆盖失去响应时重试、分享选择器的身份标识及多选。 |
+| 迁移 | 在升级前的真实表结构造数，先运行早期主页约束升级，再执行正式身份迁移。逐行比对消息、卡片、附言、通知及其读时刻。分别用两端正确和错误的身份读取旧 ID。 |
+
+最终运行通过 35 项后端测试、26 项前端单元测试、17 项桌面浏览器回归及前端生产构建。上述后端测试包含真实 HTTP、WebSocket、Edge 和迁移验证。实装截图由真实页面用例写入项目的 `.local/scoped-chat-live.png`。数据库迁移只在随机隔离库中演练。
+
+该次隔离联调中，个人对个人的正式会话为 `11`，A 个人对 B 房东为 `9`，B 个人对 A 房东为 `15`。这是本次测试库生成的编号。六条在线连接通过定向推送和已读同步检查。两个分享目标共落库四条独立消息。浏览器发送帧只带指令类型、会话 ID、正文及请求 UUID。主库核对这两个账号之间新写的每条文字、卡片和附言，业务来源全部为空。
+
+房东意向回归包含同一会话内较早的看房留言、较晚的合作留言和最后的普通闲聊。接口返回最后一次闲聊的时间，后续房东发送普通回复后，重新打开浮窗可见顺序变化。旧浮窗翻页保持原顺序，反向身份的聊天不参与排序。
+
+迁移样本共有 7 条旧会话。4 条有证据的旧记录归并为 2 条正式会话，另 3 条保留待核。9 条消息的主键、正文、UUID、发送人和创建时间逐项一致。2 条分享明细的卡片及附言主键一致，5 条通知的已读时刻和空值一致。原来有未读的两条旧会话归并后，未读会话数从 2 降到 1。另以一组双方均为 `OWNER` 的记录验证了数据库约束和两端访问。
+
+真实场景与迁移断言见[HTTP、WebSocket 和 Edge 验收](../frontend-user/e2e/scoped-chat-live.mjs)、[测试数据及角色变化](../backend/src/test/java/com/enjoyrent/booking/ScopedChatScenario.java)和[迁移回归](../backend/src/test/java/com/enjoyrent/support/ConversationMigrationIT.java)。

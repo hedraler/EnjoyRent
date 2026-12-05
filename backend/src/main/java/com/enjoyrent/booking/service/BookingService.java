@@ -1,12 +1,21 @@
 package com.enjoyrent.booking.service;
 
 import com.enjoyrent.booking.dto.BookingContracts.*;
+import com.enjoyrent.booking.dto.OrderHome;
+import com.enjoyrent.booking.mq.BookingOutbox;
+import com.enjoyrent.booking.mq.WorkflowDeadline;
+import com.enjoyrent.common.business.OperationAudit;
+import com.enjoyrent.booking.mq.BookingOutbox.Accepted;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import com.enjoyrent.common.api.PageResult;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
 import com.enjoyrent.common.security.BusinessActor;
-import com.enjoyrent.promotion.PromotionService;
-import com.enjoyrent.promotion.PromotionContracts.Source;
+import com.enjoyrent.promotion.service.PromotionService;
+import com.enjoyrent.promotion.dto.PromotionContracts.Source;
 import com.enjoyrent.wallet.dto.WalletContracts.Purpose;
 import com.enjoyrent.wallet.service.*;
 import lombok.RequiredArgsConstructor;
@@ -24,13 +33,25 @@ import static com.enjoyrent.common.business.BusinessRules.*;
 @Service @RequiredArgsConstructor
 @Transactional(isolation=Isolation.READ_COMMITTED)
 public class BookingService {
+    private static final Duration PAYMENT_WINDOW = Duration.ofMinutes(15);
+    private static final ZoneId CALENDAR_ZONE = ZoneId.of("Asia/Shanghai");
     private final BusinessStore db;
     private final PromotionService promotion;
     private final WalletLedgerService wallet;
     private final WalletSimulationPolicy simulation;
     private final DepositService deposit;
+    private final BookingOutbox outbox;
+    private final OperationAudit audits;
+    private final ApplicationEventPublisher events;
+    @Value("${app.booking.mq-enabled:false}")
+    private boolean mqEnabled;
+    @Value("${app.booking.async-accept-notice-enabled:true}")
+    private boolean asyncAcceptNotice;
     private final ObjectMapper json;
     private final com.enjoyrent.infrastructure.file.service.FileReferenceValidator files;
+    @Autowired(required = false)
+    @Qualifier("bookingPaymentClock")
+    private Clock paymentClock = Clock.systemUTC();
 
     /** 创建预约并一次性固定当前房源版本和最近60天有效推广来源。 */
     public Booking create(Create input,BusinessActor actor){
@@ -44,22 +65,51 @@ public class BookingService {
         event(actor,id,"CREATE","预约创建，推广归属已固定");return view(row(id),actor);
     }
 
-    /** 房东接受待处理预约，在同一事务预留完整到场奖励并写入15分钟付款超时发件箱。 */
-    public Booking accept(long id,Action input,BusinessActor actor){
-        Row booking=locked(id);owner(booking,actor);if(!booking.text("status").equals("REQUESTED"))throw conflict("预约已处理");version(booking,input.version());
-        Row unit=promotion.lockUnit(booking.number("unit_id"));available(unit);Source source=source(booking);
-        if(!promotion.stillValid(source,unit))throw conflict("原推广授权已失效，请取消后重新预约");
-        Instant now=Instant.now();if(booking.time("starts_at").isBefore(now.plus(Duration.ofMinutes(15))))throw conflict("开始时间不足15分钟，请重新约定时间");
-        Long reservation=source!=null && source.arrivalFen()>0?wallet.reserve(booking.number("owner_user_id"),Purpose.ARRIVAL_REWARD,"BOOKING_"+id,source.arrivalFen()).id():null;
-        Instant deadline=now.plus(Duration.ofMinutes(15));db.update("UPDATE booking SET status='ACCEPTED',arrival_reservation_id=?,payment_deadline=?,version=version+1 WHERE id=?",reservation,Timestamp.from(deadline),id);
-        db.update("INSERT INTO booking_outbox(booking_id,deliver_at) VALUES(?,?)",id,Timestamp.from(deadline));event(actor,id,"ACCEPT",input.reason());return view(row(id),actor);
+    /** 房东接受预约，在同一事务重检授权、预留预算并登记接受审计及对应通知和付款到期任务。 */
+    public Booking accept(long id, Action input, BusinessActor actor) {
+        Row booking = locked(id);
+        owner(booking, actor);
+        if (!booking.text("status").equals("REQUESTED")) {
+            throw conflict("预约已处理");
+        }
+        version(booking, input.version());
+        Row unit = promotion.lockUnit(booking.number("unit_id"));
+        available(unit);
+        Source source = source(booking);
+        if (!promotion.stillValid(source, unit)) {
+            throw conflict("原推广授权已失效，请取消后重新预约");
+        }
+        Instant deadline = paymentClock.instant().plus(PAYMENT_WINDOW);
+        if (booking.time("starts_at").isBefore(deadline)) {
+            throw conflict("开始时间不足15分钟，请重新约定时间");
+        }
+        Long reservation = null;
+        if (source != null && source.arrivalFen() > 0) {
+            reservation = wallet.reserve(booking.number("owner_user_id"), Purpose.ARRIVAL_REWARD,
+                    "BOOKING_" + id, source.arrivalFen()).id();
+        }
+        db.update("""
+                UPDATE booking SET status='ACCEPTED', arrival_reservation_id=?, payment_deadline=?, version=version+1
+                WHERE id=?
+                """, reservation, Timestamp.from(deadline), id);
+        Long eventId = null;
+        if (mqEnabled && asyncAcceptNotice) {
+            eventId = audits.audit(actor, "BOOKING", id, "ACCEPT", input.reason());
+        } else {
+            event(actor, id, "ACCEPT", input.reason());
+        }
+        outbox.register(id, eventId);
+        if (mqEnabled) {
+            events.publishEvent(new Accepted(id, eventId));
+        }
+        return view(row(id), actor);
     }
 
     /** 仅在演示环境由租客本人支付固定50元，付款截止与超时处理通过同一预约锁互斥。 */
     public Booking pay(long id,BusinessActor actor){
         if(!simulation.enabled())throw forbidden();Row booking=locked(id);tenant(booking,actor);
         if(Set.of("PAID","ARRIVED").contains(booking.text("status")))return view(booking,actor);
-        if(!booking.text("status").equals("ACCEPTED") || expired(booking.time("payment_deadline"),Instant.now()))throw conflict("预约不在有效付款期内");
+        if(!booking.text("status").equals("ACCEPTED") || expired(booking.time("payment_deadline"),paymentClock.instant()))throw conflict("预约不在有效付款期内");
         deposit.pay(id);db.update("UPDATE booking SET status='PAID',version=version+1 WHERE id=?",id);event(actor,id,"SIMULATED_PAY","服务器固定50元");return view(row(id),actor);
     }
 
@@ -75,7 +125,7 @@ public class BookingService {
     /** 消息或补查触发付款超时，重新读取权威状态，重复投递与已付款预约均不再释放。 */
     public boolean timeout(long id){
         Row booking=locked(id);if(!booking.text("status").equals("ACCEPTED"))return true;
-        if(!expired(booking.time("payment_deadline"),Instant.now()))return false;
+        if(!expired(booking.time("payment_deadline"),paymentClock.instant()))return false;
         release(booking,"超过15分钟未付款");db.update("UPDATE booking SET status='EXPIRED',version=version+1 WHERE id=?",id);event(system(booking),id,"PAYMENT_TIMEOUT","15分钟付款期到期");return true;
     }
 
@@ -85,8 +135,11 @@ public class BookingService {
     /** 已付款租客生成10分钟有效的一次性到场码，仅保存摘要，重复生成会使旧码失效。 */
     public Code code(long id,BusinessActor actor){
         Row booking=locked(id);tenant(booking,actor);if(!booking.text("status").equals("PAID"))throw conflict("只有已付款预约可以核验");
-        byte[] bytes=new byte[16];new SecureRandom().nextBytes(bytes);String value=HexFormat.of().formatHex(bytes);Instant deadline=Instant.now().plus(Duration.ofMinutes(10));
-        db.update("UPDATE booking SET arrival_code_hash=?,code_expires_at=? WHERE id=?",digest(value),Timestamp.from(deadline),id);return new Code(value,deadline);
+        byte[] bytes=new byte[16];new SecureRandom().nextBytes(bytes);String value=HexFormat.of().formatHex(bytes);
+        Instant issued = Instant.now();
+        Instant deadline = issued.plus(Duration.ofMinutes(10));
+        db.update("UPDATE booking SET arrival_code_hash=?,code_expires_at=? WHERE id=?",digest(value),Timestamp.from(deadline),id);
+        return new Code(value, deadline, issued);
     }
 
     /** 对应房东核验有效到场码，超出自动核验时间窗须人工处理，不自动判爽约。 */
@@ -119,12 +172,30 @@ public class BookingService {
         db.update("UPDATE booking SET review_reason=? WHERE id=?",input.reason(),id);event(actor,id,"REVIEW_"+input.outcome(),input.reason()+"；独立核查凭证："+input.evidenceFileIds());return view(row(id),actor);
     }
 
-    /** 对已到场7天仍未完成成交确认的托管款自动全退，争议中保留待核查。 */
-    public void refundDue(long id){Row booking=locked(id);if(booking.text("status").equals("ARRIVED") && expired(booking.time("arrived_at").plus(Duration.ofDays(7)),Instant.now()) && db.count("SELECT COUNT(*) FROM lease_intent WHERE booking_id=? AND status='ACTIVE'",id)==0){deposit.dispose(id,"REFUNDED","有效到场7天未完成成交确认");}}
+    /** 与首租付款按相同顺序持锁，只处理仍托管的预约款。 */
+    public void refundDue(long id) {
+        Row booking = locked(id);
+        if (!"ARRIVED".equals(booking.text("status"))
+                || !expired(booking.time("arrived_at").plus(Duration.ofDays(7)), Instant.now())) return;
+        if (db.count("SELECT COUNT(*) FROM lease_intent WHERE booking_id=? AND status='ACTIVE'",id) != 0) return;
+        Row payment = db.one("SELECT status FROM booking_payment WHERE booking_id=? FOR UPDATE", id);
+        if (payment != null && "PAID".equals(payment.text("status"))) {
+            deposit.dispose(id, "REFUNDED", "有效到场7天未完成成交确认");
+        }
+    }
 
     /** 读取当事人、固定创作者或管理员有权查看的预约。 */
     @Transactional(readOnly=true)
     public Booking detail(long id,BusinessActor actor){Row booking=row(id);access(booking,actor);return view(booking,actor);}
+
+    /** 房东工作台只显示本人接待的预约，即使同一账号另有租客或管理员身份。 */
+    @Transactional(readOnly = true)
+    public Booking ownerDetail(long id, BusinessActor actor) {
+        actor.require("OWNER");
+        Row row = db.one("SELECT * FROM booking WHERE id=? AND owner_user_id=?", id, actor.userId());
+        if (row == null) throw missing();
+        return view(row, actor);
+    }
 
     /** 分页读取本人参与预约，管理员另可查询全部业务。 */
     @Transactional(readOnly=true)
@@ -137,6 +208,28 @@ public class BookingService {
         String column=switch(perspective){case "tenant"->"tenant_user_id";case "owner"->{actor.require("OWNER");yield "owner_user_id";}case "creator"->{actor.require("CREATOR");yield "COALESCE(JSON_EXTRACT(source_json,'$.creatorUserId'),JSON_EXTRACT(source_json,'$.promoterUserId'))";}default->throw bad("业务视角不合法");};
         String filter=" FROM booking WHERE "+column+"=?";
         return new PageResult<>(db.list("SELECT *"+filter+" ORDER BY id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size).stream().map(r->view(r,actor)).toList(),page,size,db.count("SELECT COUNT(*)"+filter,actor.userId()));
+    }
+
+    /** 按看房当地自然月一次读取租客全部预约和预约款，不受通用列表分页影响。 */
+    @Transactional(readOnly = true)
+    public List<Booking> calendar(BusinessActor actor, String month) {
+        YearMonth selected;
+        try {
+            selected = YearMonth.parse(month);
+        } catch (java.time.format.DateTimeParseException invalidMonth) {
+            throw bad("请使用 yyyy-MM 格式的月份");
+        }
+        if (selected.getYear() < 1000 || selected.getYear() > 9998) throw bad("月份超出范围");
+        var start = selected.atDay(1).atStartOfDay(CALENDAR_ZONE).toInstant();
+        var end = selected.plusMonths(1).atDay(1).atStartOfDay(CALENDAR_ZONE).toInstant();
+        return db.list("""
+                SELECT b.*, p.status payment_status, p.amount_fen deposit_fen
+                FROM booking b LEFT JOIN booking_payment p ON p.booking_id=b.id
+                WHERE b.tenant_user_id=? AND b.starts_at>=? AND b.starts_at<?
+                ORDER BY b.starts_at,b.id
+                """, actor.userId(), Timestamp.from(start), Timestamp.from(end)).stream()
+                .map(row -> view(row, row.text("payment_status") != null, row.text("payment_status"), row.nullable("deposit_fen")))
+                .toList();
     }
 
     /** 匿名查询已上架房源中各出租对象当前是否出租，不泄漏租客或成交材料。 */
@@ -174,7 +267,15 @@ public class BookingService {
         Row window=db.one("SELECT * FROM attendance_window WHERE tenant_user_id=? AND verified_owner_id=? FOR UPDATE",booking.number("tenant_user_id"),booking.number("verified_owner_id"));
         boolean first=window==null || !now.isBefore(window.time("window_started_at").plus(Duration.ofDays(30)));
         if(first)db.update("INSERT INTO attendance_window(tenant_user_id,verified_owner_id,window_started_at,first_booking_id) VALUES(?,?,?,?) ON DUPLICATE KEY UPDATE window_started_at=VALUES(window_started_at),first_booking_id=VALUES(first_booking_id)",booking.number("tenant_user_id"),booking.number("verified_owner_id"),Timestamp.from(now),id);
-        Source source=source(booking);if(first && source!=null && source.arrivalFen()>0 && booking.nullable("arrival_reservation_id")!=null){long amount=source.arrivalFen();db.insert("INSERT INTO reward_claim(booking_id,kind,owner_user_id,creator_user_id,reservation_id,gross_fen,fee_fen,net_fen,eligible_at) VALUES(?,'ARRIVAL_REWARD',?,?,?,?,?,?,?)",id,booking.number("owner_user_id"),source.creatorUserId(),booking.number("arrival_reservation_id"),amount,fee(amount),amount-fee(amount),Timestamp.from(now.plus(Duration.ofHours(48))));}
+        Source source=source(booking);
+        if(first && source!=null && source.arrivalFen()>0 && booking.nullable("arrival_reservation_id")!=null){
+            long amount = source.arrivalFen();
+            Instant eligibleAt = now.plus(Duration.ofHours(48)).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            long reward = db.insert("INSERT INTO reward_claim(booking_id,kind,owner_user_id,creator_user_id,reservation_id,gross_fen,fee_fen,net_fen,eligible_at) VALUES(?,'ARRIVAL_REWARD',?,?,?,?,?,?,?)",
+                    id,booking.number("owner_user_id"),source.creatorUserId(),booking.number("arrival_reservation_id"),
+                    amount,fee(amount),amount-fee(amount),Timestamp.from(eligibleAt));
+            events.publishEvent(new WorkflowDeadline(WorkflowDeadline.Kind.REWARD_DUE, reward, eligibleAt));
+        }
         else release(booking,"同租客同产权人30天内到场不重复计奖");
         db.update("UPDATE booking SET status='ARRIVED',arrived_at=?,arrival_code_hash=NULL,code_expires_at=NULL,version=version+1 WHERE id=?",Timestamp.from(now),id);
     }
@@ -186,7 +287,25 @@ public class BookingService {
     /** 校验只读权限，固定来源创作者只能查看业务摘要。 */
     private void access(Row row,BusinessActor actor){Source source=source(row);if(!actor.roles().contains("ROLE_ADMIN") && actor.userId()!=row.number("owner_user_id") && actor.userId()!=row.number("tenant_user_id") && (source==null || source.creatorUserId()!=actor.userId()))throw missing();}
     /** 组装预约摘要，只有已付款租客、原房东和管理员可查看预约历史详细地址。 */
-    private Booking view(Row row,BusinessActor actor){var snapshot=json.readTree(row.text("property_snapshot_json")).path("input");Row payment=db.one("SELECT status FROM booking_payment WHERE booking_id=?",row.number("id"));boolean address=actor.roles().contains("ROLE_ADMIN") || actor.userId()==row.number("owner_user_id") || (actor.userId()==row.number("tenant_user_id") && payment!=null);return new Booking(row.number("id"),row.number("unit_id"),row.number("property_id"),row.number("tenant_user_id"),row.number("owner_user_id"),snapshot.path("title").asString(),address?snapshot.path("address").asString():null,row.time("starts_at"),row.text("status"),row.number("version"),source(row),row.nullable("arrival_reservation_id"),row.time("payment_deadline"),payment==null?"NONE":payment.text("status"),row.time("arrived_at"),row.text("review_reason"),row.time("created_at"));}
+    private Booking view(Row row, BusinessActor actor) {
+        Row payment = db.one("SELECT status,amount_fen FROM booking_payment WHERE booking_id=?", row.number("id"));
+        boolean address = actor.roles().contains("ROLE_ADMIN") || actor.userId() == row.number("owner_user_id")
+                || (actor.userId() == row.number("tenant_user_id") && payment != null);
+        return view(row, address, payment == null ? null : payment.text("status"),
+                payment == null ? null : payment.number("amount_fen"));
+    }
+
+    private Booking view(Row row, boolean address, String paymentStatus, Long amount) {
+        var snapshot = json.readTree(row.text("property_snapshot_json"));
+        var home = OrderHome.from(snapshot, row.number("unit_id"));
+        Instant deadline = row.time("payment_deadline");
+        return new Booking(row.number("id"), row.number("unit_id"), row.number("property_id"), row.number("tenant_user_id"),
+                row.number("owner_user_id"), home.title(), address ? snapshot.path("input").path("address").asString("") : null,
+                row.time("starts_at"), row.text("status"), row.number("version"), source(row), row.nullable("arrival_reservation_id"),
+                deadline, paymentStatus == null ? "NONE" : paymentStatus, row.time("arrived_at"), row.text("review_reason"),
+                row.time("created_at"), home.community(), home.unitName(), home.city(), home.district(), home.coverFileId(),
+                amount == null ? DepositService.AMOUNT_FEN : amount, deadline == null ? null : deadline.minus(PAYMENT_WINDOW));
+    }
     /** 使用与用户角色无关的内部系统身份记录自动操作，数据库不冒用真实用户ID。 */
     private BusinessActor system(Row row){return new BusinessActor(0,Set.of("SYSTEM"));}
     /** 记录与预约状态同事务提交的操作依据。 */

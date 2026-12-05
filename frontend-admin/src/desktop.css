@@ -843,6 +843,11 @@ h3 {
   padding: 18px 0;
   border-top: 1px solid #e6ebe8;
 }
+.creator-review-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.8;
+}
 .review-materials h3 {
   margin: 0 0 8px;
   font-size: 17px;

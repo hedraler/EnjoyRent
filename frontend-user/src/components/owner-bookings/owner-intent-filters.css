@@ -1,0 +1,530 @@
+.oi-page .fu-layout.oi-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.5fr) minmax(272px, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+.oi-layout > .fu-detail,
+.oi-layout > .oi-empty-detail {
+  grid-column: 1;
+  grid-row: 1;
+  min-width: 0;
+}
+.oi-register {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.oi-register > header,
+.oi-records button > span,
+.oi-page-nav,
+.oi-page-nav > div,
+.oi-filters,
+.oi-filters > div,
+.oi-condition,
+.oi-picker footer,
+.oi-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.oi-page .oi-register h2 {
+  font-size: 22px;
+}
+.oi-register > header {
+  margin: 0 0 12px;
+}
+.oi-page .oi-search {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--ob-line);
+  background: var(--ob-panel);
+  border-radius: 5px;
+  padding: 0 10px;
+  min-height: 38px;
+  color: var(--ob-muted);
+}
+.oi-page .oi-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  color: var(--ob-ink);
+  background: transparent;
+  border: 0;
+  padding: 7px 0;
+  font: inherit;
+}
+.oi-page .oi-search input:focus-visible {
+  outline: none;
+}
+.oi-page .oi-search:focus-within {
+  border-color: var(--ob-mint);
+}
+.oi-filters {
+  margin: 9px 0 13px;
+}
+.oi-filters > div {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--ob-line);
+  border-radius: 5px;
+  background: var(--ob-panel);
+  gap: 0;
+}
+.oi-filters .chosen,
+.oi-page .chosen,
+.oi-page-nav [aria-current='page'] {
+  background: var(--ob-soft);
+  border-color: var(--ob-mint);
+}
+.oi-filters button,
+.oi-condition button,
+.oi-picker-head button {
+  border: 0;
+  background: transparent;
+  color: var(--ob-ink);
+  padding: 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.oi-filters button:first-child {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+}
+.oi-filters .chosen button + button {
+  border-left: 1px solid var(--ob-line);
+  border-radius: 0;
+  padding: 3px 7px;
+}
+.oi-filters b {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.oi-condition {
+  margin: -4px 0 8px;
+  color: var(--ob-muted);
+  font-size: 12px;
+}
+.oi-condition button {
+  color: var(--ob-mint);
+  font-size: 12px;
+  padding: 4px;
+}
+.oi-records button {
+  display: block;
+  width: 100%;
+  text-align: start;
+  padding: 12px;
+  border: 0;
+  border-bottom: 1px solid var(--ob-line);
+  background: transparent;
+  color: var(--ob-ink);
+  border-radius: 0;
+}
+.oi-records button[aria-pressed='true'] {
+  background: var(--ob-soft);
+  box-shadow: inset 3px 0 var(--ob-mint);
+  border-radius: 5px;
+}
+.oi-records strong {
+  display: block;
+  font-size: 20px;
+  margin: 4px 0;
+  line-height: 1.4;
+}
+.oi-records b {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ob-muted);
+}
+.oi-records b::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.oi-records b[data-status='DRAFT'] {
+  color: var(--ob-amber);
+}
+.oi-records b[data-status='ACTIVE'] {
+  color: var(--ob-mint);
+}
+.oi-records b:is([data-status='REVIEW'], [data-status='DISPUTED']) {
+  color: var(--theme-warning, var(--ob-sand));
+}
+.oi-records small,
+.oi-register header small {
+  color: var(--ob-muted);
+}
+.oi-page-nav {
+  margin: 9px 0;
+  color: var(--ob-muted);
+  font-size: 12px;
+}
+.oi-page-nav > div {
+  gap: 5px;
+}
+.oi-page .oi-page-nav button {
+  min-width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--ob-line);
+  border-radius: 4px;
+  background: var(--ob-panel);
+  color: var(--ob-ink);
+}
+.oi-page .oi-page-nav [aria-current='page'] {
+  background: var(--ob-soft);
+  border-color: var(--ob-mint);
+}
+.oi-page button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.oi-page .fu-detail .fu-hero {
+  position: relative;
+  padding: 0;
+  display: flex;
+  min-height: 158px;
+  align-items: stretch;
+}
+.oi-cover-copy {
+  flex: 1;
+  min-width: 0;
+  padding: 23px 30px;
+}
+.oi-cover-copy:has(+ img) {
+  max-width: 56%;
+}
+.oi-cover-copy small,
+.oi-comparison small,
+.oi-rule {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+}
+.oi-page .fu-hero .oi-cover-copy h3 {
+  font: 700 clamp(28px, 3.1vw, 44px) / 1.2 var(--serif);
+  display: block;
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.oi-page .fu-hero .oi-cover-copy p {
+  font-size: 16px;
+}
+.oi-page .fu-detail .fu-hero img {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 44%;
+  height: 100%;
+  object-fit: cover;
+}
+.oi-page .fu-detail .fu-body {
+  padding: 25px 28px 18px;
+}
+.oi-progress-head {
+  margin-bottom: 18px;
+}
+.oi-page .fu-body .oi-progress-head h3 {
+  font-size: 22px;
+}
+.oi-progress-head span,
+.oi-comparison p,
+.oi-rule {
+  font-size: 13px;
+  color: var(--ob-muted);
+}
+.oi-comparison {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--ob-line);
+  border-radius: 5px;
+  overflow: hidden;
+}
+.oi-comparison section {
+  min-width: 0;
+  padding: 18px;
+  background: var(--ob-panel);
+  border-top: 3px solid var(--ob-amber);
+}
+.oi-comparison section + section {
+  border-left: 1px dashed var(--ob-line);
+}
+.oi-comparison .done {
+  border-top-color: var(--ob-mint);
+  background: color-mix(in srgb, var(--ob-soft) 65%, var(--ob-panel));
+}
+.oi-comparison section > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 14px 0 8px;
+  border-bottom: 1px solid var(--ob-line);
+}
+.oi-comparison strong {
+  font-size: 25px;
+  overflow-wrap: anywhere;
+}
+.oi-comparison b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ob-amber);
+}
+.oi-comparison .done b {
+  color: var(--ob-mint);
+}
+.oi-page .fu-body .oi-comparison p,
+.oi-page .fu-body .oi-rule {
+  margin: 12px 0 0;
+}
+.oi-page .oi-rule {
+  padding: 2px 0 19px;
+  border-bottom: 1px solid var(--ob-line);
+}
+.oi-page .fu-body dl {
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  margin: 16px 0 4px;
+}
+.oi-page .fu-detail .fu-body dl > div {
+  display: block;
+  flex: 1;
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+.oi-page .fu-detail .fu-body dl > div + div {
+  border-left: 1px solid var(--ob-line);
+  padding-left: 16px;
+}
+.oi-page .fu-body dt {
+  font-size: 12px;
+}
+.oi-page .fu-detail .fu-body dd {
+  text-align: start;
+  font-size: 17px;
+  margin: 5px 0 0;
+}
+.oi-page .fu-body dd a {
+  min-height: 0;
+  padding: 0;
+}
+.oi-page .fu-actions > .fu-primary {
+  order: 2;
+  margin-left: auto;
+}
+.oi-empty-detail {
+  min-height: 490px;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 10px;
+  padding: 28px;
+  text-align: center;
+  color: var(--ob-muted);
+  border: 1px solid var(--ob-line);
+  background: var(--ob-panel);
+  border-radius: 9px;
+}
+.oi-page .oi-layout .oi-empty-detail h3 {
+  font-size: 25px;
+  color: var(--ob-ink);
+}
+.oi-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  margin-bottom: 9px;
+  border: 1px solid var(--ob-line);
+  border-radius: 16px;
+  background: var(--ob-soft);
+  color: var(--ob-mint);
+}
+.oi-empty-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 12px;
+}
+.oi-no-records {
+  margin-top: 18px;
+  padding: 14px 0;
+  border-top: 1px solid var(--ob-line);
+  color: var(--ob-muted);
+}
+.oi-page .oi-picker {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  width: min(664px, 94vw);
+  max-height: 92dvh;
+  overflow: auto;
+  color: var(--ob-ink);
+  border: 1px solid var(--ob-line);
+  border-radius: 12px;
+  background: var(--ob-panel);
+  box-shadow: 0 22px 64px #0005;
+}
+.oi-picker::backdrop {
+  background: rgb(4 13 16 / 69%);
+}
+.oi-picker-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 24px 17px;
+}
+.oi-page .oi-picker-head h2 {
+  font-size: 25px;
+}
+.oi-page .oi-picker-head p {
+  font-size: 13px;
+  margin: 4px 0 0;
+  color: var(--ob-muted);
+}
+.oi-symbol,
+.oi-option-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  border-radius: 8px;
+  background: var(--ob-soft);
+  color: var(--ob-mint);
+  height: 46px;
+  width: 46px;
+}
+.oi-picker-head button {
+  margin-left: auto;
+  align-self: flex-start;
+}
+.oi-picker-body {
+  padding: 0 24px;
+}
+.oi-columns,
+.oi-option {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(115px, 29%) 20px;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--ob-line);
+}
+.oi-columns {
+  color: var(--ob-muted);
+  font-size: 12px;
+  margin-top: 7px;
+}
+.oi-option {
+  cursor: pointer;
+  min-height: 64px;
+}
+.oi-option-subject {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+.oi-option-subject > span:last-child {
+  min-width: 0;
+}
+.oi-option img {
+  width: 62px;
+  height: 45px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+.oi-option strong,
+.oi-option small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.oi-option strong {
+  font-size: 16px;
+}
+.oi-option small {
+  font-size: 12px;
+  color: var(--ob-muted);
+}
+.oi-option .oi-activity b {
+  font-size: 13px;
+}
+.oi-option input {
+  accent-color: var(--ob-mint);
+  width: 16px;
+  height: 16px;
+}
+.oi-no-options {
+  padding: 30px;
+  text-align: center;
+  color: var(--ob-muted);
+}
+.oi-no-options button {
+  display: block;
+  margin: auto;
+  border: 0;
+  background: transparent;
+  color: var(--ob-mint);
+  text-decoration: underline;
+}
+.oi-picker .oi-page-nav {
+  margin: 12px 0;
+}
+.oi-picker footer {
+  border-top: 1px solid var(--ob-line);
+  background: var(--ob-bg);
+  padding: 14px 24px;
+  justify-content: flex-end;
+}
+.oi-picker footer > span {
+  margin-right: auto;
+  color: var(--ob-muted);
+  font-size: 13px;
+}
+.oi-secondary,
+.oi-primary {
+  padding: 8px 13px;
+  border: 1px solid var(--ob-line);
+  border-radius: 5px;
+  background: var(--ob-panel);
+  color: var(--ob-ink);
+}
+.oi-primary {
+  background: var(--ob-mint);
+  color: var(--ob-on-accent);
+  font-weight: 650;
+}
+@media (max-width: 850px) {
+  .oi-page .fu-layout.oi-layout {
+    grid-template-columns: 1fr;
+  }
+  .oi-layout > .fu-detail,
+  .oi-layout > .oi-empty-detail,
+  .oi-register {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .oi-page .fu-detail .fu-body,
+  .oi-cover-copy {
+    padding: 16px;
+  }
+}

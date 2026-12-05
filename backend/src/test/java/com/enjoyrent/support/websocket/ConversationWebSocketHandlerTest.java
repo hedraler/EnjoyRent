@@ -6,6 +6,7 @@ import com.enjoyrent.support.SupportContracts.Message;
 import com.enjoyrent.support.SupportContracts.Send;
 import com.enjoyrent.support.SupportService;
 import com.enjoyrent.support.event.ConversationChanged;
+import static com.enjoyrent.support.ChatScope.PERSONAL;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterEach;
@@ -81,7 +82,7 @@ class ConversationWebSocketHandlerTest {
         Client client = client("anonymous");
         handler.handleTextMessage(client.session(), command(UUID.randomUUID()));
         assertThat(client.frames().getLast().path("code").asInt()).isEqualTo(40101);
-        verify(support, never()).send(anyLong(), any(), any());
+        verify(support, never()).send(anyLong(), any(), any(), any());
         verify(client.session()).close(argThat(status -> status.getCode() == 4001));
     }
 
@@ -91,12 +92,12 @@ class ConversationWebSocketHandlerTest {
         Client client = authenticated("tenant", 42);
         UUID id = UUID.randomUUID();
         Message message = new Message(10, 42, "周末可以看房吗？", Instant.now());
-        when(support.send(eq(7L), any(), any())).thenReturn(message);
+        when(support.send(eq(7L), any(), any(), eq(com.enjoyrent.support.ChatScope.PERSONAL))).thenReturn(message);
 
         handler.handleTextMessage(client.session(), command(id));
 
         verify(support).send(eq(7L), eq(new Send("周末可以看房吗？", id)),
-                eq(new BusinessActor(42, Set.of("ROLE_TENANT"))));
+                eq(new BusinessActor(42, Set.of("ROLE_TENANT"))), eq(com.enjoyrent.support.ChatScope.PERSONAL));
         JsonNode ack = client.frames().getLast();
         assertThat(ack.path("code").asInt()).isZero();
         assertThat(ack.path("data").path("type").asText()).isEqualTo("MESSAGE_ACK");
@@ -113,7 +114,7 @@ class ConversationWebSocketHandlerTest {
         Client outsider = authenticated("outsider", 99);
         var message = new Message(11, 42, "私密咨询", Instant.now());
 
-        handler.afterCommit(new ConversationChanged(7, 42, 77, UUID.randomUUID(), message));
+        handler.afterCommit(new ConversationChanged(7, 42, PERSONAL, 77, PERSONAL, UUID.randomUUID(), message,"NEW_MESSAGE"));
 
         for (Client client : List.of(tenant, owner, ownerTab)) {
             assertThat(client.frames().getLast().path("data").path("message").path("body").asText()).isEqualTo("私密咨询");
@@ -126,8 +127,8 @@ class ConversationWebSocketHandlerTest {
     void revokedConnectionsAreClosedBeforeDelivery() throws Exception {
         Client owner = authenticated("owner", 77);
         revoked.add(77L);
-        handler.afterCommit(new ConversationChanged(7, 42, 77, UUID.randomUUID(),
-                new Message(12, 42, "不应泄露", Instant.now())));
+        handler.afterCommit(new ConversationChanged(7, 42, PERSONAL, 77, PERSONAL, UUID.randomUUID(),
+                new Message(12, 42, "不应泄露", Instant.now()),"NEW_MESSAGE"));
         assertThat(owner.frames()).hasSize(1);
         verify(owner.session()).close(argThat(status -> status.getCode() == 4003));
     }
@@ -137,7 +138,7 @@ class ConversationWebSocketHandlerTest {
     void unauthorizedConversationProducesCorrelatedError() throws Exception {
         Client client = authenticated("tenant", 42);
         UUID id = UUID.randomUUID();
-        when(support.send(anyLong(), any(), any())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不可访问"));
+        when(support.send(anyLong(), any(), any(), any())).thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND, "会话不可访问"));
         handler.handleTextMessage(client.session(), command(id));
         JsonNode error = client.frames().getLast();
         assertThat(error.path("code").asInt()).isEqualTo(40401);
@@ -177,7 +178,7 @@ class ConversationWebSocketHandlerTest {
         assertThat(client.frames().getLast().path("code").asInt()).isEqualTo(40101);
         Client owner = authenticated("owner", 77);
         handler.afterConnectionClosed(owner.session(), CloseStatus.NORMAL);
-        handler.afterCommit(new ConversationChanged(7, 42, 77, null, null));
+        handler.afterCommit(new ConversationChanged(7, 42, PERSONAL, 77, PERSONAL, null, null,"CONVERSATION_CREATED"));
         assertThat(owner.frames()).hasSize(1);
     }
 

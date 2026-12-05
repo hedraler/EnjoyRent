@@ -70,6 +70,12 @@ async function fixture(
         },
       })
     if (path === '/api/me') return send(person)
+    if (path === '/api/me/unread-counts') return send({messages:0, notifications:0})
+    if (/^\/api\/me\/conversations\/\d+\/read$/.test(path)) return send(null)
+    if (/^\/api\/conversations\/\d+$/.test(path)) {
+      const item=conversationItems.find(c=> c.id===Number(path.split('/').at(-1)))!
+      return send({...item,other:{userId:item.otherUserId,chatScope:'OWNER'},contexts:[{type:'PROPERTY',id:item.contextId}],unread:false})
+    }
     if (path === '/api/conversations') {
       if (options.failList && !listFailed) {
         listFailed = true
@@ -123,8 +129,8 @@ test('消息页复用全局侧栏，左右分栏显示真实会话摘要和聊�
   await page.getByRole('log').evaluate((element) => {
     element.scrollTop = 0
   })
-  mkdirSync('../docs/designs', { recursive: true })
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-messages-desktop.png', animations: 'disabled' })
+  mkdirSync('../.local', { recursive: true })
+  await page.screenshot({ path: '../.local/enjoy-rent-messages-desktop.png', animations: 'disabled' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 

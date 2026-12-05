@@ -38,7 +38,36 @@ public class OwnerApplicationController {
         return ApiResponse.success(service.queue(BusinessActor.from(authentication), status, page, size));
     }
 
-    /** 管理员提交审核决定，通过时将OWNER角色与稳定身份一起保存。 */
+    /** 已认证房东只提交该套住房的产权材料。 */
+    @PostMapping("/api/owner/housing-applications")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ApiResponse<HousingView> addHousing(@Valid @RequestBody AddHousing body, Authentication authentication) {
+        return ApiResponse.success(service.addHousing(body, BusinessActor.from(authentication)));
+    }
+
+    /** 分页读取本人产权申请，可筛选可用于发布的已认证住房。 */
+    @GetMapping("/api/owner/housing-applications")
+    public ApiResponse<PageResult<HousingView>> myHousing(Authentication authentication,
+            @RequestParam(defaultValue="false") boolean available, @RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="10") int size) {
+        return ApiResponse.success(service.myHousing(BusinessActor.from(authentication), available, page, size));
+    }
+
+    /** 管理员读取产权认证队列。 */
+    @GetMapping("/api/admin/housing-applications")
+    public ApiResponse<PageResult<HousingView>> housingQueue(Authentication authentication,
+            @RequestParam(defaultValue="PENDING") String status, @RequestParam(defaultValue="1") int page,
+            @RequestParam(defaultValue="10") int size) {
+        return ApiResponse.success(service.housingQueue(BusinessActor.from(authentication), status, page, size));
+    }
+
+    /** 管理员核对权利人、证号和坐落后提交独立的产权审核决定。 */
+    @PostMapping("/api/admin/housing-applications/{id}/review")
+    public ApiResponse<HousingView> reviewHousing(@PathVariable long id, @Valid @RequestBody HousingReview body, Authentication authentication) {
+        return ApiResponse.success(service.reviewHousing(id, body, BusinessActor.from(authentication)));
+    }
+
+    /** 管理员审核身份，系统在同组首套产权也通过时关联账号并授予房东角色。 */
     @PostMapping("/api/admin/owner-applications/{id}/review")
     public ApiResponse<View> review(@PathVariable long id, @Valid @RequestBody Review body, Authentication authentication) {
         return ApiResponse.success(service.review(id, body, BusinessActor.from(authentication)));

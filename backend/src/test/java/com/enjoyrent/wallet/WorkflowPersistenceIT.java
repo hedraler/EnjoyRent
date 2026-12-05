@@ -12,8 +12,9 @@ import com.enjoyrent.common.business.*;
 import com.enjoyrent.common.security.BusinessActor;
 import com.enjoyrent.infrastructure.file.mapper.FileObjectMapper;
 import com.enjoyrent.infrastructure.file.service.FileReferenceValidator;
-import com.enjoyrent.promotion.*;
-import com.enjoyrent.promotion.PromotionContracts.*;
+import com.enjoyrent.promotion.dto.*;
+import com.enjoyrent.promotion.service.*;
+import com.enjoyrent.promotion.dto.PromotionContracts.*;
 import com.enjoyrent.wallet.dto.WalletContracts.TopUp;
 import com.enjoyrent.wallet.mapper.*;
 import com.enjoyrent.wallet.service.*;
@@ -30,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 import javax.sql.DataSource;
+import static com.enjoyrent.support.ChatScope.OWNER;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
@@ -39,9 +41,162 @@ import static org.assertj.core.api.Assertions.*;
 /** 推广至成交的真实MySQL事务测试，验证来源固定、到场去重、独立账款和奖励拆分。仅启动数据库与服务组件，使用随机独立库，不启动HTTP服务器、不向业务库写测试资金。 */
 @SpringJUnitConfig(WorkflowPersistenceIT.Config.class)
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
-class WorkflowPersistenceIT {
+public class WorkflowPersistenceIT {
     @Autowired PromotionService promotion;
     @Autowired DiscoveryService discovery;
+    @Autowired CreatorWorkspaceService creatorWorkspace;
+    @Autowired CreatorManagementService creatorManagement;
+
+    /** 管理筛选在SQL分页前执行，普通帖、下架历史和本人图片来源均准确返回。 */
+    @Test void creatorManagementContentFiltersAndImageSources() {
+        long promoted = post(unit,2000,0,creator);
+        var ordinary = promotion.publish(new PostInput("普通内容筛选", "本人文字记录", List.of(), null, "浙江省", "杭州", "西湖区"),creator);
+        var hidden = promotion.publish(new PostInput("普通下架筛选", "下架内容仍应能管理", List.of(), null, "浙江省", "杭州", "西湖区"),creator);
+        promotion.hide(hidden.id(),new Hide(0,"测试作者下架内容"),creator);
+        promotion.publish(new PostInput("普通他人筛选", "不可读取其他账号内容", List.of(), null, "浙江省", "杭州", "西湖区"),tenant);
+        var value=creatorManagement.content(creator,"normal","all","筛选",0,2,1);
+        assertThat(value.posts().total()).isEqualTo(2);
+        assertThat(value.posts().items()).hasSize(1);
+        assertThat(value.posts().items().getFirst().post().id()).isEqualTo(ordinary.id());
+        assertThat(value.counts()).containsEntry("PUBLIC",1L).containsEntry("HIDDEN",1L);
+        assertThat(creatorManagement.content(creator,"normal","HIDDEN","",0,1,8).posts().items().getFirst().post().id()).isEqualTo(hidden.id());
+        assertThat(creatorManagement.content(creator,"promotion","all","",0,1,8).posts().items().getFirst().imageSource()).isEqualTo("POST");
+        long coop=promotion.detail(promoted).cooperationId();
+        long fallback=promotion.publish(new PostInput("房源图片兜底", "没有上传图片", List.of(), coop),creator).id();
+        long photo=publicPhoto(owner);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_SET(snapshot_json,'$.input.photoFileIds',JSON_ARRAY(?)) WHERE property_id=?",photo,property);
+        var item=creatorManagement.content(creator,"promotion","all","房源图片兜底",0,1,8).posts().items().getFirst();
+        assertThat(item.post().id()).isEqualTo(fallback);
+        assertThat(item.imageSource()).isEqualTo("PROPERTY");
+        assertThat(item.post().photoFileIds()).containsExactly(photo);
+        jdbc.update("UPDATE rental_property SET published=FALSE WHERE id=?",property);
+        item=creatorManagement.content(creator,"promotion","all","房源图片兜底",0,1,8).posts().items().getFirst();
+        assertThat(item.imageSource()).isEqualTo("TEXT");
+        assertThat(item.property().title()).isEqualTo("房源暂不可用");
+        assertThat(item.property().photoFileId()).isNull();
+        status(403,()->creatorManagement.content(tenant,"all","all","",0,1,8));
+        status(400,()->creatorManagement.content(creator,"all","INVALID","",0,1,8));
+        status(400,()->creatorManagement.content(creator,"all","all","",999,1,8));
+    }
+
+    /** 授权到期状态由查询计算，房源不可用时不能显示发布入口，查询不改业务表。 */
+    @Test void creatorManagementCooperationsReflectExpiryAndAvailability() {
+        long id=post(unit,2000,0,creator),coop=promotion.detail(id).cooperationId();
+        jdbc.update("UPDATE cooperation SET expires_at=UTC_TIMESTAMP(3)+INTERVAL 2 DAY WHERE id=?",coop);
+        var value=creatorManagement.cooperations(creator,"expiring","",1,8);
+        assertThat(value.expiringCount()).isEqualTo(1);
+        assertThat(value.cooperations().items().getFirst().publishable()).isTrue();
+        assertThat(value.cooperations().items().getFirst().property().title()).isEqualTo("虚构测试房源");
+        assertThat(creatorManagement.unit(creator,unit).unitName()).isEqualTo("测试房间");
+        status(400,()->creatorManagement.unit(new BusinessActor(owner.userId(),Set.of("ROLE_CREATOR")),unit));
+        jdbc.update("UPDATE rental_property SET published=FALSE WHERE id=?",property);
+        assertThat(creatorManagement.cooperations(creator,"ACTIVE","",1,8).cooperations().items().getFirst().publishable()).isFalse();
+        status(409,()->creatorManagement.unit(creator,unit));
+        jdbc.update("UPDATE cooperation SET expires_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?",coop);
+        assertThat(creatorManagement.cooperations(creator,"ended","",1,8).cooperations().items().getFirst().cooperation().status()).isEqualTo("EXPIRED");
+        assertThat(creatorManagement.cooperations(creator,"ACTIVE","",1,8).cooperations().total()).isZero();
+        assertThat(jdbc.queryForObject("SELECT status FROM cooperation WHERE id=?",String.class,coop)).isEqualTo("ACTIVE");
+    }
+
+    /** 工作台只汇总本人公开内容与合作，类型分页和互动数不包含其他账号或隐藏帖子。 */
+    @Test void creatorOverviewIsScopedAndCountsCurrentContent() {
+        long promoted = post(unit, 2000, 0, creator);
+        long cooperation = promotion.detail(promoted).cooperationId();
+        jdbc.update("UPDATE cooperation SET expires_at=UTC_TIMESTAMP(3)+INTERVAL 2 DAY WHERE id=?", cooperation);
+        var ordinary = promotion.publish(new PostInput("工作台普通帖", "普通内容", List.of(), null, "浙江省", "杭州市", "西湖区"), creator);
+        var hidden = promotion.publish(new PostInput("已隐藏内容", "不应计入公开总数", List.of(), null, "浙江省", "杭州市", "西湖区"), creator);
+        promotion.hide(hidden.id(), new Hide(hidden.version(), "作者主动下架测试内容"), creator);
+        promotion.publish(new PostInput("他人内容", "不能混入本人工作台", List.of(), null, "浙江省", "杭州市", "西湖区"), tenant);
+        long pendingUnit = insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'PENDING')", property);
+        snapshot(List.of(unit, pendingUnit));
+        promotion.offer(offer(pendingUnit, 2000, 0), creator);
+        jdbc.update("INSERT INTO community_post_like(post_id,user_id) VALUES(?,?)", promoted, tenant.userId());
+        jdbc.update("INSERT INTO post_favorite(post_id,user_id) VALUES(?,?)", promoted, tenant.userId());
+        jdbc.update("INSERT INTO community_post_comment(post_id,author_user_id,body,request_id) VALUES(?,?,'测试评论',?)", promoted, tenant.userId(), UUID.randomUUID().toString());
+        var overview = creatorWorkspace.overview(creator, "all", 1, 5);
+        assertThat(overview.stats().publishedCount()).isEqualTo(2);
+        assertThat(overview.stats().normalCount()).isEqualTo(1);
+        assertThat(overview.stats().promotionCount()).isEqualTo(1);
+        assertThat(overview.stats().activeCooperations()).isEqualTo(1);
+        assertThat(overview.stats().expiringCooperations()).isEqualTo(1);
+        assertThat(overview.stats().pendingOffers()).isEqualTo(1);
+        assertThat(overview.posts().items()).anySatisfy(content -> {
+            assertThat(content.post().id()).isEqualTo(promoted);
+            assertThat(content.likeCount()).isEqualTo(1);
+            assertThat(content.favoriteCount()).isEqualTo(1);
+            assertThat(content.commentCount()).isEqualTo(1);
+        });
+        assertThat(creatorWorkspace.overview(creator, "normal", 1, 1).posts().items().getFirst().post().id()).isEqualTo(ordinary.id());
+        assertThat(creatorWorkspace.overview(creator, "promotion", 1, 1).posts().total()).isEqualTo(1);
+        status(403, () -> creatorWorkspace.overview(tenant, "all", 1, 5));
+        status(400, () -> creatorWorkspace.overview(creator, "invalid", 1, 5));
+        status(400, () -> creatorWorkspace.overview(creator, "all", 0, 5));
+    }
+
+    /** 概览收益只计算本人已结算净额，待结算和完整冲正不会被展示为可得收益。 */
+    @Test void creatorOverviewNetRewardsExcludeWaitingAndReversal() {
+        arrived(unit, tenant, 2000, 0);
+        Reward reward = rewards.list(owner, 1, 10).items().getFirst();
+        assertThat(creatorWorkspace.overview(creator, "all", 1, 5).stats().settledNetFen()).isZero();
+        var waiting=creatorManagement.rewards(creator,"all","all","",1,8);
+        assertThat(waiting.summary().waitingNetFen()).isEqualTo(reward.netFen());
+        assertThat(waiting.summary().settledNetFen()).isZero();
+        rewards.dispute(reward.id(),"测试异议冻结汇总不会进入钱包",creator);
+        assertThat(creatorManagement.rewards(creator,"all","DISPUTED","",1,8).summary().disputedNetFen()).isEqualTo(reward.netFen());
+        rewards.review(reward.id(),true,"核查奖励条件满足重新计算异议期",admin);
+        jdbc.update("UPDATE reward_claim SET eligible_at=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?", reward.id());
+        rewards.settle(reward.id());
+        assertThat(creatorWorkspace.overview(creator, "all", 1, 5).stats().settledNetFen()).isEqualTo(reward.netFen());
+        assertThat(creatorManagement.rewards(creator,"all","SETTLED","",1,8).summary().settledNetFen()).isEqualTo(reward.netFen());
+        assertThat(creatorManagement.reward(creator,reward.id()).settledAt()).isNotNull();
+        assertThat(wallet.searchTransactions(creator,"REWARD_"+reward.id(),1,8).items().getFirst().availableAfter()).isEqualTo(reward.netFen());
+        BusinessActor other = user("CREATOR");
+        assertThat(creatorWorkspace.overview(new BusinessActor(other.userId(), Set.of("ROLE_CREATOR", "ROLE_ADMIN")), "all", 1, 5).stats().settledNetFen()).isZero();
+        status(404,()->creatorManagement.reward(new BusinessActor(other.userId(),Set.of("ROLE_CREATOR","ROLE_ADMIN")),reward.id()));
+        var report = support.report(new com.enjoyrent.support.SupportContracts.Report("REWARD", reward.id(), "独立测试核对奖励条件后申请完整冲正", List.of(evidence(tenant))), tenant);
+        support.resolve(report.id(), new com.enjoyrent.support.SupportContracts.Resolve(0, "管理员核验材料，确认本次应完整冲正"), admin);
+        rewards.reverse(reward.id(), "依据独立核查结论进行整笔奖励冲正", admin);
+        var reversed=creatorManagement.rewards(creator,"ARRIVAL_REWARD","REVERSED",String.valueOf(reward.bookingId()),1,8);
+        assertThat(reversed.summary().settledNetFen()).isZero();
+        assertThat(reversed.rewards().total()).isEqualTo(1);
+        assertThat(reversed.rewards().items().getFirst().reversedAt()).isNotNull();
+        assertThat(creatorManagement.rewards(creator,"all","SETTLED","",1,8).rewards().total()).isZero();
+        assertThat(wallet.searchTransactions(creator,"REVERSE_"+reward.id(),1,8).items().getFirst().availableAfter()).isZero();
+        assertThat(creatorWorkspace.overview(creator, "all", 1, 5).stats().settledNetFen()).isZero();
+    }
+
+    @Test void calendarIncludesAllTenantVisitsInShanghaiMonth() {
+        var month = YearMonth.of(2027, 1);
+        var start = month.atDay(1).atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant();
+        var end = month.plusMonths(1).atDay(1).atStartOfDay(ZoneId.of("Asia/Shanghai")).toInstant();
+        String snapshot = jdbc.queryForObject("SELECT snapshot_json FROM property_revision WHERE property_id=? AND revision_number=1",
+                String.class, property);
+        String statement = """
+                INSERT INTO booking(unit_id,property_id,tenant_user_id,owner_user_id,verified_owner_id,request_id,starts_at,property_snapshot_json)
+                VALUES(?,?,?,?,?,UUID(),?,?)
+                """;
+        var expected = new ArrayList<Long>();
+        for (int i = 0; i < 12; i++) {
+            expected.add(insert(statement, unit, property, tenant.userId(), owner.userId(), verified,
+                    Timestamp.from(start.plusSeconds(i * 3600L)), snapshot));
+        }
+        insert(statement, unit, property, tenant.userId(), owner.userId(), verified, Timestamp.from(start.minusMillis(1)), snapshot);
+        insert(statement, unit, property, tenant.userId(), owner.userId(), verified, Timestamp.from(end), snapshot);
+        insert(statement, unit, property, creator.userId(), owner.userId(), verified, Timestamp.from(start), snapshot);
+        long paid = expected.getLast();
+        jdbc.update("UPDATE booking SET status='PAID' WHERE id=?", paid);
+        jdbc.update("INSERT INTO booking_payment(booking_id,status) VALUES(?,'PAID')", paid);
+        var rows = bookings.calendar(new BusinessActor(tenant.userId(), Set.of("ROLE_TENANT", "ROLE_ADMIN")), month.toString());
+        assertThat(rows).extracting(Booking::id).containsExactlyElementsOf(expected);
+        assertThat(rows).allSatisfy(b -> {
+            assertThat(b.tenantUserId()).isEqualTo(tenant.userId());
+            assertThat(b.unitName()).isEqualTo("测试房间");
+            assertThat(b.depositFen()).isEqualTo(5000);
+        });
+        assertThat(rows.subList(0, 11)).allMatch(b -> b.address() == null && b.paymentStatus().equals("NONE"));
+        assertThat(rows.getLast().address()).isEqualTo("虚构私有地址");
+        assertThat(rows.getLast().paymentStatus()).isEqualTo("PAID");
+    }
 
     /** 历史来源不重写也能按新创作者视角分页与核对权限，新旧字段都映射为同一受益人。 */
     @Test void creatorPerspectiveStillReadsLegacySource(){
@@ -53,31 +208,49 @@ class WorkflowPersistenceIT {
         status(400,()->bookings.personalList(creator,"promoter",1,10));
     }
 
-    /** 推广必须带本人图片，普通文字帖必须有地区；图片校验失败不能残留帖子。 */
+    /** 推广图片选填并回退到房源，普通文字帖必须有地区；本人上传图片仍需校验归属。 */
     @Test void postTypesEnforceImagesAndRegion(){
         Cooperation pending=promotion.offer(offer(unit,2000,0),creator);
         Cooperation active=promotion.decide(pending.id(),new PromotionContracts.Decision(0,true,"同意"),owner);
-        status(400,()->promotion.publish(new PostInput("无图推广","正文",List.of(),active.id()),creator));
+        long propertyPhoto=publicPhoto(owner);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_SET(snapshot_json,'$.input.photoFileIds',JSON_ARRAY(?)) WHERE property_id=?",propertyPhoto,property);
+        var withoutPhotos=promotion.publish(new PostInput("无图推广","正文",List.of(),active.id()),creator);
+        assertThat(withoutPhotos.photoFileIds()).containsExactly(propertyPhoto);
+        assertThat(jdbc.queryForObject("SELECT photo_ids_json FROM community_post WHERE id=?",String.class,withoutPhotos.id())).isEqualTo("[]");
+        long ownPhoto=publicPhoto(creator);
+        var withPhotos=promotion.publish(new PostInput("自带图片推广","正文",List.of(ownPhoto),active.id()),creator);
+        assertThat(withPhotos.photoFileIds()).containsExactly(ownPhoto);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_REMOVE(snapshot_json,'$.input.photoFileIds') WHERE property_id=?",property);
+        assertThat(promotion.detail(withoutPhotos.id()).photoFileIds()).isEmpty();
         status(400,()->promotion.publish(new PostInput("缺地区文字帖","正文",List.of(),null),tenant));
         long foreign=publicPhoto(owner);
         assertThatThrownBy(()->promotion.publish(new PostInput("盗用图片","正文",List.of(foreign),active.id()),creator)).isInstanceOf(ResponseStatusException.class);
         var ordinary=promotion.publish(new PostInput("文字帖","正文",List.of(),null,"浙江省","杭州市","西湖区"),tenant);
         assertThat(ordinary.province()+ordinary.city()+ordinary.district()).isEqualTo("浙江省杭州市西湖区");
         assertThat(ordinary.photoFileIds()).isEmpty();
+        String username=jdbc.queryForObject("SELECT username FROM app_user WHERE id=?",String.class,tenant.userId());
+        assertThat(ordinary.authorUsername()).isEqualTo(username);
+        assertThat(promotion.detail(ordinary.id()).authorUsername()).isEqualTo(username);
     }
 
-    /** 找房分页在数据库中排除普通帖、旧无图推广及失效授权，租金和地区来自房源当前版本。 */
+    /** 找房分页包括借用房源图片的推广帖，并排除两处均无图、普通帖及失效授权。 */
     @Test void discoveryFiltersCurrentPromotionsBeforePagination(){
         long first=post(unit,2000,0,creator);
         long coop=promotion.detail(first).cooperationId();
         promotion.publish(new PostInput("另一篇推广","正文",List.of(publicPhoto(creator)),coop,"错误省份","错误城市","错误区县"),creator);
         promotion.publish(new PostInput("普通用户帖","正文",List.of(),null,"浙江省","杭州市","西湖区"),tenant);
         insert("INSERT INTO community_post(author_user_id,title,body,photo_ids_json,cooperation_id) VALUES(?,'历史无图推广','正文','[]',?)",creator.userId(),coop);
+        long propertyPhoto=publicPhoto(owner);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_SET(snapshot_json,'$.input.photoFileIds',JSON_ARRAY(?)) WHERE property_id=?",propertyPhoto,property);
         String marker="筛选"+property;
         jdbc.update("UPDATE community_post p JOIN cooperation c ON c.id=p.cooperation_id JOIN rental_unit u ON u.id=c.unit_id SET p.title=? WHERE u.property_id=?",marker,property);
         var found=discovery.find("浙江省","杭州市","西湖区",marker,"ROOM",100000L,200000L,1,1,tenant);
-        assertThat(found.total()).isEqualTo(2);assertThat(found.items()).hasSize(1);
+        assertThat(found.total()).isEqualTo(3);assertThat(found.items()).hasSize(1);
+        assertThat(found.items().getFirst().photoFileIds()).containsExactly(propertyPhoto);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_REMOVE(snapshot_json,'$.input.photoFileIds') WHERE property_id=?",property);
+        assertThat(discovery.find("浙江省","杭州市","西湖区",marker,"ROOM",100000L,200000L,1,1,tenant).total()).isEqualTo(2);
         assertThat(found.items().getFirst().city()).isEqualTo("杭州");
+        assertThat(found.items().getFirst().authorUsername()).isEqualTo(jdbc.queryForObject("SELECT username FROM app_user WHERE id=?",String.class,creator.userId()));
         assertThat(discovery.find("浙江省","杭州","西湖区",marker,"ROOM",null,null,2,1,tenant).items()).hasSize(1);
         assertThat(discovery.find("浙江省","杭州","滨江区",marker,"",null,null,1,12,tenant).total()).isZero();
         assertThat(discovery.find("","","",marker,"",200001L,null,1,12,tenant).items()).isEmpty();
@@ -94,11 +267,42 @@ class WorkflowPersistenceIT {
         assertThat(discovery.find("","","",marker,"",null,null,1,12,tenant).items()).isEmpty();
     }
 
+    /** 同房两个分间各自推广时，月租边界、结果计数和列表面积均落在所选单元上。 */
+    @Test
+    void discoveryMatchesRentAndAreaToThePromotedRoom() {
+        long secondUnit = insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'ROOM_B')", property);
+        snapshot(List.of(unit, secondUnit));
+        jdbc.update("""
+                UPDATE property_revision SET snapshot_json=JSON_SET(snapshot_json,
+                    '$.input.community','春江里', '$.units[1].name','南向主卧',
+                    '$.units[1].area',23.75, '$.units[1].monthlyRentFen',285050)
+                WHERE property_id=?
+                """, property);
+        long first = post(unit, 2000, 0, creator);
+        long second = post(secondUnit, 2000, 0, creator);
+        String keyword = "同房分间" + property;
+        jdbc.update("UPDATE community_post SET title=? WHERE id IN (?,?)", keyword, first, second);
+        var found = discovery.find("", "杭州市", "", keyword, "ROOM", 285050L, 285050L, 1, 12, tenant);
+        assertThat(found.total()).isOne();
+        assertThat(found.items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(second);
+            assertThat(item.propertyId()).isEqualTo(property);
+            assertThat(item.unitId()).isEqualTo(secondUnit);
+            assertThat(item.community()).isEqualTo("春江里");
+            assertThat(item.unitName()).isEqualTo("南向主卧");
+            assertThat(item.unitArea()).isEqualByComparingTo("23.75");
+            assertThat(item.monthlyRentFen()).isEqualTo(285050L);
+        });
+        var cheaper = discovery.find("", "杭州", "", keyword, "ROOM", null, 285049L, 1, 12, null);
+        assertThat(cheaper.items()).extracting(Post::id).containsExactly(first);
+    }
+
     /** 帖子与房源浏览分别幂等保存，房源状态跨同房推广共享且账户互不泄漏，不生成归因。 */
     @Test void independentViewHistoryDoesNotCreateAttribution(){
         long id=post(unit,2000,0,creator),coop=promotion.detail(id).cooperationId();
         long second=promotion.publish(new PostInput("另一篇推广","正文",List.of(publicPhoto(creator)),coop),creator).id();
         discovery.viewPost(id,tenant);discovery.viewPost(id,tenant);
+        assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==id).findFirst().orElseThrow().authorUsername()).isEqualTo(jdbc.queryForObject("SELECT username FROM app_user WHERE id=?",String.class,creator.userId()));
         assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==id).findFirst().orElseThrow().postViewed()).isTrue();
         assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==id).findFirst().orElseThrow().propertyViewed()).isFalse();
         discovery.viewProperty(property,tenant);discovery.viewProperty(property,tenant);
@@ -119,6 +323,7 @@ class WorkflowPersistenceIT {
     @Autowired WalletQueryService wallet;
     @Autowired DataSource source;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired org.springframework.context.ApplicationContext context;
     @Autowired com.enjoyrent.support.SupportService support;
     @Autowired com.enjoyrent.catalog.service.PropertyService properties;
     @Autowired com.enjoyrent.support.UserHubService hub;
@@ -126,8 +331,130 @@ class WorkflowPersistenceIT {
     BusinessActor owner,tenant,creator,admin;
     long property,unit,verified;
 
+    /** 本地同步通知仍只写一次，实际启用的到期补查独立关单并释放预算，保留 MQ 检查的可辨识性。 */
+    @Test
+    void scheduledFallbackAndSynchronousNotice() {
+        Booking booking = accepted(unit, tenant, 2000, 0);
+        long id = booking.id();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM booking_outbox o JOIN booking b ON b.id=o.booking_id
+                WHERE o.booking_id=? AND o.accept_notice_status IS NULL AND o.accept_notice_event_id IS NULL
+                  AND NOT o.sent AND o.deliver_at=b.payment_deadline
+                """, Integer.class, id)).isOne();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM notification n JOIN operation_event e ON e.id=n.event_id
+                WHERE e.subject_type='BOOKING' AND e.subject_id=? AND e.action='ACCEPT' AND n.user_id=?
+                """, Integer.class, id, tenant.userId())).isOne();
+        jdbc.update("UPDATE booking SET payment_deadline=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?", id);
+        try (var scheduler = new org.springframework.context.annotation.AnnotationConfigApplicationContext()) {
+            scheduler.setParent(context);
+            org.springframework.test.context.support.TestPropertySourceUtils.addInlinedPropertiesToEnvironment(
+                    scheduler, "app.booking.jobs-enabled=true", "app.booking.scan-delay-ms=250");
+            scheduler.register(com.enjoyrent.booking.job.BookingJobs.class);
+            scheduler.refresh();
+            org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(8))
+                    .until(() -> "EXPIRED".equals(bookings.detail(id, tenant).status()));
+            scheduler.getBean(com.enjoyrent.booking.job.BookingJobs.class).scan();
+        }
+        assertThat(wallet.summary(owner).frozenFen()).isZero();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM operation_event WHERE subject_type='BOOKING' AND subject_id=?
+                  AND action='PAYMENT_TIMEOUT'
+                """, Integer.class, id)).isOne();
+        assertThat(jdbc.queryForObject("""
+                SELECT COUNT(*) FROM operation_event WHERE subject_type='BOOKING' AND subject_id=?
+                  AND action='MQ_TIMEOUT_CHECK'
+                """, Integer.class, id)).isZero();
+    }
+
     /** 每个测试独立构建虚构产权人与一间已审核房源。 */
     @BeforeEach void setup(){jdbc=new JdbcTemplate(source);owner=user("OWNER");tenant=user("TENANT");creator=user("CREATOR");admin=user("ADMIN");verified=insert("INSERT INTO verified_owner(identity_hash,legal_name) VALUES(?,'虚构产权人')",UUID.randomUUID().toString().replace("-","")+"0".repeat(32));jdbc.update("INSERT INTO owner_profile(user_id,verified_owner_id) VALUES(?,?)",owner.userId(),verified);property=insert("INSERT INTO rental_property(owner_user_id,verified_owner_id,rental_mode,address_key,status,published) VALUES(?,?,'ROOM',?,'APPROVED',TRUE)",owner.userId(),verified,UUID.randomUUID().toString().replace("-","")+"0".repeat(32));unit=insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'ROOM_A')",property);snapshot(List.of(unit));}
+
+    /** 推广拆分后的全部写入仍加入调用方事务，异常时合作、帖子、来源、事件和通知一起回滚。 */
+    @Test
+    void promotionWritesRollBackWithCallerTransaction() {
+        Offer request = offer(unit, 2000, 100000);
+        long photo = publicPhoto(creator);
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        assertThatThrownBy(() -> transaction.executeWithoutResult(state -> {
+            Cooperation pending = promotion.offer(request, creator);
+            Cooperation active = promotion.decide(pending.id(), new PromotionContracts.Decision(0, true, "接受报价"), owner);
+            var post = promotion.publish(new PostInput("回滚测试推广", "测试正文", List.of(photo), active.id()), creator);
+            assertThat(promotion.touch(post.id(), tenant)).isTrue();
+            throw new IllegalStateException("模拟外层业务失败");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM cooperation WHERE request_id=?", Long.class,
+                request.requestId().toString())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM community_post WHERE author_user_id=?", Long.class,
+                creator.userId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM promotion_touch WHERE tenant_user_id=?", Long.class,
+                tenant.userId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM operation_event WHERE actor_user_id IN (?,?)", Long.class,
+                creator.userId(), owner.userId())).isZero();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notification WHERE user_id IN (?,?)", Long.class,
+                creator.userId(), owner.userId())).isZero();
+    }
+
+    /** 两个并发相同报价只保存一份合作及一次报价审计，房源锁继续保护幂等检查。 */
+    @Test
+    void concurrentPromotionOffersKeepOneRequest() throws Exception {
+        Offer request = offer(unit, 2000, 100000);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> {
+                start.await();
+                return promotion.offer(request, creator);
+            });
+            var second = pool.submit(() -> {
+                start.await();
+                return promotion.offer(request, creator);
+            });
+            start.countDown();
+            long id = first.get(10, TimeUnit.SECONDS).id();
+            assertThat(second.get(10, TimeUnit.SECONDS).id()).isEqualTo(id);
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM operation_event"
+                    + " WHERE subject_type='COOPERATION' AND subject_id=? AND action='OFFER'", Long.class, id))
+                    .isEqualTo(1);
+        }
+    }
+
+    /** 同一事务先读后锁时必须看到另一事务已经接受的合作，不使用MyBatis第一次读取的缓存。 */
+    @Test
+    void cooperationIsReadAgainAfterPropertyLock() throws Exception {
+        Cooperation pending = promotion.offer(offer(unit, 2000, 100000), creator);
+        var transaction = new org.springframework.transaction.support.TransactionTemplate(transactions);
+        transaction.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_READ_COMMITTED);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            transaction.executeWithoutResult(state -> {
+                assertThat(cooperationService.require(pending.id()).getStatus()).isEqualTo("PENDING");
+                var changed = pool.submit(() -> promotion.decide(pending.id(),
+                        new PromotionContracts.Decision(0, true, "并发接受报价"), owner));
+                try {
+                    changed.get(10, TimeUnit.SECONDS);
+                } catch (Exception exception) {
+                    throw new IllegalStateException(exception);
+                }
+                promotion.lockUnit(unit);
+                assertThat(cooperationService.require(pending.id()).getStatus()).isEqualTo("ACTIVE");
+                assertThat(cooperationService.require(pending.id()).getVersion()).isEqualTo(1);
+            });
+        }
+    }
+
+    @Autowired CooperationService cooperationService;
+
+    /** 跨模块的锁、来源和审计入口必须由外层业务事务调用。 */
+    @Test
+    void promotionMandatoryBoundariesRemainEnforced() {
+        assertThatThrownBy(() -> promotion.lockUnit(unit))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> promotion.source(unit, tenant.userId()))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> promotion.event(owner, "POST", 1, "TEST", "事务边界检查"))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+        assertThatThrownBy(() -> promotion.systemEvent("POST", 1, "TEST", "事务边界检查"))
+                .isInstanceOf(org.springframework.transaction.IllegalTransactionStateException.class);
+    }
 
     /** 独立奖励分别计算服务费，整数分半入边界不会使用浮点数。 */
     @Test void feesRoundPerReward(){assertThat(BusinessRules.fee(2000)).isEqualTo(12);assertThat(BusinessRules.fee(100000)).isEqualTo(600);assertThat(BusinessRules.fee(83)).isZero();assertThat(BusinessRules.fee(84)).isEqualTo(1);}
@@ -224,7 +551,7 @@ class WorkflowPersistenceIT {
     @Test void evidenceOwnershipAndPrivateViewsAreEnforced(){Booking booking=arrived(unit,tenant,2000,100000);Intent intent=leases.create(booking.id(),action(booking.version()),owner);long ownerFile=evidence(owner);status(400,()->leases.confirm(intent.id(),confirm(0,ownerFile),tenant));leases.confirm(intent.id(),confirm(0,ownerFile),owner);assertThat(leases.detail(intent.id(),tenant).ownerEvidence()).isEmpty();assertThat(leases.detail(intent.id(),admin).ownerEvidence()).containsExactly(ownerFile);status(404,()->leases.detail(intent.id(),creator));}
 
     /** 文字咨询按业务上下文推导接收人并幂等发送，第三人不能读取消息。 */
-    @Test void conversationsAndNotificationsArePrivate(){var conversation=support.contact(new com.enjoyrent.support.SupportContracts.Contact("PROPERTY",property),tenant);UUID id=UUID.randomUUID();var message=new com.enjoyrent.support.SupportContracts.Send("请问周末可以看房吗",id);support.send(conversation.id(),message,tenant);support.send(conversation.id(),message,tenant);assertThat(support.messages(conversation.id(),owner,1,10).items()).hasSize(1);status(404,()->support.messages(conversation.id(),creator,1,10));status(409,()->support.send(conversation.id(),new com.enjoyrent.support.SupportContracts.Send("换内容不能复用消息标识",id),tenant));var notice=support.notices(owner,1,10).items().getFirst();status(404,()->support.read(notice.id(),tenant));support.read(notice.id(),owner);assertThat(support.notices(owner,1,10).items().getFirst().readAt()).isNotNull();}
+    @Test void conversationsAndNotificationsArePrivate(){var conversation=support.contact(new com.enjoyrent.support.SupportContracts.Contact("PROPERTY",property),tenant);UUID id=UUID.randomUUID();var message=new com.enjoyrent.support.SupportContracts.Send("请问周末可以看房吗",id);support.send(conversation.id(),message,tenant);support.send(conversation.id(),message,tenant);assertThat(support.messages(conversation.id(),owner,1,10,OWNER).items()).hasSize(1);status(404,()->support.messages(conversation.id(),creator,1,10));status(409,()->support.send(conversation.id(),new com.enjoyrent.support.SupportContracts.Send("换内容不能复用消息标识",id),tenant));var notice=support.notices(owner,1,10,OWNER).items().getFirst();status(404,()->support.read(notice.id(),tenant));support.read(notice.id(),owner,OWNER);assertThat(support.notices(owner,1,10,OWNER).items().getFirst().readAt()).isNotNull();}
 
     /** 个人帖子包括本人下架记录，订单视角与未读始终限定本人，不受管理员或多身份扩权影响。 */
     @Test void userHubAndPerspectivesStayPersonal() {
@@ -242,10 +569,10 @@ class WorkflowPersistenceIT {
         var conversation=support.contact(new com.enjoyrent.support.SupportContracts.Contact("PROPERTY",property),tenant);
         support.send(conversation.id(),new com.enjoyrent.support.SupportContracts.Send("请问周末看房时间",UUID.randomUUID()),tenant);
         support.send(conversation.id(),new com.enjoyrent.support.SupportContracts.Send("可以确认一下吗",UUID.randomUUID()),tenant);
-        assertThat(hub.unread(owner).messages()).isEqualTo(1);
+        assertThat(hub.unread(owner,OWNER).messages()).isEqualTo(1);
         status(404,()->hub.readConversation(conversation.id(),creator));
-        hub.readConversation(conversation.id(),owner);
-        assertThat(hub.unread(owner).messages()).isZero();
+        hub.readConversation(conversation.id(),owner,OWNER);
+        assertThat(hub.unread(owner,OWNER).messages()).isZero();
         jdbc.update("UPDATE property_revision SET snapshot_json=JSON_SET(snapshot_json,'$.units[0].monthlyRentFen',100000) WHERE property_id=?",property);
         jdbc.update("INSERT INTO property_post_favorite(property_id,user_id) VALUES(?,?)",property,tenant.userId());
         assertThat(hub.favorites(tenant,1,12).total()).isEqualTo(1);
@@ -266,13 +593,13 @@ class WorkflowPersistenceIT {
         support.send(first.id(),new com.enjoyrent.support.SupportContracts.Send("较早的留言",UUID.randomUUID()),tenant);
         jdbc.update("UPDATE consultation_message SET created_at=UTC_TIMESTAMP(3)-INTERVAL 1 DAY WHERE conversation_id=?",first.id());
         support.send(second.id(),new com.enjoyrent.support.SupportContracts.Send("最近的看房安排",UUID.randomUUID()),creator);
-        var inbox=support.conversations(owner,1,10);
+        var inbox=support.conversations(owner,1,10,OWNER);
         assertThat(inbox.items()).extracting(item->item.id()).containsExactly(second.id(),first.id());
         assertThat(inbox.items().getFirst().lastMessage()).isEqualTo("最近的看房安排");
         assertThat(inbox.items().getFirst().lastMessageAt()).isNotNull();
         assertThat(support.conversations(tenant,1,10).items()).extracting(item->item.id()).containsExactly(first.id());
         assertThat(support.conversations(admin,1,10).total()).isZero();
-        assertThat(support.conversations(owner,2,1).items()).extracting(item->item.id()).containsExactly(first.id());
+        assertThat(support.conversations(owner,2,1,OWNER).items()).extracting(item->item.id()).containsExactly(first.id());
     }
 
     /** 收藏不能重新公开隐藏帖子，申诉处理禁止自审，数据库拒绝改写操作记录。 */
@@ -293,16 +620,18 @@ class WorkflowPersistenceIT {
     /** 有效预约期间地址和房间结构不能直接改动，普通文字可下架重审，取消后才允许结构变更。 */
     @Test void propertyStructureGuardUsesRealBookingState(){
         long ownership=material(owner,"PROPERTY_OWNERSHIP","PRIVATE"),photo=material(owner,"PUBLIC_IMAGE","PUBLIC");
+        jdbc.update("INSERT INTO owner_housing_application(applicant_user_id,request_id,legal_name,certificate_file_ids_json,certificate_number,property_location,status,reviewer_user_id,reviewed_at) VALUES(?,UUID(),'虚构姓名',JSON_ARRAY(?),'虚构证号','虚构地址甲','APPROVED',?,UTC_TIMESTAMP(3))",
+                owner.userId(),ownership,admin.userId());
         var original=propertyInput("真实结构约束测试","虚构地址甲",10,ownership,photo);
         var propertyView=properties.create(original,owner);propertyView=properties.submit(propertyView.id(),new com.enjoyrent.catalog.dto.CatalogContracts.Version(propertyView.version()),owner);
         propertyView=properties.review(propertyView.id(),new com.enjoyrent.catalog.dto.CatalogContracts.Review(propertyView.version(),true,"虚构产权材料核对通过"),admin);
         propertyView=properties.publish(propertyView.id(),new com.enjoyrent.catalog.dto.CatalogContracts.Publication(propertyView.version(),true),owner);
         Booking booking=create(propertyView.units().getFirst().id(),tenant);long id=propertyView.id(),version=propertyView.version();
-        status(409,()->properties.edit(id,new com.enjoyrent.catalog.dto.CatalogContracts.Edit(version,propertyInput("结构变更","虚构地址乙",20,ownership,photo)),owner));
+        status(409,()->properties.edit(id,new com.enjoyrent.catalog.dto.CatalogContracts.Edit(version,propertyInput("结构变更","虚构地址甲",20,ownership,photo)),owner));
         var edited=properties.edit(id,new com.enjoyrent.catalog.dto.CatalogContracts.Edit(version,propertyInput("仅更新描述标题","虚构地址甲",10,ownership,photo)),owner);
         assertThat(edited.published()).isFalse();assertThat(edited.status()).isEqualTo("DRAFT");
         bookings.cancel(booking.id(),action(booking.version()),owner);
-        var structural=properties.edit(id,new com.enjoyrent.catalog.dto.CatalogContracts.Edit(edited.version(),propertyInput("取消预约后调整结构","虚构地址乙",20,ownership,photo)),owner);
+        var structural=properties.edit(id,new com.enjoyrent.catalog.dto.CatalogContracts.Edit(edited.version(),propertyInput("取消预约后调整结构","虚构地址甲",20,ownership,photo)),owner);
         assertThat(structural.units().getFirst().area()).isEqualByComparingTo("20");
     }
 
@@ -314,6 +643,27 @@ class WorkflowPersistenceIT {
     /** 创建适合业务校验的虚构材料元数据，不访问业务存储。 */
     private long material(BusinessActor actor,String purpose,String visibility){return insert("INSERT INTO file_object(uploader_user_id,storage_key,original_filename,media_type,size_bytes,visibility,purpose,status,sha256) VALUES(?,?,'test.png','image/png',1,?,?,'READY',?)",actor.userId(),"fixture/"+UUID.randomUUID()+".png",visibility,purpose,"0".repeat(64));}
 
+    @Test void tenantIntentScheduleLocatesTheRecordByDeadlineAcrossPages() {
+        var booking = arrived(unit, tenant, 2000, 0);
+        var earlierId = leases.create(booking.id(), action(booking.version()), owner);
+        leases.cancel(earlierId.id(), action(earlierId.version()), tenant);
+        var laterId = leases.create(booking.id(), action(booking.version()), owner);
+        long privateFile = evidence(owner);
+        leases.confirm(laterId.id(), confirm(laterId.version(),privateFile), owner);
+        jdbc.update("UPDATE lease_intent SET deadline=UTC_TIMESTAMP(3)+INTERVAL 2 DAY WHERE id=?", earlierId.id());
+
+        var first = leases.tenantSchedule(tenant, 1, 1, null);
+        assertThat(first.total()).isEqualTo(2);
+        assertThat(first.items().getFirst().id()).isEqualTo(laterId.id());
+        assertThat(first.items().getFirst().home().unitName()).isEqualTo("测试房间");
+        var target = leases.tenantSchedule(tenant, 1, 1, earlierId.id());
+        assertThat(target.page()).isEqualTo(2);
+        assertThat(target.items().getFirst().id()).isEqualTo(earlierId.id());
+        assertThat(leases.tenantSchedule(new BusinessActor(tenant.userId(),Set.of("ROLE_TENANT","ROLE_ADMIN")),
+                1,1,laterId.id()).items().getFirst().ownerEvidence()).isEmpty();
+        status(404, () -> leases.tenantSchedule(admin, 1, 1, laterId.id()));
+    }
+
     /** 外部客户端提交纳秒时间时先规范成数据库毫秒精度，相同请求重试不会被错误判作不同参数。 */
     @Test void timePrecisionIsCanonicalBeforeIdempotency(){Instant expiry=Instant.now().plus(Duration.ofDays(30)).with(java.time.temporal.ChronoField.NANO_OF_SECOND,123456789);Offer offer=new Offer(unit,2000,100000,expiry,UUID.randomUUID());Cooperation c=promotion.offer(offer,creator);assertThat(promotion.offer(offer,creator).id()).isEqualTo(c.id());assertThat(c.expiresAt().getNano()).isEqualTo(123000000);Instant starts=Instant.now().plus(Duration.ofHours(3)).with(java.time.temporal.ChronoField.NANO_OF_SECOND,123456789);Create request=new Create(unit,starts,UUID.randomUUID());Booking booking=bookings.create(request,tenant);assertThat(bookings.create(request,tenant).id()).isEqualTo(booking.id());assertThat(booking.startsAt().getNano()).isEqualTo(123000000);}
 
@@ -322,7 +672,7 @@ class WorkflowPersistenceIT {
     /** 通过JDBC生成测试记录并取回主键。 */
     private long insert(String sql,Object... args){var holder=new org.springframework.jdbc.support.GeneratedKeyHolder();jdbc.update(c->{var p=c.prepareStatement(sql,java.sql.Statement.RETURN_GENERATED_KEYS);for(int i=0;i<args.length;i++)p.setObject(i+1,args[i]);return p;},holder);return Objects.requireNonNull(holder.getKey()).longValue();}
     /** 装入公开最小内容快照，文件服务另有真实验证测试。 */
-    private void snapshot(List<Long> units){String members=units.stream().map(id->"{\"id\":"+id+",\"code\":\"ROOM_A\",\"name\":\"测试房间\",\"area\":20,\"monthlyRentFen\":150000}").collect(java.util.stream.Collectors.joining(","));String data="{\"input\":{\"province\":\"浙江省\",\"city\":\"杭州\",\"district\":\"西湖区\",\"rentalMode\":\"ROOM\",\"title\":\"虚构测试房源\",\"address\":\"虚构私有地址\"},\"units\":["+members+"]}";jdbc.update("INSERT INTO property_revision(property_id,revision_number,snapshot_json) VALUES(?,1,?) ON DUPLICATE KEY UPDATE snapshot_json=VALUES(snapshot_json)",property,data);}
+    private void snapshot(List<Long> units){String members=units.stream().map(id->"{\"id\":"+id+",\"code\":\"ROOM_A\",\"name\":\"测试房间\",\"area\":20,\"monthlyRentFen\":150000}").collect(java.util.stream.Collectors.joining(","));String data="{\"input\":{\"province\":\"浙江省\",\"city\":\"杭州\",\"district\":\"西湖区\",\"rentalMode\":\"ROOM\",\"title\":\"虚构测试房源\",\"address\":\"虚构私有地址\",\"photoFileIds\":["+publicPhoto(owner)+"]},\"units\":["+members+"]}";jdbc.update("INSERT INTO property_revision(property_id,revision_number,snapshot_json) VALUES(?,1,?) ON DUPLICATE KEY UPDATE snapshot_json=VALUES(snapshot_json)",property,data);}
     /** 生成毫秒精度报价，避免数据库时间截断造成测试差异。 */
     private Offer offer(long unit,long arrival,long deal){return new Offer(unit,arrival,deal,Instant.now().plus(Duration.ofDays(30)).truncatedTo(java.time.temporal.ChronoUnit.MILLIS),UUID.randomUUID());}
     /** 为一个出租对象接受合作并发布卡片。 */
@@ -349,10 +699,10 @@ class WorkflowPersistenceIT {
     private void status(int code,org.assertj.core.api.ThrowableAssert.ThrowingCallable call){assertThatThrownBy(call).isInstanceOfSatisfying(ResponseStatusException.class,e->assertThat(e.getStatusCode().value()).isEqualTo(code));}
 
     /** 纯数据库工作流测试配置，复用资金组件并增加领域服务与真实文件映射。 */
-    @org.springframework.boot.test.context.TestConfiguration @Import({BusinessStore.class,com.enjoyrent.support.UserHubService.class,DiscoveryService.class,PromotionService.class,FileReferenceValidator.class,DepositService.class,BookingService.class,LeaseService.class,RewardService.class,com.enjoyrent.booking.service.ContractService.class,com.enjoyrent.booking.service.RentService.class,com.enjoyrent.support.SupportService.class,com.enjoyrent.catalog.service.PropertyService.class,com.enjoyrent.owner.service.ReviewAuditService.class})
-    static class Config extends WalletPersistenceIT.Config {
+    @org.springframework.boot.test.context.TestConfiguration @Import({BusinessStore.class,com.enjoyrent.support.UserHubService.class,com.enjoyrent.promotion.PromotionMapperTestConfiguration.class,CooperationService.class,CommunityPostService.class,CreatorWorkspaceService.class,CreatorManagementService.class,PromotionSourceService.class,PromotionContextService.class,PromotionEventService.class,DiscoveryService.class,PromotionService.class,FileReferenceValidator.class,DepositService.class,BookingService.class,LeaseService.class,RewardService.class,com.enjoyrent.booking.service.ContractService.class,com.enjoyrent.booking.service.RentService.class,com.enjoyrent.support.SupportService.class,com.enjoyrent.catalog.service.PropertyService.class,com.enjoyrent.catalog.PropertyDirectCacheTestConfig.class,com.enjoyrent.owner.service.ReviewAuditService.class})
+    public static class Config extends WalletPersistenceIT.Config {
         /** 创建装入全部正式增量SQL的独立测试库。 */
-        @Override @Bean(destroyMethod="close") WalletTestDatabase database() throws Exception{return new WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","create_promotion_tables.sql","create_discovery_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql","create_property_post_tables.sql","create_social_notification_tables.sql");}
+        @Override @Bean(destroyMethod="close") WalletTestDatabase database() throws Exception{return new WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","create_promotion_tables.sql","create_discovery_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql","create_property_post_tables.sql","create_social_notification_tables.sql","create_post_comment_tables.sql","create_post_share_tables.sql");}
         /** 为工作流注册真实MyBatis映射，仍不扫描或启动Web组件。 */
         @Override @Bean SqlSessionFactory factory(DataSource source) throws Exception {var factory=new MybatisSqlSessionFactoryBean();factory.setDataSource(source);var config=new MybatisConfiguration();config.setMapUnderscoreToCamelCase(true);for(Class<?> type:List.of(WalletAccountMapper.class,WalletLedgerMapper.class,WalletReservationMapper.class,FileObjectMapper.class,com.enjoyrent.catalog.mapper.PropertyMapper.class,com.enjoyrent.catalog.mapper.PropertyRevisionMapper.class,com.enjoyrent.catalog.mapper.RentalUnitMapper.class,com.enjoyrent.owner.mapper.OwnerApplicationMapper.class,com.enjoyrent.owner.mapper.ReviewEventMapper.class))config.addMapper(type);factory.setConfiguration(config);return factory.getObject();}
         /** 注册真实房源状态映射。 */
@@ -370,6 +720,10 @@ class WorkflowPersistenceIT {
         /** 使用正式JSON实现处理持久化快照。 */
         @Bean ObjectMapper json(){return new ObjectMapper();}
         /** 为领域SQL组件注册同一个事务数据源。 */
+        @Bean com.enjoyrent.booking.mq.BookingOutbox bookingOutbox(JdbcTemplate jdbc) {
+            return new com.enjoyrent.booking.mq.BookingOutbox(jdbc);
+        }
+        /** 为领域查询和发件箱使用同一个事务数据源。 */
         @Bean JdbcTemplate jdbc(DataSource source){return new JdbcTemplate(source);}
     }
 }

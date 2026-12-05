@@ -19,7 +19,7 @@ import java.net.http.*;
 import java.util.*;
 import static org.assertj.core.api.Assertions.*;
 
-/** 推广资金真实HTTP验收，在独立随机数据库中验证模拟充值、幂等确认、业务预留和权限。会临时启动随机本机端口后端，仅在用户明确批准后显式运行，结束关闭后端并清理测试库与认证状态。 */
+/** 推广资金的真实 HTTP 验收，在独立随机数据库中验证模拟充值、幂等确认、业务预留和权限。使用随机本机端口启动临时后端，结束后关闭并清理测试库与认证状态。 */
 @SpringBootTest(webEnvironment=SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(WalletLiveIT.Config.class) @ActiveProfiles("demo")
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)

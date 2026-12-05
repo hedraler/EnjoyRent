@@ -1,7 +1,21 @@
 import { ApiError, refreshTokens, saveTokens, storedTokens } from './api'
 
 /** 本人参与的文字会话，只包含对方公开昵称和当前上下文内的最近消息摘要。 */
+export interface ChatContext {
+  type: 'PROPERTY' | 'POST' | 'COOPERATION'
+  id: number
+}
+export interface ChatParty {
+  userId: number
+  chatScope: 'PERSONAL' | 'OWNER'
+  hasCreatorRole: boolean
+  hasOwnerRole: boolean
+}
 export interface Conversation {
+  self?: ChatParty
+  other?: ChatParty
+  contexts?: ChatContext[]
+  unread?: boolean
   id: number
   otherUserId: number
   contextType: string
@@ -16,6 +30,9 @@ export interface ConversationMessage {
   senderUserId: number
   body: string
   createdAt: string
+  context?: ChatContext | null
+  kind?: 'TEXT' | 'POST_SHARE'
+  sharedPost?: import('./sharing').SharedPost | null
 }
 
 export interface ConversationEvent {
@@ -35,7 +52,12 @@ interface Callbacks {
 }
 
 interface PendingMessage {
-  frame: { type: 'SEND_MESSAGE'; requestId: string; conversationId: number; body: string }
+  frame: {
+    type: 'SEND_MESSAGE'
+    requestId: string
+    conversationId: number
+    body: string
+  }
   resolve: (message: ConversationMessage) => void
   reject: (error: Error) => void
   timer: ReturnType<typeof setTimeout>
@@ -56,7 +78,10 @@ export class ConversationSocket {
   private heartbeatTimer?: ReturnType<typeof setInterval>
   private pending = new Map<string, PendingMessage>()
 
-  constructor(private callbacks: Callbacks) {}
+  constructor(
+    private callbacks: Callbacks,
+    private workspace: import('./chat-workspace').ChatWorkspace = 'PERSONAL',
+  ) {}
 
   /** 绑定当前账号并建立同源WebSocket，凭证通过首条AUTH消息提交。 */
   start() {
@@ -90,7 +115,12 @@ export class ConversationSocket {
       return Promise.reject(new ApiError(409, '该消息正在等待确认'))
     }
     return new Promise((resolve, reject) => {
-      const frame = { type: 'SEND_MESSAGE' as const, conversationId, body, requestId }
+      const frame = {
+        type: 'SEND_MESSAGE' as const,
+        conversationId,
+        body,
+        requestId,
+      }
       const timer = setTimeout(() => {
         this.reject(requestId, new ApiError(0, '消息暂未确认，请点击重试'))
       }, 15000)
@@ -117,7 +147,8 @@ export class ConversationSocket {
       if (socket === this.socket) socket.close()
     }, 10000)
     socket.onopen = () => {
-      if (socket === this.socket) this.transmit({ type: 'AUTH', accessToken: this.access })
+      if (socket === this.socket)
+        this.transmit({ type: 'AUTH', accessToken: this.access, workspace: this.workspace })
     }
     socket.onmessage = (event) => {
       if (socket === this.socket && !this.stopped) this.receive(event.data)
@@ -174,7 +205,11 @@ export class ConversationSocket {
     }
     if ((event.type === 'MESSAGE_ACK' || event.type === 'NEW_MESSAGE') && event.requestId && event.message) {
       const pending = this.pending.get(event.requestId)
-      if (pending) {
+      if (
+        pending &&
+        pending.frame.conversationId === event.conversationId &&
+        event.message.senderUserId === this.ownerId
+      ) {
         clearTimeout(pending.timer)
         this.pending.delete(event.requestId)
         pending.resolve(event.message)
@@ -186,6 +221,11 @@ export class ConversationSocket {
   /** 仅在访问凭证失效时复用跨标签页刷新机制，网络故障使用指数退避重连。 */
   private async disconnected(code: number) {
     this.callbacks.state('reconnecting')
+    if (code === 4004) {
+      this.stop()
+      this.callbacks.error('当前账号无权使用这个聊天工作区')
+      return
+    }
     if (code === 4003) {
       if (storedTokens()?.accessToken === this.access) saveTokens(null)
       if (!storedTokens() || storedTokens()?.user.id !== this.ownerId) {

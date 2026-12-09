@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Predicate;
 import lombok.RequiredArgsConstructor;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,10 +20,11 @@ import tools.jackson.databind.ObjectMapper;
 /** Messages carry a stable reference. Each independent subscriber reads the committed source fact. */
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name="app.phase3.enabled", havingValue="true")
+@ConditionalOnExpression("${app.phase3.enabled:false} or ${app.phase4.enabled:false}")
 public class DomainOutbox {
     public enum Channel {
-        SOCIAL("enjoy-rent-social-events"), POST("enjoy-rent-post-events"), WORKFLOW("enjoy-rent-workflow-due");
+        SOCIAL("enjoy-rent-social-events"), POST("enjoy-rent-post-events"), WORKFLOW("enjoy-rent-workflow-due"),
+        CONVERSATION("enjoy-rent-conversation-events"), WORKSPACE("enjoy-rent-workspace-events");
         final String defaultTopic;
         Channel(String defaultTopic) { this.defaultTopic = defaultTopic; }
     }
@@ -40,7 +41,8 @@ public class DomainOutbox {
     private final Environment env;
 
     public String topic(Channel channel) {
-        return env.getProperty("app.phase3.topic." + channel.name().toLowerCase(java.util.Locale.ROOT), channel.defaultTopic);
+        String prefix = channel == Channel.CONVERSATION || channel == Channel.WORKSPACE ? "app.phase4.topic." : "app.phase3.topic.";
+        return env.getProperty(prefix + channel.name().toLowerCase(java.util.Locale.ROOT), channel.defaultTopic);
     }
 
     @Transactional(propagation=Propagation.MANDATORY)
@@ -82,9 +84,12 @@ public class DomainOutbox {
     List<Pointer> pending(long after, long high, Instant horizon) {
         return jdbc.query("""
                 SELECT id,event_id FROM domain_event_outbox WHERE status='PENDING' AND schema_version=1
-                AND delivery_channel IN ('SOCIAL','POST','WORKFLOW') AND (deliver_at IS NULL OR deliver_at<=?)
+                AND ((? AND delivery_channel IN ('SOCIAL','POST','WORKFLOW')) OR
+                     (? AND delivery_channel IN ('CONVERSATION','WORKSPACE'))) AND (deliver_at IS NULL OR deliver_at<=?)
                 AND id>? AND id<=? ORDER BY id LIMIT 64
-                """,(rs,n) -> new Pointer(rs.getLong("id"),rs.getString("event_id")), Timestamp.from(horizon), after, high);
+                """,(rs,n) -> new Pointer(rs.getLong("id"),rs.getString("event_id")),
+                env.getProperty("app.phase3.enabled",Boolean.class,false),env.getProperty("app.phase4.enabled",Boolean.class,false),
+                Timestamp.from(horizon), after, high);
     }
 
     void sent(String key) {

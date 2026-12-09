@@ -16,9 +16,12 @@ public final class ContractContracts {
     /** 租客确认当前展示的合同版本和内容，不能提交自定义签名。 */
     public record Sign(@Min(0) long version,@NotBlank @Pattern(regexp="[a-f0-9]{64}") String bodySha256) { }
     /** 可选抵扣预期用于拦截确认页与实际托管状态变化，金额和抵扣资格始终由服务端计算。 */
-    public record Pay(@NotNull UUID requestId, Boolean expectedDepositCredit) {
+    public record Pay(@NotNull UUID requestId, Boolean expectedDepositCredit, @Positive Long couponId,
+                      @PositiveOrZero Long expectedPaidFen) {
         /** 兼容只提供幂等标识的既有调用方。 */
-        public Pay(UUID requestId) { this(requestId,null); }
+        public Pay(UUID requestId) { this(requestId,null,null,null); }
+        /** 兼容仅确认预约款抵扣的既有调用方。 */
+        public Pay(UUID requestId,Boolean expectedDepositCredit) { this(requestId,expectedDepositCredit,null,null); }
     }
     /** 合同签名、条款及状态快照，仅参与双方和管理员可读。结束日期为不含当天的区间右端。 */
     public record Contract(long id,long intentId,long bookingId,long unitId,long ownerUserId,long tenantUserId,
@@ -28,5 +31,12 @@ public final class ContractContracts {
                            String tenantSignature,long availableCreditFen,List<Bill> bills,OrderHome home) { }
     /** 分期账单及已支付金额，预约款抵扣只作用于首期，结束日期为不含当天。 */
     public record Bill(long id,int periodNo,LocalDate periodStart,LocalDate periodEnd,Instant dueAt,
-                       long amountFen,String status,Instant paidAt,long creditFen,long paidFen,Long paymentId) { }
+                       long amountFen,String status,Instant paidAt,long creditFen,long paidFen,Long paymentId,
+                       Long couponId,long couponDiscountFen) {
+        /** 既有无券账单的优惠额为零。 */
+        public Bill(long id,int periodNo,LocalDate periodStart,LocalDate periodEnd,Instant dueAt,long amountFen,
+                    String status,Instant paidAt,long creditFen,long paidFen,Long paymentId) {
+            this(id,periodNo,periodStart,periodEnd,dueAt,amountFen,status,paidAt,creditFen,paidFen,paymentId,null,0);
+        }
+    }
 }

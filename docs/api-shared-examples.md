@@ -779,10 +779,12 @@ HTTP `200 OK`。示例合同租期两个月、月付，因此返回全部两期�
 | `status` | string | 否 | 账单状态：`PENDING` 待付款，`PAID` 已付款，`CANCELLED` 已取消 |
 | `paidAt` | string<date-time> | 是 | 本期实际完成模拟付款的时间；未付款时为 `null` |
 | `creditFen` | integer | 否 | 该期实际使用的预约款抵扣额，单位分；无付款记录时为 `0`，预约款仅用于首期 |
-| `paidFen` | integer | 否 | 该期扣除预约款后实际支付的金额，单位分；无付款记录时为 `0` |
+| `couponId` | integer | 是 | 本期付款实际核销的租客券 ID。未核销时为 `null` |
+| `couponDiscountFen` | integer | 否 | 本期付款实际使用的优惠券金额。历史无券付款为 `0` |
+| `paidFen` | integer | 否 | 扣除预约款和优惠券后的实际支付金额，单位分。无付款记录时为 `0` |
 | `paymentId` | integer | 是 | 关联的租金付款记录 ID；尚无付款记录时为 `null` |
 
-例如首期成功使用 `5000` 分预约款抵扣后，该期为 `amountFen=300000`、`creditFen=5000`、`paidFen=295000`，满足 `amountFen = creditFen + paidFen`。未付款账单的 `creditFen`、`paidFen` 都为 `0`，此时不能用两者之和判断应付金额。
+已付款记录满足 `amountFen = creditFen + couponDiscountFen + paidFen`。原额 300000 分的首期账单抵扣 5000 分预约款后，无券实付 295000 分，另用 20000 分券则实付 275000 分。未付款时这三个实付、抵扣字段均为零。可用券查询与付款请求字段见[房东优惠券](owner-coupons.md)。
 
 | 合同 `status` | 含义 |
 | --- | --- |

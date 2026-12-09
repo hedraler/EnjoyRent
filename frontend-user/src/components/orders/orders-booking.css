@@ -406,8 +406,7 @@
   font-size: 18px;
 }
 .ob .ob-primary,
-.ob .ob-secondary,
-.ob-unit-search button {
+.ob .ob-secondary {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -425,8 +424,7 @@
   background: #2e6244;
   color: white;
 }
-.ob .ob-secondary,
-.ob-unit-search button {
+.ob .ob-secondary {
   background: white;
   color: #426552;
   border: 1px solid #c6d5c9;
@@ -655,11 +653,6 @@
   font-weight: 400;
   min-height: 65px;
   resize: vertical;
-}
-.ob-unit-search {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
 }
 .ob-unit-picker {
   min-width: 0;

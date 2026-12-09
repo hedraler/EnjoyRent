@@ -18,7 +18,6 @@ const props = defineProps<{
   size: number
   selected?: number
   filters: IntentFilters
-  keyword: string
   disabled: boolean
   loading: boolean
 }>()
@@ -26,7 +25,6 @@ const emit = defineEmits<{
   select: [id: number]
   page: [page: number]
   filters: [filters: IntentFilters]
-  search: [text: string]
   clear: []
 }>()
 const picker = ref<FilterKind | null>(null)
@@ -41,16 +39,6 @@ function apply(kind: FilterKind, option: IntentOption | null) {
       <h2>意向记录</h2>
       <small>{{ loading ? '读取中' : total + ' 笔' }}</small>
     </header>
-    <label class="oi-search"
-      ><OutlineIcon name="search" :size="16" /><input
-        type="search"
-        aria-label="查找房源或意向号"
-        placeholder="查找房源或意向号"
-        maxlength="100"
-        :disabled="disabled"
-        :value="keyword"
-        @input="emit('search', ($event.target as HTMLInputElement).value)"
-    /></label>
     <div class="oi-filters">
       <div v-for="(label, kind) in filterNames" :key="kind" :class="{ chosen: filters[kind] }">
         <button

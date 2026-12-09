@@ -131,45 +131,6 @@
   align-items: center;
   gap: 12px;
 }
-.creator-app .cm-search {
-  height: 38px;
-  width: 280px;
-  border: 1px solid var(--theme-border, #dfe7e1);
-  border-radius: 7px;
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  padding: 0 11px;
-  background: var(--theme-surface, #fff);
-  color: var(--theme-muted, #81978a);
-  margin: 0;
-  min-width: 0;
-}
-.creator-app .cm-search:focus-within {
-  border-color: var(--theme-accent, #147d73);
-}
-.creator-app .cm-search button {
-  display: grid;
-  place-items: center;
-  color: var(--theme-muted, #81978a);
-  flex: none;
-}
-.creator-app .cm-search input {
-  border: 0;
-  border-radius: 0;
-  width: 100%;
-  min-width: 0;
-  font-size: 12px;
-  background: transparent;
-  padding: 6px 0;
-  color: var(--theme-text, #3d5548);
-  box-shadow: none;
-  height: auto;
-}
-.creator-app .cm-search input::placeholder {
-  color: var(--theme-muted, #899b8e);
-}
 .creator-app .cm-page select {
   height: 38px;
   min-height: 0;
@@ -635,9 +596,6 @@
 }
 .creator-app .cm-rewards-page .cm-tabs {
   gap: 22px;
-}
-.creator-app .cm-rewards-page .cm-search {
-  width: 190px;
 }
 .creator-app .cm-balance {
   border: 1px solid var(--theme-border, #dce8df);
@@ -1116,9 +1074,6 @@
   .creator-app .cm-rewards-page .cm-toolbar-controls {
     padding: 10px 0;
     margin-left: auto;
-  }
-  .creator-app .cm-rewards-page .cm-search {
-    width: 165px;
   }
   .creator-app .cm-rewards-page .cm-tabs {
     gap: 17px;

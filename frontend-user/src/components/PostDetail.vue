@@ -16,6 +16,7 @@ import FollowButton from './FollowButton.vue'
 import { rememberView, viewerScope } from '../browsing'
 import { unitPath } from '../unit-details'
 const props = defineProps<{ id: number }>()
+const emit = defineEmits<{ returnToUnit: [] }>()
 const route = useRoute()
 const router = useRouter(),
   item = ref<Post | null>(null),
@@ -90,7 +91,10 @@ async function card() {
   error.value = ''
   try {
     await post(`/api/posts/${props.id}/touch`, {})
-    if (alive) await router.push(unitPath(item.value.propertyId, item.value.unitId))
+    if (!alive) return
+    const target = unitPath(item.value.propertyId, item.value.unitId)
+    if (route.fullPath === target) emit('returnToUnit')
+    else await router.push(target)
   } catch (e) {
     if (alive) error.value = (e as Error).message
   } finally {
@@ -142,6 +146,7 @@ onBeforeUnmount(() => {
       <header>
         <UserAvatar
           :user-id="item.authorUserId"
+          :photo-file-id="author?.avatarFileId"
           :name="author?.username || author?.displayName || `用户${item.authorUserId}`"
         /><RouterLink :to="workspacePath(workspaceOf(route), '/users/' + item.authorUserId)" class="post-author-name">{{
           author?.username || author?.displayName || `用户 #${item.authorUserId}`

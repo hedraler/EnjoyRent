@@ -416,6 +416,11 @@ html[data-theme='dark'] .share-avatar:not(.share-more) {
 .share-picker-dialog::backdrop {
   background: #0005;
 }
+@media (max-width: 700px) {
+  .post-share-popup { max-width: calc(100vw - 24px); }
+  .share-picker-dialog { width: calc(100vw - 20px); height: calc(100dvh - 24px); }
+  .share-picker-dialog .share-fast-row > div { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .share-picker-header {
   flex: 0 0 auto;
   min-height: 76px;
@@ -456,25 +461,6 @@ html[data-theme='dark'] .share-avatar:not(.share-more) {
   background: var(--theme-action, #147d73);
   font-size: 12px;
   font-style: normal;
-}
-.share-search {
-  display: flex;
-  gap: 10px;
-  padding: 12px 26px;
-  flex: 0 0 auto;
-}
-.share-search input {
-  min-width: 0;
-  flex: 1;
-  border: 0;
-  border-radius: 9px;
-  background: var(--theme-raised, #f5f6f4);
-  font-size: 13px;
-}
-.share-search button {
-  min-height: 34px;
-  padding: 6px 14px;
-  font-size: 13px;
 }
 .share-recipient-list {
   min-height: 100px;

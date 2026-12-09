@@ -281,7 +281,7 @@ test('内容管理显示三种封面，授权与发布状态分离，并保留�
   expect(state.errors).toEqual([])
 })
 
-test('内容列表失败可重试，筛选与搜索重置分页', async ({ page }) => {
+test('内容列表失败可重试，筛选重置分页', async ({ page }) => {
   const state = await fixture(page, { many: true, failContent: true })
   await page.goto('/creator/posts')
   await expect(page.getByRole('alert')).toContainText('服务暂不可用')
@@ -289,15 +289,9 @@ test('内容列表失败可重试，筛选与搜索重置分页', async ({ page 
   await expect(page.locator('.cm-content-table tbody tr')).toHaveCount(8)
   await page.getByRole('button', { name: '下一页', exact: true }).click()
   await expect(page.locator('.cm-pagination')).toContainText('第 2 / 3 页')
-  await page.getByLabel('搜索标题、帖子编号').fill('阳光')
-  await page.getByLabel('搜索标题、帖子编号').press('Enter')
-  await expect(page.locator('.cm-pagination')).toContainText('第 1 / 1 页')
-  expect(
-    state.calls
-      .filter((x) => x.path === '/api/creator/content')
-      .at(-1)
-      ?.query.get('keyword'),
-  ).toBe('阳光')
+  await page.getByLabel('内容类型', { exact: true }).selectOption('normal')
+  await expect(page.locator('.cm-pagination')).toContainText('第 1 /')
+  expect(state.calls.filter(x => x.path === '/api/creator/content').at(-1)?.query.has('keyword')).toBe(false)
   expect(state.errors).toEqual([])
 })
 
@@ -378,7 +372,7 @@ test('收益汇总、净额、冲正与详情异议操作', async ({ page }) => 
   expect(state.errors).toEqual([])
 })
 
-test('钱包按本人分录显示正负变化与操作后余额，支持搜索、业务预留及奖励跳转', async ({ page }) => {
+test('钱包按本人分录显示正负变化与操作后余额，支持业务预留及奖励跳转', async ({ page }) => {
   const state = await fixture(page)
   await page.setViewportSize({ width: 1600, height: 1040 })
   await page.goto('/creator/wallet')
@@ -389,10 +383,8 @@ test('钱包按本人分录显示正负变化与操作后余额，支持搜索�
   await page.getByRole('button', { name: '业务预留', exact: true }).click()
   await expect(page.getByRole('heading', { name: '暂无业务预留' })).toBeVisible()
   await page.getByRole('button', { name: '资金流水', exact: true }).click()
-  await page.getByLabel('搜索流水号、关联业务').fill('REVERSE')
-  await page.getByLabel('搜索流水号、关联业务').press('Enter')
-  await expect(page.locator('.cm-wallet-table tbody tr')).toHaveCount(1)
-  await page.getByRole('button', { name: '详情', exact: true }).click()
+  await expect(page.locator('.cm-wallet-table tbody tr')).toHaveCount(5)
+  await page.locator('.cm-wallet-table tbody tr').filter({ has: page.locator('.cm-red') }).getByRole('button', { name: '详情' }).click()
   await expect(page.getByRole('dialog')).toContainText('原结算记录保留')
   await page.getByRole('link', { name: '查看关联奖励' }).click()
   await expect(page.getByRole('dialog', { name: '收益详情', exact: true })).toBeVisible()
@@ -472,4 +464,21 @@ test('从后续合作页进入发布时，自动找到目标授权且不错误�
   await page.goto('/creator/publish?cooperationId=3')
   await expect(page.getByLabel('关联推广房源', { exact: true })).toHaveValue('3')
   expect(queried).toEqual([1, 2])
+})
+
+test('工作台旧链接在桌面和窄屏只应用结构化条件', async ({ page }) => {
+  const state = await fixture(page)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({width,height:900})
+    for (const path of ['posts','cooperations','rewards','wallet']) {
+      await page.goto(`/creator/${path}?q=旧词&keyword=旧词`)
+      await expect(page.locator('.cm-sheet')).toHaveAttribute('aria-busy','false')
+      await expect(page.locator('[role="search"], input[type="search"]')).toHaveCount(0)
+      expect(new URL(page.url()).pathname).toBe('/creator/'+path)
+    }
+    await page.goto('/creator/posts')
+    await page.getByLabel('内容类型',{exact:true}).selectOption('normal')
+    await expect.poll(() => state.calls.filter(x=>x.path.endsWith('/content')).at(-1)?.query.get('kind')).toBe('normal')
+  }
+  expect(state.calls.every(x=>!x.query.has('q') && !x.query.has('keyword'))).toBe(true)
 })

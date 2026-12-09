@@ -2,7 +2,6 @@
 import type { Region } from '../location'
 
 export interface FindFilters extends Region {
-  q: string
   rentalMode: string
   minRent: string
   maxRent: string
@@ -15,8 +14,8 @@ import RegionPicker from './RegionPicker.vue'
 import { rentalModeName } from '../types'
 
 const form = defineModel<FindFilters>({ required: true })
-const props = defineProps<{ busy: boolean; locating: boolean }>()
-const emit = defineEmits<{ edit: []; search: []; locate: []; reset: [] }>()
+const props = defineProps<{ locating: boolean }>()
+const emit = defineEmits<{ edit: []; apply: []; locate: []; reset: [] }>()
 type Menu = 'region' | 'rent'
 const menu = ref<Menu | null>(null)
 const menuForm = ref<HTMLFormElement | null>(null)
@@ -61,7 +60,7 @@ async function toggleMenu(kind: Menu, event: MouseEvent, focusDistrict = false) 
 function applyMenu() {
   form.value = { ...form.value, ...(menu.value === 'region' ? draftRegion.value : draftRent.value) }
   closeMenu(true)
-  emit('search')
+  emit('apply')
 }
 function clearRent() {
   draftRent.value = { minRent: '', maxRent: '' }
@@ -102,17 +101,6 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
-      <form class="find-search" role="search" aria-label="搜索推广房源" @submit.prevent="emit('search')">
-        <OutlineIcon name="search" :size="19" />
-        <input
-          v-model="form.q"
-          aria-label="帖子关键词"
-          maxlength="100"
-          placeholder="搜索房源标题、居住亮点"
-          @input="emit('edit')"
-        />
-        <button :disabled="busy" aria-label="搜索房源">搜索</button>
-      </form>
     </div>
     <div class="find-band" role="group" aria-label="房源筛选">
       <span class="find-filter-name"><OutlineIcon name="filter" :size="18" />筛选</span>
@@ -132,7 +120,7 @@ onBeforeUnmount(() => {
       <label class="find-pick find-mode">
         <span>租赁方式</span><b aria-hidden="true">{{ rentalModeName[form.rentalMode] || '不限' }}</b>
         <OutlineIcon name="chevron" :size="13" />
-        <select v-model="form.rentalMode" aria-label="租赁方式" @change="emit('search')">
+        <select v-model="form.rentalMode" aria-label="租赁方式" @change="emit('apply')">
           <option value="">不限</option>
           <option value="WHOLE">整租</option>
           <option value="ROOM">分间</option>

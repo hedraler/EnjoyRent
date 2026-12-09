@@ -19,21 +19,33 @@ public class UserHomeService {
     private final BusinessStore db;
     private final ObjectMapper json;
     private static final String AUTHOR=" JOIN app_user u ON u.id=p.author_user_id LEFT JOIN user_profile a ON a.user_id=u.id ";
-    private static final String SELECT="SELECT p.*,u.username,COALESCE(a.display_name,u.username) display_name,COALESCE(a.bio,'') bio,"
+    private static final String SELECT="SELECT p.*,u.username,COALESCE(a.display_name,u.username) display_name,COALESCE(a.bio,'') bio,a.avatar_file_id,"
         +"(SELECT COUNT(*) FROM community_post_like l WHERE l.post_id=p.id) like_count,"
         +"EXISTS(SELECT 1 FROM community_post_like l WHERE l.post_id=p.id AND l.user_id=?) liked";
 
     /** 公开读取用户展示资料与实时关注数，停用用户不提供主页。 */
     public Home home(long id){
-        Row row=db.one("SELECT u.id,u.username,COALESCE(p.display_name,u.username) display_name,COALESCE(p.bio,'') bio FROM app_user u LEFT JOIN user_profile p ON p.user_id=u.id WHERE u.id=? AND u.enabled=TRUE",id);
-        if(row==null)throw missing();
+        return home(id,true);
+    }
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private io.micrometer.core.instrument.MeterRegistry metrics;
+    private Home home(long id,boolean countLookup){
+        Row row=db.one("""
+                SELECT u.id,u.enabled,u.username,u.created_at,COALESCE(p.display_name,u.username) display_name,
+                       COALESCE(p.bio,'') bio,p.avatar_file_id FROM app_user u LEFT JOIN user_profile p ON p.user_id=u.id WHERE u.id=?
+                """,id);
+        boolean available=row!=null && row.number("enabled")!=0;
+        if (countLookup && metrics!=null) metrics.counter("enjoyrent.user.home.lookup","result",
+                row==null?"missing":available?"found":"disabled").increment();
+        if(!available)throw missing();
         long following=db.count("SELECT COUNT(*) FROM user_follow f JOIN app_user u ON u.id=f.followed_user_id AND u.enabled=TRUE WHERE f.follower_user_id=?",id);
         long followers=db.count("SELECT COUNT(*) FROM user_follow f JOIN app_user u ON u.id=f.follower_user_id AND u.enabled=TRUE WHERE f.followed_user_id=?",id);
-        return new Home(id,row.text("username"),row.text("display_name"),row.text("bio"),following,followers);
+        int years=MembershipAge.at(row.time("created_at"),java.time.Instant.now()).years();
+        return new Home(id,row.text("username"),row.text("display_name"),row.text("bio"),following,followers,row.nullable("avatar_file_id"),years);
     }
     /** 他人主页仅返回公开帖子及经验证访问者的点赞状态。 */
     public PageResult<HomePost> posts(long id,Long viewer,int page,int size){
-        home(id);
+        home(id,false);
         return page(" FROM community_post p"+AUTHOR+" WHERE p.author_user_id=? AND p.status='PUBLIC' AND u.enabled=TRUE",new Object[]{id},"p.id DESC",viewer,page,size);
     }
     /** 本人帖子包括下架记录，账号身份只取JWT，不接受其他作者ID。 */
@@ -53,6 +65,6 @@ public class UserHomeService {
     /** 将数据库记录转换为卡片，不附带私有认证资料或登录权限。 */
     private HomePost card(Row row){
         var photos=new ArrayList<Long>();for(var photo:json.readTree(row.text("photo_ids_json")))photos.add(photo.asLong());
-        return new HomePost(row.number("id"),new Author(row.number("author_user_id"),row.text("username"),row.text("display_name"),row.text("bio")),row.text("title"),row.text("body"),photos,row.nullable("cooperation_id")!=null,row.text("status"),row.number("version"),row.number("like_count"),row.number("liked")!=0);
+        return new HomePost(row.number("id"),new Author(row.number("author_user_id"),row.text("username"),row.text("display_name"),row.text("bio"),row.nullable("avatar_file_id")),row.text("title"),row.text("body"),photos,row.nullable("cooperation_id")!=null,row.text("status"),row.number("version"),row.number("like_count"),row.number("liked")!=0);
     }
 }

@@ -23,6 +23,8 @@ import { localTime } from '../types'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import NoticeProperty from '../components/NoticeProperty.vue'
 import NoticeTotal from '../components/NoticeTotal.vue'
+import BillCouponChoice from '../components/BillCouponChoice.vue'
+import { useBillCoupons } from '../use-bill-coupons'
 
 const route = useRoute(),
   router = useRouter()
@@ -76,8 +78,10 @@ const mayPayBill = computed(
     canPayBill(contract.value, bill.value, user.value?.id ?? 0, !!letter.value?.paymentsEnabled, now.value),
 )
 const credit = computed(() => (contract.value && bill.value ? billCredit(contract.value, bill.value) : 0))
+const {options,couponId,needsOptions,discount,couponsBusy,couponError,refreshOptions} =
+  useBillCoupons(bill,credit,computed(()=>allowed.value && kind.value==='bill' && mayPayBill.value))
 const net = computed(() =>
-  !bill.value ? 0 : bill.value.status === 'PAID' ? bill.value.paidFen : bill.value.amountFen - credit.value,
+  !bill.value ? 0 : bill.value.status === 'PAID' ? bill.value.paidFen : bill.value.amountFen - credit.value - discount.value,
 )
 const first = computed(() => contract.value && firstBill(contract.value))
 const closedContract = computed(
@@ -188,14 +192,16 @@ async function act(action: 'booking' | 'sign' | 'bill' | 'code') {
       kind.value === 'bill' &&
       c &&
       b &&
+      !couponsBusy.value && !couponError.value &&
       canPayBill(c, b, user.value?.id ?? 0, current.paymentsEnabled, Date.now())
     ) {
       if (!requests.has(b.id)) requests.set(b.id, crypto.randomUUID())
-      current.contract = await payRentBill(b.id, requests.get(b.id)!, credit.value > 0)
+      current.contract = await payRentBill(b.id, requests.get(b.id)!, credit.value > 0, couponId.value || undefined, net.value)
       outcome.value = '本期租金已模拟支付。'
     }
   } catch (e) {
     actionError.value = (e as Error).message
+    if(action==='bill') refreshOptions.value++
   } finally {
     await reload()
     busy.value = false
@@ -305,10 +311,11 @@ onMounted(() => {
                 <dt>本期租金</dt>
                 <dd>{{ amount(bill.amountFen) }}</dd>
               </div>
-              <div v-if="credit">
+              <div v-if="credit || bill.periodNo===1">
                 <dt>预约款抵扣</dt>
-                <dd class="bn-credit">−{{ amount(credit) }}</dd>
+                <dd class="bn-credit">{{ credit ? '−' : '' }}{{ amount(credit) }}</dd>
               </div>
+              <div v-if="bill.periodNo===1"><dt>优惠券抵扣</dt><dd class="bn-credit">{{ discount ? '−' : '' }}{{ amount(discount) }}</dd></div>
               <div>
                 <dt>{{ bill.status === 'PAID' ? '本期实付' : '实际应付' }}</dt>
                 <dd>{{ amount(net) }}</dd>
@@ -476,8 +483,10 @@ onMounted(() => {
                 <dd>{{ timestamp(bill.paidAt ?? bill.dueAt) }}</dd>
               </div>
             </dl>
+            <BillCouponChoice v-if="needsOptions" :options="options" :coupon-id="couponId" :busy="busy" :loading="couponsBusy"
+              :error="couponError" @choose="couponId=$event" @reload="refreshOptions++" />
             <template v-if="mayPayBill"
-              ><button class="bn-primary" :disabled="busy" @click="act('bill')">
+              ><button class="bn-primary" :disabled="busy || couponsBusy || !!couponError" @click="act('bill')">
                 确认模拟支付 {{ amount(net) }}<OutlineIcon name="arrow" :size="16" />
               </button>
               <p>

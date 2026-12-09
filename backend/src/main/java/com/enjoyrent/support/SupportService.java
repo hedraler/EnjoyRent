@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.enjoyrent.promotion.ranking.PostRankEvents;
 import com.enjoyrent.support.SupportContracts.*;
 import com.enjoyrent.support.event.ConversationChanged;
+import com.enjoyrent.support.profile.MembershipAge;
 import com.enjoyrent.common.api.PageResult;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
@@ -33,13 +34,37 @@ public class SupportService {
     private final FileReferenceValidator files;
     private final ObjectMapper json;
     private final ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
+    private boolean distributedChat;
     @Autowired(required=false)
     private PostRankEvents postRank;
     /** 本人读取展示资料，尚未设置时以登录名作为默认展示名。 */
     @Transactional(readOnly=true)
-    public Profile profile(BusinessActor actor){Row row=db.one("SELECT COALESCE(p.display_name,u.username) display_name,COALESCE(p.bio,'') bio FROM app_user u LEFT JOIN user_profile p ON p.user_id=u.id WHERE u.id=?",actor.userId());if(row==null)throw missing();return new Profile(row.text("display_name"),row.text("bio"));}
+    public Profile profile(BusinessActor actor) {
+        Row row=db.one("""
+                SELECT u.id,u.username,u.created_at,COALESCE(p.display_name,u.username) display_name,
+                       COALESCE(p.bio,'') bio,p.avatar_file_id,p.email,p.contact
+                FROM app_user u LEFT JOIN user_profile p ON p.user_id=u.id WHERE u.id=?
+                """,actor.userId());
+        if(row==null) throw missing();
+        var age=MembershipAge.at(row.time("created_at"),java.time.Instant.now());
+        return new Profile(row.number("id"),row.text("username"),row.text("display_name"),row.text("bio"),
+                row.nullable("avatar_file_id"),row.text("email"),row.text("contact"),age.joinedOn(),age.years());
+    }
     /** 保存本人的展示名和简介，不能通过资料接口修改角色或实名核实记录。 */
-    public void updateProfile(Profile input,BusinessActor actor){db.update("INSERT INTO user_profile(user_id,display_name,bio) VALUES(?,?,?) ON DUPLICATE KEY UPDATE display_name=VALUES(display_name),bio=VALUES(bio)",actor.userId(),input.displayName().trim(),input.bio().trim());}
+    public Profile updateProfile(ProfileUpdate input,BusinessActor actor) {
+        if(input.avatarFileId()!=null) files.require(input.avatarFileId(),actor.userId(),FilePurpose.PUBLIC_IMAGE);
+        db.update("""
+                INSERT INTO user_profile(user_id,display_name,bio,avatar_file_id,email,contact)
+                VALUES(?,?,?,?,NULLIF(?,''),NULLIF(?,'')) AS incoming
+                ON DUPLICATE KEY UPDATE display_name=incoming.display_name,bio=incoming.bio,
+                  avatar_file_id=COALESCE(incoming.avatar_file_id,user_profile.avatar_file_id),
+                  email=IF(? IS NULL,user_profile.email,incoming.email),
+                  contact=IF(? IS NULL,user_profile.contact,incoming.contact)
+                """,actor.userId(),input.displayName(),input.bio(),input.avatarFileId(),input.email(),input.contact(),
+                input.email(),input.contact());
+        return profile(actor);
+    }
     // 聊天通知仅用于本身份的消息中心，通用通知列表也不得泄露或标读另一身份的会话。
     private static final String NOTICE_SCOPE = " FROM notification n WHERE n.user_id=? AND (n.subject_type<>'CONVERSATION' OR EXISTS "+
             "(SELECT 1 FROM conversation c WHERE c.id=n.subject_id AND "+ChatAccess.MEMBER+"))";
@@ -47,16 +72,48 @@ public class SupportService {
     public PageResult<Notice> notices(BusinessActor actor,int page,int size) {return notices(actor,page,size,ChatScope.PERSONAL);}
     @Transactional(readOnly=true)
     public PageResult<Notice> notices(BusinessActor actor,int page,int size,ChatScope scope) {
+        return notices(actor,page,size,scope,scope==ChatScope.OWNER?"OWNER":"TENANT");
+    }
+    private static final String SNAPSHOT_NOTICE_SCOPE="""
+            FROM notification n LEFT JOIN business_notice_entry s ON s.notice_id=n.id
+            WHERE n.user_id=? AND (
+               (n.subject_type='CONVERSATION' AND EXISTS(SELECT 1 FROM conversation c WHERE c.id=n.subject_id AND
+            """+ChatAccess.MEMBER+"""
+               )) OR (s.notice_id IS NOT NULL AND (?='TENANT' OR s.audience=?))
+               OR (?='TENANT' AND s.notice_id IS NULL AND n.subject_type NOT IN
+                   ('BOOKING','INTENT','CONTRACT','RENT_BILL','COOPERATION','REWARD','CONVERSATION','OWNER_CHAT_HINT')))
+            """;
+
+    @Transactional(readOnly=true)
+    public PageResult<Notice> notices(BusinessActor actor,int page,int size,ChatScope scope,String audience) {
         scope.authorize(actor);
         long me=actor.userId();
+        if (distributedChat) {
+            if (!"TENANT".equals(audience)) actor.require(audience);
+            PageResult.validate(page,size);
+            Object[] args={me,me,scope.name(),me,scope.name(),audience,audience,audience};
+            List<Object> paged=new ArrayList<>(Arrays.asList(args)); paged.add(size); paged.add((page-1)*size);
+            var rows=db.list("SELECT n.*,s.audience "+SNAPSHOT_NOTICE_SCOPE+" ORDER BY n.id DESC LIMIT ? OFFSET ?",paged.toArray());
+            return new PageResult<>(rows.stream().map(r->{
+                boolean masked="TENANT".equals(audience) && Set.of("OWNER","CREATOR").contains(Objects.toString(r.text("audience"),""));
+                return new Notice(r.number("id"),masked?"您有一条工作台业务提示":r.text("title"),
+                        masked?"WORKSPACE":r.text("subject_type"),masked?0:r.number("subject_id"),r.time("read_at"),r.time("created_at"));
+            }).toList(),page,size,db.count("SELECT COUNT(*) "+SNAPSHOT_NOTICE_SCOPE,args));
+        }
         return page(NOTICE_SCOPE,new Object[]{me,me,scope.name(),me,scope.name()},page,size,
                 r->new Notice(r.number("id"),r.text("title"),r.text("subject_type"),r.number("subject_id"),r.time("read_at"),r.time("created_at")));
     }
     public void read(long id,BusinessActor actor) { read(id,actor,ChatScope.PERSONAL); }
     public void read(long id,BusinessActor actor,ChatScope scope) {
+        read(id,actor,scope,scope==ChatScope.OWNER?"OWNER":"TENANT");
+    }
+    public void read(long id,BusinessActor actor,ChatScope scope,String audience) {
         scope.authorize(actor);
         long me=actor.userId();
-        Row row=db.one("SELECT n.*"+NOTICE_SCOPE+" AND n.id=? FOR UPDATE",me,me,scope.name(),me,scope.name(),id);
+        if (!"TENANT".equals(audience)) actor.require(audience);
+        Row row=distributedChat ? db.one("SELECT n.* "+SNAPSHOT_NOTICE_SCOPE+" AND n.id=? FOR UPDATE",
+                me,me,scope.name(),me,scope.name(),audience,audience,audience,id)
+                : db.one("SELECT n.*"+NOTICE_SCOPE+" AND n.id=? FOR UPDATE",me,me,scope.name(),me,scope.name(),id);
         if(row==null) throw missing();
         if(db.update("UPDATE notification SET read_at=UTC_TIMESTAMP(3) WHERE id=? AND read_at IS NULL",id)>0
                 && "CONVERSATION".equals(row.text("subject_type")))
@@ -122,17 +179,16 @@ public class SupportService {
                 EXISTS(SELECT 1 FROM user_role WHERE user_id=c.user_high AND role='OWNER') high_owner,
                 EXISTS(SELECT 1 FROM user_role WHERE user_id=c.user_low AND role='CREATOR') low_creator,
                 EXISTS(SELECT 1 FROM user_role WHERE user_id=c.user_high AND role='CREATOR') high_creator,
-                EXISTS(SELECT 1 FROM notification WHERE user_id=? AND subject_type='CONVERSATION'
-                       AND subject_id=c.id AND read_at IS NULL) unread
-            FROM conversation c JOIN app_user u ON u.id=IF(c.user_low=?,c.user_high,c.user_low)
+                (%s) unread
+            FROM conversation c CROSS JOIN (SELECT ? me) viewer JOIN app_user u ON u.id=IF(c.user_low=?,c.user_high,c.user_low)
             LEFT JOIN user_profile p ON p.user_id=u.id
             LEFT JOIN consultation_message m ON m.id=(SELECT MAX(recent.id) FROM consultation_message recent WHERE recent.conversation_id=c.id)
             """;
     private Row summaryRow(long id,BusinessActor actor,ChatScope scope) {
         scope.authorize(actor);
         long me = actor.userId();
-        Row row = db.one(CHAT_SUMMARY+" WHERE "+ChatAccess.ID+" AND "+ChatAccess.MEMBER,
-                me,me,id,id,me,scope.name(),me,scope.name());
+        Row row = db.one(CHAT_SUMMARY.formatted(ChatAccess.unread(distributedChat))+" WHERE "+ChatAccess.ID+" AND "+ChatAccess.MEMBER,
+                me,me,id,me,scope.name(),me,scope.name());
         if (row == null) throw missing();
         return row;
     }
@@ -167,7 +223,7 @@ public class SupportService {
         scope.authorize(actor);
         long me=actor.userId();
         String filter=" WHERE "+ChatAccess.MEMBER;
-        var rows=db.list(CHAT_SUMMARY+filter+" ORDER BY m.created_at DESC,m.id DESC,c.id DESC LIMIT ? OFFSET ?",
+        var rows=db.list(CHAT_SUMMARY.formatted(ChatAccess.unread(distributedChat))+filter+" ORDER BY m.created_at DESC,m.id DESC,c.id DESC LIMIT ? OFFSET ?",
                 me,me,me,scope.name(),me,scope.name(),size,(page-1)*size);
         return new PageResult<>(rows.stream().map(r->summary(r,actor,false,null)).toList(),page,size,
                 db.count("SELECT COUNT(*) FROM conversation c"+filter,me,scope.name(),me,scope.name()));
@@ -194,10 +250,31 @@ public class SupportService {
         long mid=db.insert("INSERT INTO consultation_message(conversation_id,sender_user_id,body,request_id) VALUES(?,?,?,?)",
                 target,actor.userId(),input.body().trim(),input.requestId().toString());
         long other=ChatAccess.other(c,actor.userId());
-        db.insert("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'收到新的咨询留言','CONVERSATION',?)",other,target);
+        if (!distributedChat)
+            db.insert("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'收到新的咨询留言','CONVERSATION',?)",other,target);
         Message saved=message(db.one("SELECT * FROM consultation_message WHERE id=?",mid));
         events.publishEvent(new ConversationChanged(target,actor.userId(),scope,other,ChatAccess.scopeOf(c,other),input.requestId(),saved,"NEW_MESSAGE"));
         return saved;
+    }
+    /** 从主库还原跨节点通知。Redis 广播只携带标识，双方身份及分享可见性在接收节点重查。 */
+    @Transactional(readOnly=true)
+    public ConversationChanged pushEvent(String type,long conversation,long messageId,long reader) {
+        Row c=db.one("SELECT * FROM conversation WHERE id=? AND legacy_only=FALSE",conversation);
+        if (c==null) return null;
+        long first=c.number("user_low"),second=c.number("user_high");
+        ChatScope low=ChatAccess.scopeOf(c,first), high=ChatAccess.scopeOf(c,second);
+        if ("OwnerChatHintStored".equals(type)) {
+            if ((reader!=first && reader!=second) || ChatAccess.scopeOf(c,reader)!=ChatScope.OWNER) return null;
+            return new ConversationChanged(conversation,reader,ChatScope.PERSONAL,reader,ChatScope.PERSONAL,null,null,"INBOX_UPDATED");
+        }
+        if ("ConversationRead".equals(type))
+            return reader==first || reader==second ? ConversationChanged.read(conversation,reader,ChatAccess.scopeOf(c,reader)) : null;
+        if ("ConversationCreated".equals(type))
+            return new ConversationChanged(conversation,first,low,second,high,null,null,"CONVERSATION_CREATED");
+        if (!"MessageStored".equals(type)) return null;
+        Row m=db.one("SELECT * FROM consultation_message WHERE id=? AND conversation_id=?",messageId,conversation);
+        if (m==null || (m.number("sender_user_id")!=first && m.number("sender_user_id")!=second)) return null;
+        return new ConversationChanged(conversation,first,low,second,high,UUID.fromString(m.text("request_id")),message(m),"NEW_MESSAGE");
     }
     private Message message(Row row) {
         Row share=db.one("SELECT post_id FROM message_post_share WHERE message_id=?",row.number("id"));

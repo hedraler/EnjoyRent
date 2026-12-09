@@ -27,9 +27,17 @@ public class RentService {
         var initial=db.one("SELECT contract_id FROM rent_bill WHERE id=?",billId);if(initial==null)throw missing();
         var contract=contracts.lock(initial.number("contract_id"));if(actor.userId()!=contract.number("tenant_user_id"))throw missing();
         var bill=db.one("SELECT * FROM rent_bill WHERE id=? FOR UPDATE",billId);
+        if(input.couponId()!=null && input.expectedPaidFen()==null)throw conflict("使用优惠券须核对实付金额");
         var request=db.one("SELECT bill_id FROM rent_payment WHERE tenant_user_id=? AND request_id=?",actor.userId(),input.requestId().toString());
         if(request!=null && request.number("bill_id")!=billId)throw conflict("同一付款标识不能用于另一张账单");
-        if(bill.text("status").equals("PAID"))return contracts.detail(contract.number("id"),actor);
+        if(bill.text("status").equals("PAID")){
+            var receipt=db.one("SELECT paid_fen,coupon_id,amount_fen,credit_fen FROM rent_payment WHERE bill_id=?",billId);
+            if((input.expectedDepositCredit()!=null && input.expectedDepositCredit()!=(receipt.number("credit_fen")>0))
+                    || input.expectedPaidFen()!=null && (input.expectedPaidFen()!=receipt.number("paid_fen")
+                    || (receipt.number("amount_fen")>receipt.number("credit_fen") && !java.util.Objects.equals(input.couponId(),receipt.nullable("coupon_id")))))
+                throw conflict("账单已支付，实付或优惠券与本次确认不同，请核对付款记录");
+            return contracts.detail(contract.number("id"),actor);
+        }
         if(!bill.text("status").equals("PENDING"))throw conflict("账单已关闭");
         boolean first=bill.number("period_no")==1;
         var intent=db.one("SELECT status FROM lease_intent WHERE id=?",contract.number("intent_id"));
@@ -45,12 +53,27 @@ public class RentService {
             }
         }
         if(input.expectedDepositCredit()!=null && input.expectedDepositCredit()!=(credit>0))throw conflict("预约款抵扣已变化，请核对最新实付金额后再确认");
+        long gross=bill.number("amount_fen"),balance=gross-credit,discount=0;
+        Long coupon=input.couponId();
+        if(coupon!=null){
+            actor.require("TENANT");
+            if(!first)throw conflict("优惠券只适用于首期租金账单");
+            var ticket=db.one("""
+                    SELECT id,discount_fen FROM user_coupon WHERE id=? AND tenant_user_id=? AND owner_user_id=?
+                    AND threshold_fen<=? AND used_at IS NULL AND use_until>UTC_TIMESTAMP(3) FOR UPDATE
+                    """,coupon,actor.userId(),contract.number("owner_user_id"),gross);
+            if(ticket==null)throw conflict("所选优惠券已变化或不适用于本账单，请重新核对");
+            discount=Math.min(balance,ticket.number("discount_fen"));
+        }
+        long payable=balance-discount;
+        if(input.expectedPaidFen()!=null && input.expectedPaidFen()!=payable)throw conflict("实付金额已变化，请重新核对后确认");
+        if(discount>0 && db.update("UPDATE user_coupon SET used_at=UTC_TIMESTAMP(3) WHERE id=? AND used_at IS NULL AND use_until>UTC_TIMESTAMP(3)",coupon)!=1)
+            throw conflict("所选优惠券已失效，请重新核对");
         if(credit>0){
             deposits.dispose(contract.number("booking_id"),"RENT_CREDIT","线上合同首期租金抵扣预约款");
             depositTransaction=db.one("SELECT id FROM deposit_transaction WHERE booking_id=? AND kind='RENT_CREDIT'",contract.number("booking_id")).number("id");
         }
-        long gross=bill.number("amount_fen");
-        db.insert("INSERT INTO rent_payment(bill_id,tenant_user_id,owner_user_id,request_id,amount_fen,credit_fen,paid_fen,deposit_transaction_id) VALUES(?,?,?,?,?,?,?,?)",billId,actor.userId(),contract.number("owner_user_id"),input.requestId().toString(),gross,credit,Math.subtractExact(gross,credit),depositTransaction);
+        db.insert("INSERT INTO rent_payment(bill_id,tenant_user_id,owner_user_id,request_id,amount_fen,credit_fen,paid_fen,deposit_transaction_id,coupon_id,coupon_discount_fen) VALUES(?,?,?,?,?,?,?,?,?,?)",billId,actor.userId(),contract.number("owner_user_id"),input.requestId().toString(),gross,credit,payable,depositTransaction,discount==0?null:coupon,discount);
         db.update("UPDATE rent_bill SET status='PAID',paid_at=UTC_TIMESTAMP(3) WHERE id=?",billId);
         if(first)leases.activateFromContract(contract.number("intent_id"));
         promotion.event(actor,"RENT_BILL",billId,"SIMULATED_PAY","本期租金已模拟支付，金额和预约款抵扣由服务器确定");return contracts.detail(contract.number("id"),actor);

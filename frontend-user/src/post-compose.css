@@ -1,85 +1,8 @@
-/* 桌面找房与发布页共享紧凑侧栏。 */
-.compact-shell,
-.compact-sidebar {
-  --compact-rail: 202px;
+.compose-page {
   --compose-brand: var(--theme-accent, #147d73);
   --compose-ink: var(--theme-text, #21332f);
   --compose-muted: var(--theme-muted, #5f716c);
   --compose-line: var(--theme-border, #dce4df);
-  font-family: 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
-  color: var(--compose-ink);
-  line-height: normal;
-}
-.workspace-shell.compact-shell {
-  margin-left: var(--compact-rail);
-}
-.discovery-sidebar.compact-sidebar {
-  width: var(--compact-rail);
-  padding: 32px 16px 23px;
-  border-right: 1px solid var(--theme-border, #e9eeeb);
-  background: var(--theme-surface, #f7f9f7);
-}
-.compact-sidebar .discovery-brand {
-  height: 46px;
-  margin: 0 0 44px 14px;
-  padding: 0 15px 2px;
-  letter-spacing: -1.8px;
-}
-.compact-sidebar .discovery-nav {
-  gap: 7px;
-}
-.compact-sidebar .discovery-nav-item {
-  min-height: 49px;
-  gap: 16px;
-  padding: 0 21px;
-  border-radius: 10px;
-  color: var(--theme-text, #40504b);
-  font-size: 16px;
-  font-weight: 510;
-}
-.compact-sidebar .discovery-nav-item > svg {
-  width: 21px;
-  height: 21px;
-}
-.compact-sidebar .discovery-nav-item .sidebar-chevron {
-  width: 13px;
-}
-.compact-sidebar .discovery-nav-item.is-current {
-  color: var(--theme-accent, #126e62);
-  background: var(--theme-accent-soft, #dfede6);
-  font-weight: 700;
-}
-.compact-sidebar .discovery-sidebar-bottom {
-  display: flex;
-  flex-direction: column;
-}
-.compact-sidebar .sidebar-more {
-  margin: 0;
-}
-.compact-sidebar .sidebar-account-name {
-  display: flex;
-  order: 1;
-  align-items: center;
-  gap: 11px;
-  margin: 12px 8px 0;
-  padding: 16px 8px 0;
-  border-top: 1px solid var(--compose-line);
-  color: var(--compose-ink);
-  font-size: 14px;
-  font-weight: 580;
-}
-.compact-sidebar .sidebar-account-name > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.compact-sidebar .public-avatar {
-  width: 35px;
-  height: 35px;
-  font-size: 15px;
-}
-
-.compose-page {
   --compose-gutter: clamp(36px, 3.8vw, 74px);
   width: min(calc(100% - 2 * var(--compose-gutter)), 1336px);
   margin-inline: auto;
@@ -120,47 +43,6 @@
 }
 .compose-tools {
   gap: 19px;
-}
-.compose-search .discovery-search {
-  width: 249px;
-  height: 41px;
-  gap: 0;
-  padding: 0 10px 0 13px;
-  border-color: var(--theme-border, #dfe5e1);
-  box-shadow: none;
-}
-.compose-search .discovery-search:focus-within {
-  border-color: var(--compose-brand);
-}
-.compose-search .discovery-city {
-  width: auto;
-  gap: 4px;
-  color: var(--theme-muted, #53655e);
-}
-.compose-search .discovery-city svg {
-  width: 16px;
-}
-.compose-search .discovery-search input {
-  height: 32px;
-  font-size: 13px;
-}
-.compose-search .discovery-search input::placeholder {
-  color: var(--theme-muted, #66766f);
-}
-.compose-search .discovery-city input {
-  width: 2.3em;
-}
-.compose-search .search-divider {
-  height: 15px;
-  margin: 0 12px 0 7px;
-  background: var(--theme-border, #d5dcd7);
-}
-.compose-search .discovery-search-button {
-  min-height: 30px;
-  width: 30px;
-  padding: 0;
-  color: var(--theme-text, #52615b);
-  background: transparent;
 }
 .compose-manage {
   gap: 7px;
@@ -542,10 +424,6 @@
 }
 
 @media (max-width: 1340px) {
-  .compact-shell,
-  .compact-sidebar {
-    --compact-rail: 184px;
-  }
   .compose-page {
     --compose-gutter: 38px;
   }
@@ -565,11 +443,5 @@
   }
   .compose-mount {
     padding-inline: 35px;
-  }
-  .compact-sidebar .discovery-nav-item {
-    padding-inline: 17px;
-  }
-  .compose-search .discovery-search {
-    width: 210px;
   }
 }

@@ -44,9 +44,11 @@ export const router = createRouter({
     { path: '/posts/:id', component: PostPage },
     { path: '/users/:id', component: PublicProfilePage },
     { path: '/me', component: ProfilePage, meta: { login: true } },
-    { path: '/me/settings', component: SupportPage, meta: { login: true }, props: { initialTab: 'profile' } },
+    { path: '/me/profile', component: () => import('./views/PersonalProfilePage.vue'), meta: { login: true } },
+    { path: '/me/settings', redirect: '/me/profile' },
     { path: '/favorites', component: FavoritesPage, meta: { login: true } },
     { path: '/orders', component: OrdersPage, meta: { login: true } },
+    { path: '/me/coupons', component: () => import('./views/MyCouponsPage.vue'), meta: { login: true } },
     { path: '/creator-application', component: CreatorEnrollmentPage, meta: { login: true } },
     {
       path: '/creator',
@@ -83,6 +85,7 @@ export const router = createRouter({
         { path: 'properties/:id/edit', component: PropertyEditor },
         { path: 'bookings', component: () => import('./views/OwnerBookingsPage.vue') },
         { path: 'contracts', component: ContractsPage, props: { perspective: 'owner' } },
+        { path: 'coupons', component: () => import('./views/OwnerCouponsPage.vue') },
         { path: 'cooperations', component: () => import('./views/OwnerCooperationsPage.vue') },
         { path: 'wallet', component: WalletPage },
       ],
@@ -121,6 +124,8 @@ router.beforeEach(async (to) => {
     const { tab, ...query } = to.query
     return { path: '/messages', query, replace: true }
   }
+  if (to.path === '/service' && to.query.tab === 'profile') return { path: '/me/profile', replace: true }
+  if (to.path === '/service' && to.query.tab === 'cases') return { path: '/service', replace: true }
   if (to.meta.login || to.meta.role) {
     if (!storedTokens()) return { path: '/login', query: { redirect: to.fullPath } }
     try {

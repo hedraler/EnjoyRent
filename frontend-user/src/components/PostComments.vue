@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
           class="discussion-comment post-comment"
           :class="{ 'is-reply': item.replyToCommentId }"
         >
-          <UserAvatar :user-id="item.author.userId" :name="item.author.username || item.author.displayName" />
+          <UserAvatar :user-id="item.author.userId" :name="item.author.username || item.author.displayName" :photo-file-id="item.author.avatarFileId" />
           <div class="discussion-comment-copy">
             <div class="discussion-comment-byline">
               <RouterLink :to="`/users/${item.author.userId}`">{{

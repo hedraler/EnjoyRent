@@ -117,6 +117,10 @@ async function mockApi(page: Page, person = user) {
     if (path === '/api/discovery/location/status') return respond({ enabled: false })
     if (path === '/api/discovery/posts') return list([promo])
     if (path === '/api/posts/5') return respond(promo)
+    if (path === '/api/properties/7/units/1/posts') return list([{
+      id: promo.id, title: promo.title, excerpt: promo.body, createdAt: promo.createdAt,
+      authorUsername: admin.username, coverFileId: promo.photoFileIds[0],
+    }])
     if (path.endsWith('/view')) return respond(null)
     if (path === '/api/properties') return list([property])
     if (path === '/api/properties/7') return respond(property)
@@ -219,6 +223,11 @@ test('公开浏览、详情与桌面布局', async ({ page }) => {
   await page.goto('/homes/7')
   await expect(page.getByRole('heading', { name: '房屋介绍' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '同一房源的其他房间' })).toHaveCount(0)
+  await page.getByRole('region', { name: '关联帖子' }).getByRole('button', { name: `阅读帖子：${promo.title}` }).click()
+  const relatedPost = page.getByRole('dialog', { name: '帖子详情' })
+  await expect(relatedPost.getByRole('heading', { level: 1, name: promo.title })).toBeVisible()
+  await expect(page).toHaveURL('/homes/7?unitId=1')
+  await relatedPost.getByRole('button', { name: '关闭帖子详情' }).click()
   await expect(page.getByText('测试街1号（虚构）')).toHaveCount(0)
   await page.setViewportSize({ width: 1280, height: 800 })
   await page.goto('/find')

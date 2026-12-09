@@ -6,8 +6,23 @@ import java.util.*;
 public final class SupportContracts {
     /** 禁止实例化契约容器。 */
     private SupportContracts(){}
-    /** 本人可编辑的展示资料，不含登录凭证、审核身份或角色授权。 */
-    public record Profile(@NotBlank @Size(max=40) String displayName,@NotNull @Size(max=500) String bio){}
+    /** 仅供当前账号读取，公开名片另有独立的返回类型。 */
+    public record Profile(long userId,String username,String displayName,String bio,Long avatarFileId,
+                          String email,String contact,java.time.LocalDate joinedOn,int membershipYears){}
+    /** 旧客户端只传名称和简介时，保留该账号原有的头像和联系方式。空字符串清除相应联系方式。 */
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"id","userId","username","createdAt","joinedOn","membershipYears"})
+    public record ProfileUpdate(
+            @NotBlank @org.hibernate.validator.constraints.CodePointLength(max=40) String displayName,
+            @org.hibernate.validator.constraints.CodePointLength(max=500) String bio,
+            @Positive Long avatarFileId, @Email @Size(max=254) String email,
+            @org.hibernate.validator.constraints.CodePointLength(max=100) @Pattern(regexp="[^\\p{Cntrl}]*") String contact) {
+        public ProfileUpdate {
+            displayName=displayName==null?null:displayName.strip();
+            bio=bio==null?"":bio.strip();
+            email=email==null?null:email.strip();
+            contact=contact==null?null:contact.strip();
+        }
+    }
     /** 创建咨询的公开业务上下文，USER表示启用用户主页，其余接收人从公开房源或帖子推导。 */
     public record Contact(@Pattern(regexp="PROPERTY|POST|USER|COOPERATION") @NotNull String contextType,@Positive long contextId){}
     public record Context(@NotNull @Pattern(regexp="PROPERTY|POST|COOPERATION") String type, @Positive long id) {}

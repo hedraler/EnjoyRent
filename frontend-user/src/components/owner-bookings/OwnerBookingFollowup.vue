@@ -25,9 +25,8 @@ const linkedId = positiveId(route.query.id)
 const isIntent = computed(() => props.tab === 'intents')
 const showRegister = computed(() => isIntent.value && !linked)
 const filters = ref<IntentFilters>({ property: null, tenant: null })
-const keyword = ref('')
 const conditionNames = computed(() =>
-  [filters.value.property?.name, filters.value.tenant?.name, keyword.value.trim()]
+  [filters.value.property?.name, filters.value.tenant?.name]
     .filter(Boolean)
     .join('」和「'),
 )
@@ -44,7 +43,6 @@ const { data, loading, error, reload } = useOwnerRead<Row | Page<Row>>(
         page: String(page.value),
         size: String(intentSize),
       })
-      if (keyword.value.trim()) args.set('keyword', keyword.value.trim())
       if (filters.value.property) args.set('propertyId', String(filters.value.property.id))
       if (filters.value.tenant) args.set('tenantUserId', String(filters.value.tenant.id))
       return '/api/intents?' + args
@@ -139,12 +137,7 @@ function changeFilters(value: IntentFilters) {
   filters.value = value
   changePage(1)
 }
-function search(value: string) {
-  keyword.value = value
-  changePage(1)
-}
 function clearFilters() {
-  keyword.value = ''
   changeFilters({ property: null, tenant: null })
 }
 watch(listing, (value) => {
@@ -277,13 +270,11 @@ async function submit() {
         :page="page"
         :selected="selected?.id"
         :filters="filters"
-        :keyword="keyword"
         :disabled="saving || uploading"
         :loading="loading"
         @select="select"
         @page="changePage"
         @filters="changeFilters"
-        @search="search"
         @clear="clearFilters"
       />
       <aside v-else-if="!reward || !linked" class="fu-card fu-list">
@@ -555,7 +546,7 @@ async function submit() {
               ? '正在读取成交意向…'
               : problem
                 ? '暂时无法读取成交意向'
-                : filters.property && filters.tenant && !keyword.trim()
+                : filters.property && filters.tenant
                   ? '该房源与租客暂无成交意向'
                   : '暂无符合条件的成交意向'
           }}

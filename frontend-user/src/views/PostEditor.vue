@@ -5,7 +5,6 @@ import { hasRole, post, request, user } from '../api'
 import { emptyPage, type Cooperation, type Post } from '../journey'
 import type { Page, Property } from '../types'
 import type { PropertySummary } from '../creator-management'
-import DiscoverySearch from '../components/DiscoverySearch.vue'
 import FileUploader from '../components/FileUploader.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import PostCard from '../components/PostCard.vue'
@@ -169,7 +168,6 @@ async function publish() {
         </p>
       </div>
       <div class="compose-tools">
-        <DiscoverySearch compact />
         <RouterLink :to="isCreator ? '/creator/posts' : '/me'" class="compose-manage">
           <OutlineIcon name="library" :size="17" />管理我的帖子
         </RouterLink>

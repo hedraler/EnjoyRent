@@ -31,7 +31,7 @@ const failed = ref(false)
       <h2>{{ item.title }}</h2>
     </button>
     <div class="profile-post-byline">
-      <UserAvatar :user-id="item.author.userId" :name="item.author.username || item.author.displayName" />
+      <UserAvatar :user-id="item.author.userId" :name="item.author.username || item.author.displayName" :photo-file-id="item.author.avatarFileId" />
       <RouterLink :to="`/users/${item.author.userId}`" class="profile-post-author">{{
         item.author.username || item.author.displayName
       }}</RouterLink>

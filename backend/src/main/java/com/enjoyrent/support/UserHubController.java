@@ -25,15 +25,18 @@ public class UserHubController {
     public ApiResponse<UserHubService.Unread> unread(@RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
         BusinessActor actor = BusinessActor.from(auth);
         ChatScope scope = ChatScope.workspace(workspace, actor);
-        return ApiResponse.success(service.unread(actor,scope));
+        return ApiResponse.success("CREATOR".equals(workspace) ? service.unread(actor,scope,"CREATOR") : service.unread(actor,scope));
     }
     /** 进入本人参与的对话后确认收到的咨询通知，不能替其他账号清理未读。 */
     @PostMapping("/api/me/conversations/{id}/read")
     public ApiResponse<Void> read(@PathVariable long id,
+            @RequestBody(required=false) ReadThrough marker,
             @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
         BusinessActor actor = BusinessActor.from(auth);
         ChatScope scope = ChatScope.workspace(workspace, actor);
-        service.readConversation(id,actor,scope);
+        if (marker==null || marker.throughMessageId()==null) service.readConversation(id,actor,scope);
+        else service.readConversation(id,actor,scope,marker.throughMessageId());
         return ApiResponse.success();
     }
+    public record ReadThrough(Long throughMessageId) {}
 }

@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { mockConversationSocket } from './conversation-fixture'
 import type { OwnerHome, OwnerOffer, OwnerVisit, OwnerNotice } from '../src/owner-workspace'
 
 const owner = { id: 41, username: 'linqing', roles: ['TENANT', 'CREATOR', 'OWNER'] }
@@ -74,6 +75,7 @@ async function fixture(
 ) {
   const person = { ...owner, roles },
     tokens = { user: person, accessToken: 'owner-test', refreshToken: 'refresh-owner-test' }
+  await mockConversationSocket(context, person.id)
   if (!guest)
     await context.addInitScript(
       (tokens) => localStorage.setItem('enjoy-rent.tokens', JSON.stringify(tokens)),
@@ -163,6 +165,7 @@ async function fixture(
         firstOffer: waiting[0] ?? null,
         pendingVisits: requested.length,
         firstRequest: requested[0] ?? null,
+        bills: { pendingCount: 2, pendingFen: 480000 },
         budget,
       })
     }
@@ -346,6 +349,7 @@ test('日程、真实房源照片和报价抽屉适配桌面，通知已读保�
   await expect(page.locator('.ow-hero-time')).toHaveText('14:30')
   await expect(page.locator('.ow-home-row')).toHaveCount(3)
   await expect(page.locator('.ow-task-count')).toHaveText('3 项')
+  await expect(page.getByText(/待收租金 2 期/)).toContainText('4,800.00')
   await expect(page.locator('.ow-next-visit figure img')).toBeVisible()
   await page.screenshot({
     path: '../docs/designs/owner-workspace/overview-implemented.png',

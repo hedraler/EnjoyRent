@@ -1,3 +1,4 @@
+import { mockConversationSocket } from './conversation-fixture'
 import { expect, test, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import type { ActivityNotice, FollowState } from '../src/social'
@@ -52,6 +53,7 @@ async function fixture(
   } = {},
 ) {
   const viewer = { ...person, roles: options.roles ?? person.roles }
+  await mockConversationSocket(page, viewer.id)
   if (!options.anonymous)
     await page.addInitScript(
       (user) =>
@@ -119,7 +121,6 @@ async function fixture(
     if (path === '/api/activity-notifications') {
       queries.push(url.search)
       if (options.failList && !listFailed) {
-        listFailed = true
         return send(null, 503)
       }
       const category = url.searchParams.get('category')
@@ -180,7 +181,7 @@ async function fixture(
       return route.fulfill({ contentType: existsSync(photoPath) ? 'image/jpeg' : 'image/png', body: photo })
     return send(null, 404)
   })
-  return { calls, queries, relationships, replyIds }
+  return { calls, queries, relationships, replyIds, restoreList: () => { listFailed = true } }
 }
 
 test('通知分为三栏，评论具有头像昵称日期正文回复及首图，删除评论不允许回复', async ({ page }) => {
@@ -204,13 +205,12 @@ test('通知分为三栏，评论具有头像昵称日期正文回复及首图�
   await page.screenshot({ path: '../docs/designs/enjoy-rent-notifications-reactions-desktop.png' })
 })
 
-test('通知正文独立滚动，侧栏搜索和分类菜单固定，键盘支持切换栏目', async ({ page }) => {
+test('通知正文独立滚动，侧栏和分类菜单固定，键盘支持切换栏目', async ({ page }) => {
   await fixture(page)
   await page.goto('/notifications')
   await expect(page.locator('.activity-row')).toHaveCount(20)
   const targets = [
     page.locator('.discovery-sidebar'),
-    page.locator('.discovery-top'),
     page.locator('.activity-toolbar'),
   ]
   const before = await Promise.all(targets.map((item) => item.boundingBox()))
@@ -282,18 +282,18 @@ test('回复失败保留草稿，同一UUID重试并关联原评论', async ({ p
   expect(writes[0]!.body.replyToCommentId).toBe(201)
 })
 
-test('列表失败可重试，点击首图打开帖子，跨页搜索仍使用城市和关键词', async ({ page }) => {
-  await fixture(page, { failList: true })
+test('列表失败可重试，点击首图打开帖子，可通过导航进入找房筛选', async ({ page }) => {
+  const state = await fixture(page, { failList: true })
   await page.goto('/notifications')
   await expect(page.getByRole('alert')).toBeVisible()
+  state.restoreList()
   await page.getByRole('button', { name: '重新加载通知' }).click()
   await page.locator('[data-notice-id="1"]').getByRole('button', { name: '查看帖子：住进有阳光的家' }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.getByRole('button', { name: '关闭帖子详情' }).click()
-  await page.getByRole('textbox', { name: '城市', exact: true }).fill('杭州')
-  await page.getByRole('textbox', { name: '关键词', exact: true }).fill('阳光')
-  await page.getByRole('button', { name: '查找房源', exact: true }).click()
-  await expect(page).toHaveURL('/find?city=%E6%9D%AD%E5%B7%9E&q=%E9%98%B3%E5%85%89')
-  await expect(page.getByRole('textbox', { name: '城市', exact: true })).toHaveValue('杭州')
-  await expect(page.getByRole('textbox', { name: '帖子关键词', exact: true })).toHaveValue('阳光')
+  await expect(page.getByRole('search')).toHaveCount(0)
+  await page.getByRole('link', { name: '找房', exact: true }).click()
+  await expect(page).toHaveURL('/find')
+  await expect(page.getByRole('group', { name: '房源筛选' })).toBeVisible()
+
 })

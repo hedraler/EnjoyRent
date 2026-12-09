@@ -358,6 +358,81 @@ class ContractPersistenceIT {
         status(404, () -> rewardService.ownerDetail(reward, otherRoles));
     }
 
+    /** 在随机库构造已经发出的券，停止发放后继续验证独立付款事务。 */
+    private long ticket(BusinessActor issuer,BusinessActor holder,long threshold,long face,int days){
+        String claim=UUID.randomUUID().toString();
+        long campaign=insert("""
+                INSERT INTO coupon_campaign(owner_user_id,name,threshold_fen,discount_fen,total,remaining,claim_start,claim_end,use_until,status,version,stopped_at)
+                VALUES(?,'首租券',?,?,1,0,UTC_TIMESTAMP()-INTERVAL 5 DAY,UTC_TIMESTAMP()-INTERVAL 3 DAY,DATE_ADD(UTC_TIMESTAMP(),INTERVAL ? DAY),'STOPPED',1,UTC_TIMESTAMP()-INTERVAL 4 DAY)
+                """,issuer.userId(),threshold,face,days);
+        jdbc.update("INSERT INTO coupon_claim(claim_id,campaign_id,tenant_user_id,campaign_version,accepted_at,status) VALUES(?,?,?,1,UTC_TIMESTAMP()-INTERVAL 5 DAY,'PROCESSING')",claim,campaign,holder.userId());
+        long id=insert("""
+                INSERT INTO user_coupon(claim_id,campaign_id,tenant_user_id,owner_user_id,name,threshold_fen,discount_fen,use_until)
+                SELECT ?,id,?,owner_user_id,name,threshold_fen,discount_fen,use_until FROM coupon_campaign WHERE id=?
+                """,claim,holder.userId(),campaign);
+        jdbc.update("UPDATE coupon_claim SET status='SUCCESS',coupon_id=? WHERE claim_id=?",id,claim);return id;
+    }
+
+    /** 错误房东、持有人、过期、门槛或金额均拒付。并发确认同一张账单只记一笔。 */
+    @Test void couponPaymentValidatesIssuerHolderOriginalThresholdAndDisplayedAmount() throws Exception {
+        var signed=sign(invite(arrived(false),2,1,300000));long bill=signed.bills().getFirst().id();
+        long foreign=ticket(user("OWNER"),tenant,0,20000,2),borrowed=ticket(owner,other,0,20000,2),
+            expired=ticket(owner,tenant,0,20000,-1),large=ticket(owner,tenant,300001,20000,2),valid=ticket(owner,tenant,300000,20000,2);
+        for(long id:List.of(foreign,borrowed,expired,large)) status(409,()->rents.pay(bill,new Pay(UUID.randomUUID(),true,id,275000L),tenant));
+        status(409,()->rents.pay(bill,new Pay(UUID.randomUUID(),true,valid,295000L),tenant));
+        status(409,()->rents.pay(bill,new Pay(UUID.randomUUID(),true,valid,null),tenant));
+        assertThat(count("SELECT COUNT(*) FROM rent_payment WHERE bill_id=?",bill)).isZero();
+        assertThat(count("SELECT COUNT(*) FROM user_coupon WHERE id=? AND used_at IS NOT NULL",valid)).isZero();
+        var request=new Pay(UUID.randomUUID(),true,valid,275000L);
+        new TransactionTemplate(transactions).executeWithoutResult(tx->{
+            assertThat(rents.pay(bill,request,tenant).bills().getFirst().couponId()).isEqualTo(valid);
+            tx.setRollbackOnly();
+        });
+        assertThat(count("SELECT COUNT(*) FROM user_coupon WHERE id=? AND used_at IS NULL",valid)).isOne();
+        assertThat(count("SELECT COUNT(*) FROM rent_payment WHERE bill_id=?",bill)).isZero();
+        assertThat(contracts.detail(signed.id(),tenant).bills().getFirst().status()).isEqualTo("PENDING");
+        assertThat(bookings.detail(signed.bookingId(),tenant).paymentStatus()).isEqualTo("PAID");
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var gate=new CountDownLatch(1);
+            var x=pool.submit(()->{gate.await();return rents.pay(bill,request,tenant);});
+            var y=pool.submit(()->{gate.await();return rents.pay(bill,request,tenant);});gate.countDown();
+            assertThat(x.get(15,TimeUnit.SECONDS).bills().getFirst()).isEqualTo(y.get(15,TimeUnit.SECONDS).bills().getFirst());
+        }
+        var receipt=contracts.detail(signed.id(),tenant).bills().getFirst();
+        assertThat(receipt.amountFen()).isEqualTo(300000);assertThat(receipt.creditFen()).isEqualTo(5000);
+        assertThat(receipt.couponId()).isEqualTo(valid);assertThat(receipt.couponDiscountFen()).isEqualTo(20000);
+        assertThat(receipt.paidFen()).isEqualTo(275000);
+        assertThat(count("SELECT COUNT(*) FROM rent_payment WHERE coupon_id=?",valid)).isOne();
+        status(409,()->rents.pay(signed.bills().getLast().id(),new Pay(UUID.randomUUID(),false,valid,280000L),tenant));
+    }
+
+    /** 两张不同首期同时提交同一张券，只有实际取得券的一笔能扣款。 */
+    @Test void sameCouponCannotPayTwoConcurrentFirstBills() throws Exception {
+        var first=sign(invite(arrived(false),1,1,100000));
+        unit=insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'SECOND')",property);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_ARRAY_APPEND(snapshot_json,'$.units',JSON_OBJECT('id',?)) WHERE property_id=?",unit,property);
+        var second=sign(invite(arrived(false),1,1,100000));
+        long id=ticket(owner,tenant,100000,200000,2);var gate=new CountDownLatch(1);
+        try(var pool=Executors.newFixedThreadPool(2)){
+            var calls=new ArrayList<Future<Integer>>();
+            for(var contract:List.of(first,second)) calls.add(pool.submit(()->{
+                gate.await();
+                try{rents.pay(contract.bills().getFirst().id(),new Pay(UUID.randomUUID(),true,id,0L),tenant);return 200;}
+                catch(ResponseStatusException e){return e.getStatusCode().value();}
+            }));
+            gate.countDown();assertThat(List.of(calls.getFirst().get(15,TimeUnit.SECONDS),calls.getLast().get(15,TimeUnit.SECONDS))).containsExactlyInAnyOrder(200,409);
+        }
+        assertThat(count("SELECT COUNT(*) FROM rent_payment WHERE coupon_id=? AND coupon_discount_fen=95000 AND paid_fen=0",id)).isOne();
+    }
+
+    /** 预约款覆盖全额时，账单仍可结清且券继续可用。 */
+    @Test void fullyCreditedBillKeepsValidCoupon(){
+        var signed=sign(invite(arrived(false),1,1,5000));long id=ticket(owner,tenant,0,10000,2);
+        var bill=rents.pay(signed.bills().getFirst().id(),new Pay(UUID.randomUUID(),true,id,0L),tenant).bills().getFirst();
+        assertThat(bill.couponId()).isNull();assertThat(bill.couponDiscountFen()).isZero();
+        assertThat(count("SELECT COUNT(*) FROM user_coupon WHERE id=? AND used_at IS NULL",id)).isOne();
+    }
+
     /** 生成模板合同邀请。 */
     private Contract invite(Booking b,int months,int cycle,long rent){return contracts.invite(b.id(),new Invite(b.version(),LocalDate.now(ContractService.RENT_ZONE),months,cycle,rent),owner);}
     /** 租客以当前合同摘要签署。 */

@@ -155,10 +155,20 @@ try {
     await reg.getByRole('button', { name: new RegExp('^选择' + label) }).click()
     await expect(dialog.getByRole('radio').first()).toBeVisible()
   }
+  const selectOption = async (name) => {
+    const item = dialog.getByRole('radio', { name, exact: true })
+    while (!(await item.count())) {
+      const next = btn(dialog, '下一页')
+      await expect(next).toBeEnabled()
+      await Promise.all([page.waitForResponse(r => r.url().includes('-options?')), next.click()])
+      await expect(dialog.locator('.oi-columns')).toBeVisible()
+      await expect(dialog.getByRole('radio').first()).toBeEnabled()
+    }
+    await item.check()
+  }
   const choose = async (label, name) => {
     await open(label)
-    await dialog.getByRole('searchbox').fill(name)
-    await dialog.getByRole('radio', { name, exact: true }).check()
+    await selectOption(name)
     await btn(dialog, '应用筛选').click()
   }
   const total = async (n) => expect(reg.locator('header small')).toHaveText(n + ' 笔')
@@ -169,10 +179,9 @@ try {
     })
   }
   async function checkLayout() {
-    const search = await reg.locator('.oi-search').boundingBox()
+    await expect(reg.getByRole('searchbox')).toHaveCount(0)
     const left = await detail.boundingBox(),
       right = await reg.boundingBox()
-    expect(search.height).toBeLessThanOrEqual(44)
     expect(left.x + left.width).toBeLessThan(right.x)
     expect(
       await detail.locator('.oi-cover-copy h3').evaluate((el) => parseFloat(getComputedStyle(el).fontSize)),
@@ -213,8 +222,7 @@ try {
   await expect(detail).toContainText('沈女士')
   await capture('intersection-1440')
   await open('房源')
-  await dialog.getByRole('searchbox').fill('南园')
-  await dialog.getByRole('radio', { name: '南园新里' }).check()
+  await selectOption('南园新里')
   await btn(dialog, '取消').click()
   await total(1)
   await choose('房源', '南园新里')
@@ -241,9 +249,7 @@ try {
   await capture('intersection-1280')
   await btn(reg, '清空筛选').click()
   await total(7)
-  await reg.getByRole('searchbox').fill('#' + f.first)
-  await total(1)
-  await expect(detail).toContainText('梧桐里')
+  await expect(reg.getByRole('searchbox')).toHaveCount(0)
   await page.goto(base + '/owner/bookings?tab=intents&id=' + f.first)
   await expect(page.getByRole('heading', { name: new RegExp('成交意向 #' + f.first) })).toBeVisible()
   await expect(page.getByRole('button', { name: '确认签约与首租凭证' })).toBeVisible()

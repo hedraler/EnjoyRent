@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { request } from '../api'
 import { sampleParagraphs, type SamplePost } from '../creator-application'
 import type { Page } from '../types'
@@ -8,8 +8,6 @@ import OutlineIcon from './OutlineIcon.vue'
 const props = defineProps<{ accountName: string; savedPostId: number | null }>()
 const emit = defineEmits<{ close: []; use: [post: SamplePost]; write: [] }>()
 const dialog = ref<HTMLDialogElement>()
-const search = ref<HTMLInputElement>()
-const query = ref('')
 const posts = ref<SamplePost[]>([])
 const candidate = ref<SamplePost | null>(null)
 const page = ref(1),
@@ -19,7 +17,6 @@ const pageCount = computed(() => Math.ceil(total.value / size))
 const loading = ref(true),
   error = ref('')
 let revision = 0
-let debounce: ReturnType<typeof setTimeout> | undefined
 let openWriterOnClose = false
 const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' })
 function publishedDate(post: SamplePost) {
@@ -30,7 +27,7 @@ async function load(target: number) {
   loading.value = true
   error.value = ''
   try {
-    const params = new URLSearchParams({ q: query.value.trim(), page: String(target), size: String(size) })
+    const params = new URLSearchParams({ page: String(target), size: String(size) })
     const data = await request<Page<SamplePost>>('/api/me/creator-enrollment/posts?' + params)
     if (current !== revision) return
     page.value = data.page
@@ -46,26 +43,12 @@ async function load(target: number) {
     if (current === revision) loading.value = false
   }
 }
-watch(
-  query,
-  () => {
-    ++revision
-    clearTimeout(debounce)
-    loading.value = true
-    candidate.value = null
-    posts.value = []
-    debounce = setTimeout(() => void load(1), 180)
-  },
-  { flush: 'sync' },
-)
 onMounted(() => {
   dialog.value?.showModal()
-  search.value?.focus({ preventScroll: true })
   void load(1)
 })
 onBeforeUnmount(() => {
   ++revision
-  clearTimeout(debounce)
 })
 function usePost() {
   if (loading.value || !candidate.value) return
@@ -103,18 +86,6 @@ function close() {
     </header>
     <div class="picker-body">
       <section class="picker-library" aria-label="我的帖子列表">
-        <label class="picker-search">
-          <OutlineIcon name="search" :size="17" />
-          <input
-            ref="search"
-            v-model="query"
-            type="search"
-            maxlength="100"
-            aria-label="搜索我的帖子标题"
-            placeholder="搜索帖子标题"
-            autocomplete="off"
-          />
-        </label>
         <p v-if="loading" class="picker-notice" role="status">正在读取帖子…</p>
         <div v-else-if="error" class="picker-notice" role="alert">
           {{ error }} <button type="button" class="text-button" @click="load(page)">重试</button>
@@ -155,10 +126,7 @@ function close() {
         </template>
         <div v-else id="post-empty" role="status">
           <strong>没有找到可选的帖子</strong>
-          <p>
-            {{ query.trim() ? '可以换个关键词，或现场写一份样稿。' : '可以先现场写一份样稿，作为申请材料。' }}
-          </p>
-          <button v-if="query.trim()" type="button" class="text-button" @click="query = ''">清除搜索</button>
+          <p>可以先现场写一份样稿，作为申请材料。</p>
           <button type="button" class="text-button" @click="openWriter">现场写样稿</button>
         </div>
       </section>

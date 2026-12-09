@@ -2,6 +2,8 @@ package com.enjoyrent.catalog.cache;
 
 import com.enjoyrent.catalog.dto.CatalogContracts.*;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
@@ -37,5 +39,11 @@ public record PublicPropertyContent(long id, long ownerUserId, @JsonProperty(req
     public View asView() {
         return new View(id, version, revisionNumber, rentalMode, "APPROVED", true, title, city, district,
                 community, null, description, null, photoFileIds, units, List.of(), updatedAt, province, null);
+    }
+
+    /** 详情和关联帖子共用当前公开版本中的出租单元。 */
+    public UnitView requireUnit(long unitId) {
+        return units.stream().filter(unit -> unit.id() == unitId).findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "出租单元不存在或已下架"));
     }
 }

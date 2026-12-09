@@ -29,11 +29,14 @@ public class OwnerWorkspaceService {
     private final ObjectMapper json;
     private final CooperationService cooperations;
     private final WalletQueryService wallet;
+    @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
+    private boolean projected;
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    private static final String VISITS = """
+    private static final String VISIT_FROM = """
             FROM booking b JOIN app_user a ON a.id=b.tenant_user_id
-            LEFT JOIN user_profile u ON u.user_id=a.id WHERE b.owner_user_id=?
+            LEFT JOIN user_profile u ON u.user_id=a.id
             """;
+    private static final String VISITS = VISIT_FROM+" WHERE b.owner_user_id=? ";
     private static final String VISIT_FIELDS = """
             SELECT b.id,b.unit_id,b.property_id,b.starts_at,b.status,b.version,b.payment_deadline,
                    b.property_snapshot_json snapshot,COALESCE(NULLIF(u.display_name,''),a.username) tenant,
@@ -65,7 +68,8 @@ public class OwnerWorkspaceService {
     public record Offer(Cooperation quote, Home home, String creator, Instant createdAt) {}
     /** 以服务端上海日期为基准的工作台总览，待办总数来自全量筛选。 */
     public record Overview(LocalDate today, Visit nextVisit, PageResult<Visit> schedule, long pendingVisits,
-                           Visit firstRequest, long pendingOffers, Offer firstOffer, List<Home> homes, Summary budget) {}
+                           Visit firstRequest, long pendingOffers, Offer firstOffer, List<Home> homes, Summary budget, Bills bills) {}
+    public record Bills(long pendingCount,long pendingFen) {}
 
     /** 读取下一场已付款接待、选中日期的日程、待办摘要、近期房源和本人钱包。 */
     public Overview overview(BusinessActor actor, int day, int page, int size) {
@@ -84,7 +88,7 @@ public class OwnerWorkspaceService {
                 user, from, to, size, (page - 1) * size).stream().map(this::visit).toList();
         var next = db.one(VISIT_FIELDS + VISITS + " AND b.status='PAID' AND b.starts_at>=? ORDER BY b.starts_at,b.id LIMIT 1",
                 user, Timestamp.from(now));
-        var requests = requests(actor, 1, 1);
+        var requests = projected ? projectedRequests(user) : requests(actor, 1, 1);
         var quotes = offers(actor, "PENDING", 1, 1);
         var homes = db.list("""
                 SELECT p.id property_id,r.snapshot_json snapshot FROM rental_property p JOIN property_revision r
@@ -93,7 +97,20 @@ public class OwnerWorkspaceService {
                 """, user).stream().map(row -> home(row, null)).toList();
         return new Overview(today, next == null ? null : visit(next), new PageResult<>(schedule, page, size, total),
                 requests.total(), requests.items().stream().findFirst().orElse(null), quotes.total(),
-                quotes.items().stream().findFirst().orElse(null), homes, wallet.summary(actor));
+                quotes.items().stream().findFirst().orElse(null), homes, wallet.summary(actor),projected ? bills(user) : null);
+    }
+
+    private PageResult<Visit> projectedRequests(long owner) {
+        String scope=" AND b.status='REQUESTED' AND s.status='REQUESTED' AND s.owner_user_id=?";
+        String join=" JOIN owner_booking_summary s ON s.booking_id=b.id";
+        long total=db.count("SELECT COUNT(*) FROM booking b"+join+" WHERE b.owner_user_id=s.owner_user_id"+scope,owner);
+        var rows=db.list(VISIT_FIELDS+VISIT_FROM+join+" WHERE b.owner_user_id=s.owner_user_id"+scope+" ORDER BY b.starts_at,b.id LIMIT 1",owner);
+        return new PageResult<>(rows.stream().map(this::visit).toList(),1,1,total);
+    }
+
+    private Bills bills(long owner) {
+        var row=db.one("SELECT COALESCE(SUM(pending_bills),0) total,COALESCE(SUM(pending_fen),0) amount FROM owner_contract_summary WHERE owner_user_id=?",owner);
+        return new Bills(row.number("total"),row.number("amount"));
     }
 
     /** 按接待时间列出全部待处理请求，允许房东查看已错过接受时间的记录并处理取消。 */

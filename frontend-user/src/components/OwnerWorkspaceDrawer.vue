@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { isNavigationFailure, NavigationFailureType, useRouter, type RouteLocationRaw } from 'vue-router'
-import { post, user } from '../api'
+import { user } from '../api'
+import { chatRequest } from '../chat-workspace'
 import { timestamp } from '../business-notices'
 import { money, type Page } from '../types'
 import {
@@ -113,7 +114,7 @@ async function openNotice(n: OwnerNotice) {
   busy.value = true
   actionError.value = ''
   try {
-    if (!n.readAt) await post(`/api/notifications/${n.id}/read`, {})
+    if (!n.readAt) await chatRequest('OWNER', `/api/notifications/${n.id}/read`, {})
     if (!mounted || origin !== props.panel || actor !== user.value?.id) return
     emit('read')
     switch (n.kind) {

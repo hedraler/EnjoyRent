@@ -42,23 +42,6 @@
   color: var(--theme-text, #344f42);
   font-weight: 560;
 }
-.ca-mast .compose-search .discovery-search {
-  width: 246px;
-  height: 34px;
-  padding: 0 4px 0 12px;
-}
-.ca-mast .compose-search .discovery-search-button {
-  width: 26px;
-  height: 26px;
-  min-height: 26px;
-  padding: 0;
-  background: var(--brand);
-  color: white;
-  border-radius: 50%;
-}
-.ca-mast .compose-search input {
-  font-size: 12px;
-}
 @media (max-width: 1340px) {
   .creator-apply {
     width: calc(100% - 72px);
@@ -721,36 +704,6 @@
 #creator-picker .picker-library {
   min-width: 0;
 }
-#creator-picker .picker-search {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  min-height: 40px;
-  border: 1px solid var(--theme-border, #cbd7cd);
-  padding: 0 11px;
-  border-radius: 7px;
-  background: var(--theme-surface, #fff);
-  color: var(--theme-muted, #557060);
-}
-#creator-picker .picker-search:focus-within {
-  border-color: #3c8a74;
-  outline: 2px solid #b7d8c8;
-  outline-offset: 1px;
-}
-#creator-picker .picker-search input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  background: transparent;
-  padding: 7px 0;
-  font: inherit;
-  font-size: 14px;
-  color: var(--theme-text, #254438);
-  outline: 0;
-}
-#creator-picker .picker-search input::placeholder {
-  color: var(--theme-muted, #6c7d70);
-}
 #creator-picker #post-list {
   display: grid;
   gap: 7px;
@@ -1039,9 +992,6 @@
 @media (max-width: 660px) {
   .creator-apply {
     width: calc(100% - 28px);
-  }
-  .ca-mast .compose-search .discovery-search {
-    width: 170px;
   }
   .creator-apply .source-actions {
     grid-template-columns: 1fr;

@@ -17,6 +17,7 @@ const links = [
   { to: '/owner/contracts', label: '租赁合同', icon: 'file' },
   { to: '/owner/cooperations', label: '推广合作', icon: 'cooperation' },
   { to: '/owner/wallet', label: '推广预算', icon: 'wallet' },
+  { to: '/owner/coupons', label: '优惠券活动', icon: 'ticket' },
 ]
 const active = computed(() => links.slice(1).find((link) => route.path.startsWith(link.to)) ?? links[0]!)
 const panel = shallowRef<OwnerPanel | null>(null),
@@ -108,7 +109,7 @@ onBeforeUnmount(() => {
           rel="noopener"
           aria-label="打开消息中心，新标签页"
           ><OutlineIcon name="message" :size="20"/><i v-if="unread.messages" aria-label="房东未读消息" /></RouterLink>
-        <RouterLink to="/me/settings" target="_blank" rel="noopener" class="ow-account"
+        <RouterLink to="/me/profile" target="_blank" rel="noopener" class="ow-account"
           ><span class="ow-avatar">{{ displayName.slice(0, 1) }}</span
           ><span>{{ displayName }}</span></RouterLink
         >
@@ -126,10 +127,8 @@ onBeforeUnmount(() => {
         >
       </nav>
       <div class="ow-rail-foot">
-        <RouterLink to="/service?tab=cases" target="_blank" rel="noopener"
-          ><OutlineIcon name="help" :size="16" />帮助与申诉</RouterLink
-        ><RouterLink to="/me/settings" target="_blank" rel="noopener"
-          ><OutlineIcon name="settings" :size="16" />账号设置</RouterLink
+        <RouterLink to="/me/profile" target="_blank" rel="noopener"
+          ><OutlineIcon name="user" :size="16" />个人资料</RouterLink
         >
       </div>
     </aside>

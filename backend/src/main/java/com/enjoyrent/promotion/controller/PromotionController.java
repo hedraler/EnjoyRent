@@ -80,6 +80,14 @@ public class PromotionController {
         return ApiResponse.success(discovery.home(q, page, size, viewer(auth)));
     }
 
+    /** 匿名分页读取与当前出租单元关联的公开帖子。 */
+    @GetMapping("/api/properties/{id}/units/{unitId}/posts")
+    public ApiResponse<PageResult<UnitPostSummary>> unitPosts(
+            @PathVariable long id, @PathVariable long unitId,
+            @RequestParam(defaultValue = "1") int page, @RequestParam(defaultValue = "6") int size) {
+        return ApiResponse.success(discovery.unitPosts(id, unitId, page, size));
+    }
+
     /** 找房只展示带图且当前房源和合作均有效的推广帖。 */
     @GetMapping("/api/discovery/posts")
     public ApiResponse<PageResult<Post>> find(

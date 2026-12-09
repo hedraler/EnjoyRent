@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { mockConversationSocket } from './conversation-fixture'
 import { existsSync, readFileSync } from 'node:fs'
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -48,6 +49,7 @@ const tokens = (id: number) => ({
 })
 
 async function fixture(page: Page, { login = false, location = false } = {}) {
+  await mockConversationSocket(page, viewer.id)
   const queries: URL[] = [],
     writes: { path: string; body: any; method: string }[] = []
   const postReads = new Map<string, Set<number>>(),
@@ -107,13 +109,13 @@ async function fixture(page: Page, { login = false, location = false } = {}) {
         total: 12,
       })
     if (path === '/api/discovery/posts') {
-      if (url.searchParams.get('q') === '重试' && !failed) {
+      if (url.searchParams.get('minRentFen') === '12300' && !failed) {
         failed = true
         return send(null, 503)
       }
       const number = Number(url.searchParams.get('page') || 1)
       const items =
-        url.searchParams.get('q') === '不存在'
+        url.searchParams.get('minRentFen') === '9999900'
           ? []
           : promos.slice((number - 1) * 12, number * 12).map((p) => ({
               ...p,
@@ -136,6 +138,13 @@ async function fixture(page: Page, { login = false, location = false } = {}) {
         photoFileIds: [11],
         units: [],
       })
+    if (path === '/api/properties/7/units/71/posts') {
+      const items = promos.filter(p => p.propertyId === 7 && p.unitId === 71).map(p => ({
+        id: p.id, title: p.title, excerpt: p.body.slice(0, 160), createdAt: p.createdAt,
+        authorUsername: p.authorUsername, coverFileId: p.photoFileIds[0],
+      }))
+      return send({ items, total: items.length, page: 1, size: 6 })
+    }
     if (path === '/api/properties/7/units/71')
       return send({ propertyId: 7, rentalMode: 'WHOLE', city: '杭州市', district: '西湖区', community: '向阳里',
         unit: { id: 71, name: '南向两居', area: 61.75, monthlyRentFen: 320000, details: { photoFileIds: [11] } }, otherRooms: [] })
@@ -361,10 +370,12 @@ test('地区逐级联动，取消保留原条件，应用后只按所选层级�
   await expect(cityPicker(page)).toHaveText('杭州市')
   expect(searches()).toHaveLength(1)
 
-  await page.goto('/find?q=采光')
+  await page.goto('/find?q=采光&keyword=旧词')
   await ready(page)
   await expect(cityPicker(page)).toHaveText('杭州市')
-  expect(lastFindQuery(api)).toMatchObject({ province: '', city: '杭州市', district: '', q: '采光' })
+  expect(lastFindQuery(api)).toMatchObject({ province: '', city: '杭州市', district: '' })
+  expect(lastFindQuery(api)).not.toHaveProperty('q')
+  expect(lastFindQuery(api)).not.toHaveProperty('keyword')
   expect(locationCalls(api)).toEqual({ checks: 0, lookups: 0 })
   await cityPicker(page).click()
   await province.selectOption({ label: '江西省' })
@@ -377,7 +388,6 @@ test('地区逐级联动，取消保留原条件，应用后只按所选层级�
     province: '江西省',
     city: '',
     district: '',
-    q: '采光',
   })
   await page.getByRole('button', { name: '选择区县' }).click()
   await expect(city).toBeFocused()
@@ -389,7 +399,6 @@ test('地区逐级联动，取消保留原条件，应用后只按所选层级�
     province: '江西省',
     city: '南昌市',
     district: '',
-    q: '采光',
   })
   await page.getByRole('button', { name: '选择区县' }).click()
   await expect(district).toBeFocused()
@@ -402,7 +411,6 @@ test('地区逐级联动，取消保留原条件，应用后只按所选层级�
     province: '江西省',
     city: '南昌市',
     district: '西湖区',
-    q: '采光',
   })
   await cityPicker(page).click()
   await province.selectOption({ label: '浙江省' })
@@ -428,7 +436,7 @@ test('地区逐级联动，取消保留原条件，应用后只按所选层级�
   await page.reload()
   await ready(page)
   await expect(cityPicker(page)).toHaveText('浙江省 / 宁波市')
-  expect(lastFindQuery(api)).toMatchObject({ province: '浙江省', city: '宁波市', district: '', q: '河畔' })
+  expect(lastFindQuery(api)).toMatchObject({ province: '浙江省', city: '宁波市', district: '' })
 
   await page.goto('/find?city=苏州市')
   await ready(page)
@@ -506,22 +514,23 @@ test('定位拒绝和服务未配置均保留手动筛选', async ({ page }) => 
   await expect(cityPicker(page)).toHaveText('上海市')
 })
 
-test('文字搜索失败只重试原条件，空结果可以清除，桌面侧栏和搜索保持固定', async ({ page }) => {
+test('租金筛选失败可重试，空结果可清除，桌面侧栏和筛选保持固定', async ({ page }) => {
   const api = await fixture(page)
   await page.goto('/find')
   await ready(page)
-  await page.getByLabel('帖子关键词').fill('重试')
-  await page.getByRole('button', { name: '搜索房源', exact: true }).click()
+  await page.getByRole('button', { name: '选择月租范围' }).click()
+  await page.getByLabel('最低月租（元）', { exact: true }).fill('123')
+  await page.getByRole('button', { name: '应用筛选' }).click()
   await expect(page.getByRole('alert')).toContainText('暂时不可用')
-  await page.getByLabel('帖子关键词').fill('未提交')
+  await expect(page.getByRole('search')).toHaveCount(0)
   await page.getByRole('button', { name: '重新加载', exact: true }).click()
   await ready(page)
   expect(
     api.queries
       .filter((q) => q.pathname === '/api/discovery/posts')
       .at(-1)!
-      .searchParams.get('q'),
-  ).toBe('重试')
+      .searchParams.get('minRentFen'),
+  ).toBe('12300')
   const header = page.locator('.find-header'),
     sidebar = page.locator('.discovery-sidebar')
   const before = [await header.boundingBox(), await sidebar.boundingBox()]
@@ -529,10 +538,11 @@ test('文字搜索失败只重试原条件，空结果可以清除，桌面侧�
     el.scrollTop = 550
   })
   expect([await header.boundingBox(), await sidebar.boundingBox()]).toEqual(before)
-  await page.getByLabel('帖子关键词').fill('不存在')
-  await page.getByRole('button', { name: '搜索房源', exact: true }).click()
+  await page.getByRole('button', { name: '选择月租范围' }).click()
+  await page.getByLabel('最低月租（元）', { exact: true }).fill('99999')
+  await page.getByRole('button', { name: '应用筛选' }).click()
   await expect(page.getByRole('heading', { name: '没有符合条件的推广帖' })).toBeVisible()
-  await page.getByRole('button', { name: '清除搜索条件' }).click()
+  await page.getByRole('button', { name: '清除筛选条件' }).click()
   await ready(page)
   await page.setViewportSize({ width: 1280, height: 800 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

@@ -13,7 +13,11 @@ public final class PostCommentContracts {
     }
 
     /** 评论及公开主页使用的最小作者资料。 */
-    public record Author(long userId, String username, String displayName, String bio) {}
+    public record Author(long userId, String username, String displayName, String bio, Long avatarFileId) {
+        public Author(long userId,String username,String displayName,String bio) {
+            this(userId,username,displayName,bio,null);
+        }
+    }
 
     /** 帖子互动统计及当前访问者关系，计数由服务器确定。 */
     public record Social(

@@ -49,6 +49,12 @@ class ConversationMigrationIT {
             script(connection,sql.resolve("prepare_chat_scope_evidence.sql"));
             jdbc.update("INSERT INTO conversation_scope_evidence VALUES(17,'PERSONAL','OWNER','fixture-reviewed-both-participants')");
             script(connection,sql.resolve("migrate_conversation_scopes.sql"));
+            assertThat(jdbc.queryForList("SELECT legacy_id FROM conversation_legacy_map WHERE resolution='PENDING' ORDER BY legacy_id",Long.class)).containsExactly(14L,15L,16L);
+            script(connection,sql.resolve("migrate_conversation_merge_targets.sql"));
+            script(connection,sql.resolve("drop_legacy_chat_tables.sql"));
+            script(connection,sql.resolve("migrate_conversation_merge_targets.sql"));
+            script(connection,sql.resolve("drop_legacy_chat_tables.sql"));
+            assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('conversation_legacy_map','conversation_scope_evidence')",Integer.class)).isZero();
 
             assertThat(jdbc.queryForList("SELECT id,sender_user_id,body,request_id,created_at FROM consultation_message ORDER BY id")).isEqualTo(messages);
             assertThat(jdbc.queryForList("SELECT id,user_id,title,read_at,created_at FROM notification ORDER BY id")).isEqualTo(notices);
@@ -60,7 +66,7 @@ class ConversationMigrationIT {
                     "PROPERTY41","PROPERTY42","PROPERTY43",null,"POST81","POST81","POST81","POST82","POST82");
             assertThat(jdbc.queryForList("SELECT conversation_id FROM post_share_recipient ORDER BY request_id",Long.class)).containsExactly(16L,10L);
             assertThat(jdbc.queryForList("SELECT CAST(recipients_json->>'$[0]' AS UNSIGNED) FROM post_share_request ORDER BY id",Long.class)).containsExactly(16L,10L);
-            assertThat(jdbc.queryForList("SELECT legacy_id FROM conversation_legacy_map WHERE resolution='PENDING' ORDER BY legacy_id",Long.class)).containsExactly(14L,15L,16L);
+            assertThat(jdbc.queryForList("SELECT id FROM conversation WHERE merged_into_id=10 ORDER BY id",Long.class)).containsExactly(12L,17L);
             var store=new BusinessStore(jdbc);
             var a=new BusinessActor(11,Set.of("ROLE_TENANT","ROLE_OWNER"));
             var b=new BusinessActor(22,Set.of("ROLE_TENANT","ROLE_OWNER"));

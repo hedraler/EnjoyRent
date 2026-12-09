@@ -17,8 +17,6 @@ const mode = ref<'quick' | 'picker' | 'qr'>('quick'),
   recent = ref(emptyPage<ShareRecipient>()),
   selected = ref(new Map<number, ShareRecipient>()),
   note = ref(''),
-  q = ref(''),
-  applied = ref(''),
   busy = ref(false),
   sending = ref(false),
   error = ref(''),
@@ -69,14 +67,14 @@ async function loadQuick() {
     }
   }
 }
-async function load(page = 1, keyword = applied.value) {
+async function load(page = 1) {
   const current = ++run
   busy.value = true
   error.value = ''
   try {
     const value = await chatRequest<Page<ShareRecipient>>(
       workspace,
-      `/api/me/share-recipients?page=${page}&size=20&q=${encodeURIComponent(keyword)}`,
+      `/api/me/share-recipients?page=${page}&size=20`,
     )
     if (alive && current === run) {
       recent.value = {
@@ -90,7 +88,6 @@ async function load(page = 1, keyword = applied.value) {
                 ).values(),
               ],
       }
-      applied.value = keyword
     }
   } catch (e) {
     if (alive && current === run) error.value = (e as Error).message
@@ -295,15 +292,6 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </section>
-      <form class="share-search" role="search" aria-label="搜索最近聊天" @submit.prevent="load(1, q.trim())">
-        <input
-          v-model="q"
-          placeholder="搜索最近聊天的用户"
-          maxlength="100"
-          aria-label="搜索分享用户"
-          :disabled="sending"
-        /><button :disabled="busy || sending">搜索</button>
-      </form>
       <div class="share-recipient-list" aria-label="最近聊天">
         <h3>最近聊天</h3>
         <label v-for="person in recent.items" :key="person.conversationId" class="share-recipient"
@@ -319,7 +307,7 @@ onBeforeUnmount(() => {
           ><span>{{ name(person) }}</span></label
         >
         <p v-if="!busy && !recent.items.length" class="share-state">
-          {{ applied ? '没有匹配的聊天用户' : '暂无聊天记录，先与朋友聊聊吧。' }}
+          暂无聊天记录，先与朋友聊聊吧。
         </p>
         <button
           v-if="recent.items.length < recent.total"

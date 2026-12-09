@@ -54,6 +54,26 @@ management:
             - redis
 
 app:
+  coupons:
+    worker-enabled: ${COUPON_WORKER_ENABLED:true}
+    poll-delay-ms: ${COUPON_POLL_DELAY_MS:400}
+    reclaim-idle-ms: ${COUPON_RECLAIM_IDLE_MS:30000}
+    redis-prefix: "${COUPON_REDIS_PREFIX:enjoy-rent:coupon:v1:}"
+  home-search:
+    fulltext-enabled: ${HOME_SEARCH_FULLTEXT_ENABLED:true}
+    optimized-enabled: ${HOME_SEARCH_OPTIMIZED_ENABLED:true}
+  phase4:
+    enabled: ${PHASE4_ENABLED:false}
+    topic:
+      conversation: ${CONVERSATION_EVENTS_TOPIC:enjoy-rent-conversation-events}
+      workspace: ${WORKSPACE_EVENTS_TOPIC:enjoy-rent-workspace-events}
+    redis-channel: ${CHAT_REDIS_CHANNEL:enjoy-rent:chat:v1}
+    chat-inbox-enabled: ${PHASE4_CHAT_INBOX_ENABLED:true}
+    chat-push-enabled: ${PHASE4_CHAT_PUSH_ENABLED:true}
+    owner-summary-enabled: ${PHASE4_OWNER_SUMMARY_ENABLED:true}
+    creator-summary-enabled: ${PHASE4_CREATOR_SUMMARY_ENABLED:true}
+    home-lookup-report-enabled: ${HOME_LOOKUP_REPORT_ENABLED:false}
+    home-lookup-report-ms: ${HOME_LOOKUP_REPORT_MS:300000}
   phase3:
     enabled: ${PHASE3_ENABLED:false}
     send-window-seconds: ${WORKFLOW_TIMER_WINDOW_SECONDS:86400}

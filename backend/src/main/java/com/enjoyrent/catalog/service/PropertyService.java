@@ -145,9 +145,8 @@ public class PropertyService {
 
     /** 只解析当前公开版本中的单元。分间照片、设施和介绍严格随单元；整租可沿用整套资料。 */
     public PublicUnit publicUnit(long propertyId, long unitId) {
-        View property = publicDetail(propertyId);
-        UnitView unit = property.units().stream().filter(item -> item.id() == unitId).findFirst()
-                .orElseThrow(() -> fail(HttpStatus.NOT_FOUND, "出租单元不存在或已下架"));
+        var property = publicContent(propertyId);
+        UnitView unit = property.requireUnit(unitId);
         List<OtherRoom> otherRooms = List.of();
         if (property.rentalMode() == RentalMode.ROOM) {
             otherRooms = property.units().stream().filter(item -> item.id() != unitId).map(item -> {

@@ -146,6 +146,10 @@ async function fixture(page: Page, person = tenant) {
         units: [{ id: 11, name: '测试卧室', area: 20, monthlyRentFen: 100000 }],
       })
     if (path === '/api/properties/1/availability') return send([{ unitId: 11, status: 'AVAILABLE' }])
+    if (path === '/api/properties/1/units/11/posts') return list([{
+      id: postItem.id, title: postItem.title, excerpt: postItem.body, createdAt: time,
+      authorUsername: tenant.username, coverFileId: null,
+    }])
     if (path === '/api/properties/1/units/11') return send({
       propertyId: 1, rentalMode: 'ROOM', city: '测试市', district: '测试区', community: '测试社区',
       unit: { id: 11, name:'测试卧室', area:20, monthlyRentFen:100000, details:null }, otherRooms: [],

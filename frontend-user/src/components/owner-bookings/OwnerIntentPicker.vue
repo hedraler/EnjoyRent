@@ -10,10 +10,8 @@ const props = defineProps<{ kind: FilterKind; applied: IntentOption | null }>()
 const emit = defineEmits<{ close: []; apply: [option: IntentOption] }>()
 const label = filterNames[props.kind],
   property = props.kind === 'property'
-const dialog = ref<HTMLDialogElement>(),
-  searchBox = ref<HTMLInputElement>()
+const dialog = ref<HTMLDialogElement>()
 const draft = ref(props.applied),
-  query = ref(''),
   result = ref<OptionPage | null>(null)
 const busy = ref(false),
   error = ref(''),
@@ -33,7 +31,7 @@ async function load(page = 1) {
   read = controller
   busy.value = true
   error.value = ''
-  const args = new URLSearchParams({ page: String(page), size: String(size), q: query.value.trim() })
+  const args = new URLSearchParams({ page: String(page), size: String(size) })
   if (token) args.set('snapshotToken', token)
   try {
     const rows = await request<OptionPage>(`${ownerApi}/intents/${props.kind}-options?${args}`, {
@@ -54,15 +52,9 @@ async function load(page = 1) {
     if (read === controller) busy.value = false
   }
 }
-function clearSearch() {
-  query.value = ''
-  void load()
-  searchBox.value?.focus()
-}
 onMounted(() => {
   dialog.value?.showModal()
   void load()
-  searchBox.value?.focus()
 })
 onBeforeUnmount(() => {
   read?.abort()
@@ -92,17 +84,6 @@ onBeforeUnmount(() => {
       </button>
     </header>
     <div class="oi-picker-body">
-      <label class="oi-search"
-        ><OutlineIcon name="search" :size="17" /><input
-          ref="searchBox"
-          v-model="query"
-          type="search"
-          maxlength="100"
-          :readonly="expired || (!result && busy)"
-          :aria-label="'搜索' + label"
-          :placeholder="property ? '搜索房源名称或地址' : '搜索租客姓名或用户编号'"
-          @input="load(1)"
-      /></label>
       <div class="oi-columns">
         <span>{{ label }}</span
         ><span>{{ property ? '最近预约变动' : '最近聊天' }} ↓</span>
@@ -145,7 +126,6 @@ onBeforeUnmount(() => {
         </label>
         <p v-if="!result?.items.length" class="oi-no-options">
           {{ busy ? '正在读取…' : '没有匹配的' + label }}
-          <button v-if="!busy && query" @click="clearSearch">清除搜索</button>
         </p>
       </div>
       <div v-if="result && !error" class="oi-page-nav">

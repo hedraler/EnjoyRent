@@ -21,7 +21,8 @@ public final class WalletTestDatabase implements AutoCloseable {
             requireTestName();
             try(Statement statement=administrator.createStatement()){statement.execute("CREATE DATABASE "+database+" CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci");created=true;}
             HikariConfig config=new HikariConfig();config.setJdbcUrl(url(database));config.setUsername("root");config.setPassword(password);
-            config.setMaximumPoolSize(5);config.setConnectionTimeout(3000);config.setPoolName("wallet-isolated-test");source=new HikariDataSource(config);
+            config.setMaximumPoolSize(5);config.setConnectionTimeout(3000);config.setPoolName("wallet-isolated-test");
+            source=Boolean.getBoolean("test.mysql.session-app-time") ? new AppClockPool(config) : new HikariDataSource(config);
             Path root=Files.exists(Path.of("infra/sql"))?Path.of(""):Path.of("..");
             var scripts=new ArrayList<>(List.of("create_user_tables.sql","create_wallet_tables.sql"));scripts.addAll(List.of(additionalScripts));
             for(String script:scripts){
@@ -35,6 +36,22 @@ public final class WalletTestDatabase implements AutoCloseable {
 
     /** 取得已初始化的隔离数据源供真实Mapper与事务管理器使用。 */
     public HikariDataSource source(){return source;}
+
+    /** For time-window regression on a suspended VM, set only the borrowed test session's SQL clock. */
+    private static final class AppClockPool extends HikariDataSource {
+        AppClockPool(HikariConfig config) { super(config); }
+        @Override public Connection getConnection() throws SQLException {
+            Connection connection=super.getConnection();
+            try (Statement statement=connection.createStatement()) {
+                var now=java.math.BigDecimal.valueOf(System.currentTimeMillis(),3);
+                statement.execute("SET SESSION timestamp="+now.toPlainString());
+                return connection;
+            } catch (SQLException failure) {
+                connection.close();
+                throw failure;
+            }
+        }
+    }
 
     /** 关闭连接池后清理本次随机测试库，名称与创建标记双重校验防止误删。 */
     @Override public void close() throws Exception {
@@ -50,7 +67,9 @@ public final class WalletTestDatabase implements AutoCloseable {
     /** 默认经回环转发，也可通过 test.mysql.host 直连已授权的隔离测试宿主机。 */
     private String url(String name) {
         String host = System.getProperty("test.mysql.host", "127.0.0.1");
-        return "jdbc:mysql://" + host + ":13306/" + name + "?sslMode=DISABLED&allowPublicKeyRetrieval=true"
+        int port = Integer.getInteger("test.mysql.port", 13306);
+        if (port < 1 || port > 65535) throw new IllegalArgumentException("非法 MySQL 测试端口");
+        return "jdbc:mysql://" + host + ":" + port + "/" + name + "?sslMode=DISABLED&allowPublicKeyRetrieval=true"
                 + "&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=10000";
     }
 

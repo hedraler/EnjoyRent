@@ -60,7 +60,7 @@ public class PostCommentService {
             throw missing();
         }
         return new Author(
-                record.getId(), record.getUsername(), record.getDisplayName(), record.getBio());
+                record.getId(), record.getUsername(), record.getDisplayName(), record.getBio(), record.getAvatarFileId());
     }
 
     /** 分页读取启用账号仍公开的帖子，不暴露隐藏内容。 */
@@ -179,7 +179,7 @@ public class PostCommentService {
                         record.getAuthorUserId(),
                         record.getUsername(),
                         record.getDisplayName(),
-                        record.getBio());
+                        record.getBio(), record.getAvatarFileId());
         return new Comment(
                 record.getId(),
                 author,

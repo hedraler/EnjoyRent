@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import DiscoverySearch from '../components/DiscoverySearch.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import OrdersBookings from '../components/orders/OrdersBookings.vue'
 import OrdersIntents from '../components/orders/OrdersIntents.vue'
@@ -10,7 +9,6 @@ import '../orders.css'
 
 const route = useRoute()
 const router = useRouter()
-const search = ref({ city: '', q: '' })
 const tabs = [
   { key: 'bookings', name: '看房预约' },
   { key: 'intents', name: '成交意向' },
@@ -36,14 +34,16 @@ watch([kind, inAction], () => document.getElementById('main')?.scrollTo(0, 0))
     <div class="orders-inside">
       <header class="orders-mast">
         <nav aria-label="面包屑"><RouterLink to="/me">我的</RouterLink><OutlineIcon name="next" :size="11" /><b aria-current="page">我的订单</b></nav>
-        <DiscoverySearch compact v-model="search" />
       </header>
       <div class="orders-title">
         <h1>我的订单</h1>
-        <RouterLink v-if="!inAction && kind === 'bookings'" class="orders-create"
-          :to="{ path: '/orders', query: { ...route.query, kind: 'bookings', new: '1' } }">
-          <OutlineIcon name="plus" :size="15" />预约看房
-        </RouterLink>
+        <div v-if="!inAction && kind === 'bookings'" class="orders-booking-links">
+          <RouterLink class="text-link" to="/service?tab=deposits">预约款记录</RouterLink>
+          <RouterLink class="orders-create"
+            :to="{ path: '/orders', query: { ...route.query, kind: 'bookings', new: '1' } }">
+            <OutlineIcon name="plus" :size="15" />预约看房
+          </RouterLink>
+        </div>
         <span v-else-if="!inAction" class="orders-today"><OutlineIcon name="calendar" :size="15" />{{ today }}</span>
       </div>
       <nav class="orders-tabs" aria-label="订单分类">
@@ -57,3 +57,7 @@ watch([kind, inAction], () => document.getElementById('main')?.scrollTo(0, 0))
     </div>
   </section>
 </template>
+
+<style scoped>
+.orders-booking-links { display:flex; align-items:center; flex-wrap:wrap; gap:12px; font-size:13px; }
+</style>

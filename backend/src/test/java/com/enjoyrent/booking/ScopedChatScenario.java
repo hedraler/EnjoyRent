@@ -37,8 +37,7 @@ final class ScopedChatScenario {
         long post=app.insert("INSERT INTO community_post(author_user_id,title,body,photo_ids_json) VALUES(?,'周末看房记录','公开普通帖','[]')",b.id);
         // 已核实的旧链接指向一个没有消息的会话。个人对个人会话留给双方同时发起。
         long canonical=app.insert("INSERT INTO conversation(user_low,low_scope,user_high,high_scope) VALUES(?,'PERSONAL',?,'OWNER')",a.id,b.id);
-        long alias=app.insert("INSERT INTO conversation(user_low,user_high,legacy_only) VALUES(?,?,TRUE)",a.id,b.id);
-        app.jdbc.update("INSERT INTO conversation_legacy_map VALUES(?,?,'PROPERTY',?,'PROPERTY_LANDLORD','VERIFIED')",alias,canonical,bh.propertyId());
+        long alias=app.insert("INSERT INTO conversation(user_low,user_high,legacy_only,merged_into_id) VALUES(?,?,TRUE,?)",a.id,b.id,canonical);
         var fixture=Map.of("a",a,"b",b,"visitor",visitor,"first",bh,"second",bh2,"reverse",ah,
                 "cooperation",co,"post",post,"alias",alias,"canonical",canonical);
         Path log=OrdersDesktopLiveIT.files.resolve("chat-live.log");

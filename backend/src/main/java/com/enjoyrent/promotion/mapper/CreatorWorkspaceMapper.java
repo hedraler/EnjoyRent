@@ -16,16 +16,17 @@ public interface CreatorWorkspaceMapper {
 
     /** 汇总本人公开内容、未到期合作及待确认报价，收益只累计未冲正的已结算净额。 */
     @Select("""
-            SELECT
+            <script>SELECT
               (SELECT COUNT(*) FROM community_post WHERE author_user_id=#{userId} AND status='PUBLIC') published_count,
               (SELECT COUNT(*) FROM community_post WHERE author_user_id=#{userId} AND status='PUBLIC' AND cooperation_id IS NULL) normal_count,
               (SELECT COUNT(*) FROM community_post WHERE author_user_id=#{userId} AND status='PUBLIC' AND cooperation_id IS NOT NULL) promotion_count,
               (SELECT COUNT(*) FROM cooperation WHERE creator_user_id=#{userId} AND status='ACTIVE' AND expires_at>UTC_TIMESTAMP(3)) active_cooperations,
-              (SELECT COUNT(*) FROM cooperation WHERE creator_user_id=#{userId} AND status='ACTIVE' AND expires_at>UTC_TIMESTAMP(3) AND expires_at<=UTC_TIMESTAMP(3)+INTERVAL 3 DAY) expiring_cooperations,
+              (SELECT COUNT(*) FROM cooperation WHERE creator_user_id=#{userId} AND status='ACTIVE' AND expires_at>UTC_TIMESTAMP(3) AND expires_at&lt;=UTC_TIMESTAMP(3)+INTERVAL 3 DAY) expiring_cooperations,
               (SELECT COUNT(*) FROM cooperation WHERE creator_user_id=#{userId} AND status='PENDING' AND expires_at>UTC_TIMESTAMP(3)) pending_offers,
-              (SELECT COALESCE(SUM(r.net_fen),0) FROM reward_claim r WHERE r.creator_user_id=#{userId} AND r.status='SETTLED' AND NOT EXISTS(SELECT 1 FROM reward_reversal v WHERE v.reward_id=r.id)) settled_net_fen
+              <choose><when test="projected">(SELECT COALESCE(SUM(net_fen),0) FROM creator_reward_summary WHERE creator_user_id=#{userId})</when>
+              <otherwise>(SELECT COALESCE(SUM(r.net_fen),0) FROM reward_claim r WHERE r.creator_user_id=#{userId} AND r.status='SETTLED' AND NOT EXISTS(SELECT 1 FROM reward_reversal v WHERE v.reward_id=r.id))</otherwise></choose> settled_net_fen</script>
             """)
-    CreatorOverviewRecord stats(@Param("userId") long userId);
+    CreatorOverviewRecord stats(@Param("userId") long userId,@Param("projected") boolean projected);
 
     /** 按已校验类型分页读取本人最近发布的帖子和实时互动数。 */
     @Select("<script>SELECT p.id,"

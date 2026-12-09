@@ -16,7 +16,7 @@ public class SupportController {
     /** 读取本人展示资料。 */
     @GetMapping("/api/profile") public ApiResponse<Profile> profile(Authentication auth){return ApiResponse.success(service.profile(actor(auth)));}
     /** 更新本人资料，不接受角色或实名字段。 */
-    @PutMapping("/api/profile") public ApiResponse<Void> profile(@Valid @RequestBody Profile body,Authentication auth){service.updateProfile(body,actor(auth));return ApiResponse.success();}
+    @PutMapping("/api/profile") public ApiResponse<Profile> profile(@Valid @RequestBody ProfileUpdate body,Authentication auth){return ApiResponse.success(service.updateProfile(body,actor(auth)));}
     /** 分页查询本人通知。 */
     @GetMapping("/api/notifications")
     public ApiResponse<PageResult<Notice>> notices(@RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth,
@@ -24,7 +24,7 @@ public class SupportController {
             @RequestParam(defaultValue="10") int size) {
         BusinessActor actor = actor(auth);
         ChatScope scope = ChatScope.workspace(workspace, actor);
-        return ApiResponse.success(service.notices(actor,page,size,scope));
+        return ApiResponse.success("CREATOR".equals(workspace) ? service.notices(actor,page,size,scope,"CREATOR") : service.notices(actor,page,size,scope));
     }
     /** 标记本人通知已读。 */
     @PostMapping("/api/notifications/{id}/read")
@@ -32,7 +32,8 @@ public class SupportController {
             @RequestHeader(value=ChatScope.HEADER, defaultValue="PERSONAL") String workspace, Authentication auth) {
         BusinessActor actor = actor(auth);
         ChatScope scope = ChatScope.workspace(workspace, actor);
-        service.read(id,actor,scope);
+        if ("CREATOR".equals(workspace)) service.read(id,actor,scope,"CREATOR");
+        else service.read(id,actor,scope);
         return ApiResponse.success();
     }
     /** 从公开内容建立文字咨询。 */

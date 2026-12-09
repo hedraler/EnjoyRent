@@ -1,8 +1,8 @@
-import type { Page, WebSocketRoute } from '@playwright/test'
+import type { BrowserContext, Page, WebSocketRoute } from '@playwright/test'
 
 /** 使用浏览器原生WebSocket和模拟服务端帧验证咨询页面，不连接真实后端。 */
 export async function mockConversationSocket(
-  page: Page,
+  page: Page | BrowserContext,
   senderUserId: number,
   onSend: (frame: Record<string, any>) => void = () => undefined,
 ) {

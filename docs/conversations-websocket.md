@@ -19,30 +19,31 @@ HTTP 请求通过 `X-Chat-Workspace` 传 `TENANT`、`CREATOR`、`OWNER` 或 `PER
 | `POST /api/conversations` | 服务端由 `contextType` 和 `contextId` 解析对方。登记来源，返回会话、可用来源和未读状态。 |
 | `GET /api/conversations`、`GET /api/conversations/{id}` | 返回本工作区列表或深链详情。详情包含 `contexts`。 |
 | `GET /api/conversations/{id}/messages`、`POST /api/conversations/{id}/messages` | 分页查询或提交文字。文字发送仅需 `body`、`requestId`。 |
-| `GET /api/me/unread-counts`、`POST /api/me/conversations/{id}/read` | 按有未读通知的正式会话计数。只标记该账号在该会话的通知，保留已有 `read_at`。 |
+| `GET /api/me/unread-counts`、`POST /api/me/conversations/{id}/read` | 消息角标按未读会话计数。四期启用后，包括尚未生成通知的已提交消息。可传 `{"throughMessageId":123}` 标读到本会话该条消息，未传时沿用标读整条会话的行为。 |
 | `GET /api/me/share-recipients`、`POST /api/posts/{id}/shares` | 按本工作区会话选择目标，传 `conversationIds`。见[帖子分享](post-sharing.md)。 |
 
 消息页为 `/messages`、`/creator/messages`、`/owner/messages`，均支持 `?conversation={id}`。房源、帖子和推广合作入口负责找到参与双方，打开时只登记会话来源。进入聊天后直接输入正文即可发送。新留言、分享卡片和附言均不绑定业务来源，卡片继续保存所分享的帖子 ID。迁移前已经明确的来源可在历史消息中查看。草稿及未确认的发送按账号、聊天身份和会话保存在内存中，退出账号后清理。
 
-当前推送在本应用实例的事务提交后发出。在线连接按账号和聊天身份接收事件。标记已读后，`CONVERSATION_READ` 通知该读者同身份的其他在线页面重新查询。跨实例 MQ 广播与工作台业务提示的规划见[后续消息方案](rocketmq-decoupling-plan.md)。
+默认在本应用实例提交事务后推送。启用 `PHASE4_ENABLED` 后，由独立 RocketMQ 消费组经 Redis 向各实例分发引用。在线连接按本方账号和聊天身份接收，`CONVERSATION_READ` 只唤醒读者同身份的页面。房东身份收到私信时，另向其租客端提示查看房东工作台。租客和创作者身份共用个人聊天。见[四期验收及启用说明](phase4-verification.md)。
 
 ## MySQL 8 升级
 
-1. 新库使用最新初始化结构。旧库先备份并记录消息、分享明细、聊天通知及已读时间，检查 `SHOW CREATE TABLE conversation`。若仍是原始 `conversation_chk_2`，先执行旧版主页私信升级，使上下文约束名为 `chk_conversation_context`。[原始约束升级](../infra/sql/migrate_user_conversation_context.sql)
+新库直接使用最新初始化结构。若 `conversation` 仍有旧的 `context_type` 列，先完成以下身份迁移。已有 `low_scope` 和 `high_scope`、且身份迁移已完成的库直接进入下方的合并目标回填步骤。
+
+1. 备份并记录消息、分享明细、聊天通知及已读时间，检查 `SHOW CREATE TABLE conversation`。若仍是原始 `conversation_chk_2`，先执行旧版主页私信升级，使上下文约束名为 `chk_conversation_context`。[原始约束升级](../infra/sql/migrate_user_conversation_context.sql)
 2. 有能证明整条旧会话两端身份的历史凭据时，预先创建 `conversation_scope_evidence`，按低位和高位账号填写身份与可追查的凭据引用。其余记录留给迁移分类。[准备证据表](../infra/sql/prepare_chat_scope_evidence.sql)
 3. 暂停旧版会话、消息、分享和通知已读写入，将旧版意向候选查询移出流量。在同一个 MySQL 客户端连接选中目标库，从项目根目录执行 `SOURCE infra/sql/migrate_conversation_scopes.sql`。数据归并在一个事务中完成，前后 DDL 由 MySQL 隐式提交。遇错停止发布，按备份恢复完整旧结构后再演练。[正式迁移](../infra/sql/migrate_conversation_scopes.sql)
-4. 对照备份逐项比对消息 ID、正文、时间、分享卡片和附言 ID、通知 ID 和 `read_at`，核对后一起发布前后端。新版房东意向租客候选使用独立快照键，原浮窗令牌失效后重开。[房东筛选](booking.md)
+4. 对照备份逐项比对消息 ID、正文、时间、分享卡片和附言 ID、通知 ID 和 `read_at`。新版房东意向租客候选使用独立快照键，原浮窗令牌失效后重开。[房东筛选](booking.md)
 
-可证实的房源咨询按该房源的出租方判定。经过旧版“按账号找最近会话”投递的分享可能混有身份，只有经复核的整段记录才进入正式会话。其他缺证或找不到房源的会话保留原号等待核实。`conversation_legacy_map` 记录原入口、目标 ID、依据及状态，每组已确认记录沿用最小旧 ID。保留的旧行以 `legacy_only` 标识，私信访问只接受已核实的映射与当前身份。
+已完成身份迁移的库从这里继续。先核对旧映射中待核记录和人工凭据，再执行[会话合并目标回填](../infra/sql/migrate_conversation_merge_targets.sql)。已经合并到其他会话的旧行在 `conversation.merged_into_id` 中保存目标 ID。普通会话和身份待核的旧行该列均为空。后端在目标会话上校验双方身份，待核记录仍不可访问。
+
+所有后端实例切换到读取新列的版本后，执行[删除旧映射和证据表](../infra/sql/drop_legacy_chat_tables.sql)。以下查询适用于切换后的库。
 
 ```sql
 SHOW INDEX FROM conversation;
 SHOW INDEX FROM post_share_recipient;
-SELECT resolution, evidence, COUNT(*) AS old_conversations,
-       COUNT(DISTINCT conversation_id) AS target_conversations
-FROM conversation_legacy_map GROUP BY resolution,evidence;
-SELECT legacy_id, original_type, original_id, evidence
-FROM conversation_legacy_map WHERE resolution='PENDING' ORDER BY legacy_id;
+SELECT id, merged_into_id FROM conversation WHERE merged_into_id IS NOT NULL ORDER BY id;
+SELECT id FROM conversation WHERE legacy_only AND merged_into_id IS NULL ORDER BY id;
 SELECT COUNT(*) AS messages FROM consultation_message;
 SELECT COUNT(*) AS shares FROM post_share_recipient;
 SELECT COUNT(*) AS notices, COUNT(read_at) AS read_notices
@@ -98,7 +99,7 @@ FROM notification WHERE subject_type='CONVERSATION';
 }
 ```
 
-留言与通知在原数据库事务中写入。`MESSAGE_ACK`在服务事务返回后发给当前连接，表示服务器保存完成。`NEW_MESSAGE`由提交后事件触发，向双方账号与聊天身份均匹配的在线连接推送。重试已保存消息时返回原结果，不重复创建通知。回滚不会推送。
+单实例旧模式在写留言的事务内写通知。四期模式在同一事务内写留言与 `MessageStored`，提交后分别生成通知和在线推送。`MESSAGE_ACK` 表示留言已保存。事件可重投，通知按收件人、类型和消息 ID 去重，客户端按消息 ID 合并。回滚不会推送。
 
 客户端每20秒发送`{"type":"PING"}`，服务端返回`PONG`。重连期间沿用原UUID重发仍在等待的消息。超过15秒未确认时保留消息和重试按钮。确认和推送可以先后到达，前端按消息ID去重。
 
@@ -110,7 +111,7 @@ HTTP会话创建、会话列表和分页历史查询继续使用现有API，前�
 
 连接建立或重连成功后补查会话与当前对话的最新一页。实时事件直接更新页面，不周期请求消息接口。查看历史页时保留当前内容，显示查看最新留言的入口。后台更新和迟到响应不会清空当前草稿或覆盖另一会话。
 
-当前连接注册表和实时投递适用于单应用实例。MySQL保留消息记录，重启、断线或推送失败后通过重连查询恢复。多实例部署需要增加跨实例事件广播与连接路由。推送使用有界线程池和串行会话缓冲，失败时关闭连接促使客户端恢复。
+每个实例只持有本机连接。四期推送消费者广播引用，各节点重读 MySQL 并复核权限。Redis 重新订阅后广播 `SYNC_REQUIRED`，客户端重新查询当前工作区。租客端的 `INBOX_UPDATED` 只提示刷新收件箱，不携带私信或会话号。WebSocket 重连同样从 MySQL 补读，未发送草稿保留。推送队列满时会关闭受影响的连接以便恢复。
 
 ## 帖子分享消息（2026-11-25）
 

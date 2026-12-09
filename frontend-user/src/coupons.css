@@ -1,0 +1,148 @@
+.coupon-page {
+  max-width: 1060px;
+  min-width: 0;
+}
+.coupon-page h2,
+.unit-coupons h2 {
+  font-size: 1.22rem;
+  margin: 0;
+}
+.coupon-page h3 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+.coupon-page .coupon-card,
+.coupon-form {
+  margin: 16px 0;
+  overflow-wrap: anywhere;
+}
+.coupon-card header,
+.unit-coupons header,
+.coupon-list-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.coupon-list-heading {
+  margin: 20px 0 8px;
+}
+.coupon-form {
+  display: grid;
+  gap: 16px;
+}
+.coupon-form label,
+.coupon-select {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+}
+.coupon-form input,
+.coupon-select select {
+  width: 100%;
+  min-width: 0;
+}
+.coupon-fields,
+.coupon-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 16px;
+}
+.coupon-stats {
+  margin: 15px 0;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  background: var(--theme-raised, #f4f7f3);
+  padding: 12px;
+  border-radius: 6px;
+}
+.coupon-stats dt {
+  font-size: 0.82rem;
+  color: var(--theme-muted, #596960);
+}
+.coupon-stats dd {
+  margin: 3px 0 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.coupon-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: 10px 0;
+}
+.coupon-value b {
+  color: var(--theme-accent, #13695a);
+  font-size: 1.25em;
+}
+.unit-coupons {
+  border-block: 1px solid var(--theme-border, #dce4dc);
+  margin: 12px 0;
+  padding: 14px 0;
+}
+.unit-coupons header a {
+  font-size: 0.85rem;
+}
+.unit-coupon {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 0 0;
+}
+.unit-coupon p {
+  margin: 3px 0;
+}
+.unit-coupon small {
+  color: var(--theme-muted, #5d6b62);
+}
+.coupon-select {
+  margin: 14px 0;
+}
+@media (max-width: 700px) {
+  .coupon-page .page-heading {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .coupon-page .panel {
+    padding: 14px;
+  }
+  .coupon-stats {
+    gap: 4px;
+  }
+  .owner-app:has(.coupon-page) {
+    --rail: 0px;
+    padding-top: 0;
+  }
+  .owner-app:has(.coupon-page) .ow-topbar {
+    position: static;
+    flex-wrap: wrap;
+    height: auto;
+    padding: 10px 12px;
+  }
+  .owner-app:has(.coupon-page) .ow-rail {
+    position: static;
+    width: 100%;
+    padding: 6px 12px;
+    border: 0;
+  }
+  .owner-app:has(.coupon-page) .ow-rail nav {
+    display: flex;
+    overflow-x: auto;
+  }
+  .owner-app:has(.coupon-page) .ow-rail nav a {
+    flex: none;
+    margin: 0;
+    padding: 0 8px;
+  }
+  .owner-app:has(.coupon-page) :is(.ow-rail-foot, .ow-publish) {
+    display: none;
+  }
+  .owner-app:has(.coupon-page) .ow-canvas {
+    padding: 12px;
+    margin: 0;
+  }
+}

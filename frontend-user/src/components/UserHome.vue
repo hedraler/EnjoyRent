@@ -9,6 +9,7 @@ import type { PostSocial } from '../sharing'
 import {contactLocation,workspaceOf} from '../chat-workspace'
 import type { FollowState } from '../social'
 import UserAvatar from './UserAvatar.vue'
+import { membershipLabel } from '../personal-profile'
 import OutlineIcon from './OutlineIcon.vue'
 import FollowButton from './FollowButton.vue'
 import ProfilePostCard from './ProfilePostCard.vue'
@@ -246,11 +247,14 @@ onBeforeUnmount(() => {
       <UserAvatar
         class="user-home-avatar"
         :user-id="profile.userId"
+        :photo-file-id="profile.avatarFileId"
         :name="profile.username || profile.displayName"
       />
       <div class="user-home-info">
         <div class="user-home-title-row">
-          <h1>{{ heading }}</h1>
+          <div class="home-display"><h1>{{ heading }}</h1>
+            <span v-if="profile.membershipYears != null" class="home-tenure"><OutlineIcon name="clock" :size="13" />{{ membershipLabel(profile.membershipYears) }}</span>
+          </div>
           <div class="user-home-actions" :class="{ 'is-self': isSelf }">
             <div v-if="!isSelf" class="user-home-other-actions">
               <FollowButton v-if="user" :user-id="profile.userId" @change="followChanged" />
@@ -279,7 +283,7 @@ onBeforeUnmount(() => {
         <p class="user-home-account">
           享租客号：{{ profile.userId
           }}<span v-if="profile.username !== heading">@{{ profile.username }}</span
-          ><RouterLink v-if="isSelf" to="/me/settings">编辑资料</RouterLink>
+          ><RouterLink v-if="isSelf" to="/me/profile">编辑资料</RouterLink>
         </p>
         <p class="user-home-bio">{{ profile.bio || '还没有简介' }}</p>
         <div class="user-home-stats" aria-label="关注与粉丝">

@@ -19,8 +19,7 @@ import OutlineIcon from '../components/OutlineIcon.vue'
 const route = useRoute(),
   storageKey = `enjoy-rent.creator-discovery.${user.value?.id}`
 const saved = restoreDiscovery(storageKey),
-  filters = reactive(saved.filters),
-  search = ref(filters.keyword)
+  filters = reactive(saved.filters)
 const data = ref<Page<DiscoveryProperty> | null>(null),
   loading = ref(false),
   error = ref(''),
@@ -48,7 +47,6 @@ const query = computed(() => {
     city: filters.city,
     district: filters.district,
     mode: filters.mode,
-    keyword: filters.keyword,
     includePast: String(filters.includePast),
     sort: filters.sort,
   })
@@ -131,14 +129,8 @@ watch(
   { immediate: true },
 )
 watch(() => filters.includePast, loadRegions)
-function searchProperties() {
-  const value = search.value.trim()
-  if (filters.keyword === value) void load(1)
-  else filters.keyword = value
-}
 function reset() {
   Object.assign(filters, emptyDiscoveryFilters())
-  search.value = ''
 }
 function apply(property: DiscoveryProperty) {
   selectedId.value = property.propertyId
@@ -210,7 +202,7 @@ onBeforeUnmount(() => {
       {{ notice
       }}<RouterLink to="/creator/cooperations?status=PENDING" class="cm-text-link">查看进度</RouterLink>
     </p>
-    <form class="cd-filters" aria-label="筛选房源" @submit.prevent="searchProperties">
+    <div class="cd-filters" role="group" aria-label="筛选房源">
       <label class="cd-filter"
         ><span>城市</span
         ><select v-model="filters.city" :disabled="regionsLoading" @change="filters.district = ''">
@@ -247,19 +239,8 @@ onBeforeUnmount(() => {
           </option>
         </select></label
       >
-      <label class="cd-filter cd-search"
-        ><span>房源名称</span
-        ><span class="cm-search"
-          ><button aria-label="搜索房源"><OutlineIcon name="search" :size="17" /></button
-          ><input
-            v-model="search"
-            type="search"
-            maxlength="100"
-            placeholder="搜索小区或房源"
-            @search="searchProperties" /></span
-      ></label>
       <button type="button" class="cd-reset" @click="reset">重置</button>
-    </form>
+    </div>
     <p v-if="regionError" class="cw-error" role="alert">
       地区选项读取失败：{{ regionError }}<button @click="loadRegions">重试地区</button>
     </p>

@@ -124,6 +124,10 @@ public final class PromotionContracts {
         }
     }
 
+    /** 出租单元详情页的公开帖子摘要。 */
+    public record UnitPostSummary(long id, String title, String excerpt, String authorUsername,
+                                  Instant createdAt, Long coverFileId) {}
+
     /** 预约使用的固定推广来源快照，保留历史字段别名兼容已经保存的JSON。 */
     public record Source(
             long touchId,

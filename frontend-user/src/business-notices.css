@@ -1,4 +1,4 @@
-/* 业务收件箱、来信抽屉与单笔业务详情。全局用户侧栏和搜索来自 App。 */
+/* 业务收件箱、来信抽屉与单笔业务详情，共用用户侧栏。 */
 .bn-ui {
   --bn-accent: var(--theme-accent, #147d73);
   --bn-deep: var(--theme-accent, #134e49);

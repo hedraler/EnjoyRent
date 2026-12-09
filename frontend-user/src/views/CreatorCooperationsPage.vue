@@ -22,11 +22,9 @@ const route = useRoute(),
     ['PENDING', 'ACTIVE', 'ended', 'expiring'].includes(String(route.query.status))
       ? String(route.query.status)
       : 'all',
-  ),
-  search = ref(''),
-  keyword = ref('')
+  )
 const url = computed(
-  () => `/api/creator/cooperations?${new URLSearchParams({ status: status.value, keyword: keyword.value })}`,
+  () => `/api/creator/cooperations?${new URLSearchParams({ status: status.value })}`,
 )
 const { data, loading, error, load } = useCreatorQuery<CooperationPage>(url, (value) => value.cooperations)
 const tabs = [
@@ -41,10 +39,6 @@ const selected = ref<ManagedCooperation | null>(null),
   busy = ref(false),
   confirmingRevoke = ref(false)
 let alive = true
-function searchCooperations() {
-  if (keyword.value === search.value.trim()) void load(1)
-  else keyword.value = search.value.trim()
-}
 function openDetail(item: ManagedCooperation) {
   selected.value = item
   actionError.value = ''
@@ -112,17 +106,6 @@ onBeforeUnmount(() => {
             即将到期<span>{{ data?.expiringCount }}</span>
           </button>
         </div>
-        <form class="cm-search" @submit.prevent="searchCooperations">
-          <button aria-label="搜索合作"><OutlineIcon name="search" :size="17" /></button
-          ><input
-            v-model="search"
-            type="search"
-            maxlength="100"
-            aria-label="搜索房源、房东或出租对象编号"
-            placeholder="搜索房源、房东"
-            @search="searchCooperations"
-          />
-        </form>
       </div>
       <div class="cm-table-wrap">
         <table class="cm-cooperation-table">

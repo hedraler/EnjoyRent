@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
+import { mockConversationSocket } from './conversation-fixture'
 import type { BusinessNotice, Letter } from '../src/business-notices'
 import type { Booking } from '../src/journey'
 import type { LeaseContract, RentBill } from '../src/contracts'
@@ -10,6 +11,7 @@ const photos = ['living-room', 'interior', 'bedroom'].map((name) =>
   readFileSync(`../docs/designs/creator-workspace-assets/${name}.jpg`),
 )
 async function fixture(page: Page, enabled = true) {
+  const socket = await mockConversationSocket(page, tenant.id)
   await page.clock.install({ time: new Date(clock) })
   await page.addInitScript(
     (person) =>
@@ -209,13 +211,14 @@ async function fixture(page: Page, enabled = true) {
       contract.availableCreditFen = 0
       return send(contract)
     }
+    if (path === '/api/me/rent-bills/7421/coupons') return send([])
     if (path === '/api/demo/rent-bills/7396/pay') {
       Object.assign(sixth, { status: 'PAID', paidAt: clock, paidFen: 185000 })
       return send(billContract)
     }
     return send(null, 404)
   })
-  return { writes, details, booking }
+  return { writes, details, booking, socket, rows }
 }
 test('预约按钮定位本单，明确确认后支付，返回旧通知可查看安排和十分钟到场码', async ({ page }) => {
   const f = await fixture(page)
@@ -263,12 +266,38 @@ test('勾选后签署，首期账单展示抵扣，支付后原信跳已生效�
   expect(f.writes.find((w) => w.path.endsWith('/7421/pay'))?.body).toEqual({
     requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
     expectedDepositCredit: true,
+    expectedPaidFen: 275000,
   })
   await page.getByRole('link', { name: '返回通知详情' }).click()
   await page.getByRole('link', { name: '查看租赁合同' }).click()
   await expect(page.getByRole('heading', { name: '租赁合同', exact: true })).toBeVisible()
   await page.locator('.bn-schedule summary').click()
   await expect(page.getByRole('link', { name: /查看第 01 期账单/ })).toBeVisible()
+})
+test('通知中的首期优惠变更后须重新核对，不自动按原价付款', async ({ page }) => {
+  await fixture(page)
+  let valid = true
+  const attempts: Record<string, unknown>[] = []
+  await page.route('**/api/me/rent-bills/7421/coupons', r => r.fulfill({json:{code:0,data:valid ? [
+    {id:66,campaignId:1,ownerId:52,ownerName:'许女士',name:'首租礼遇',thresholdFen:200000,discountFen:20000,status:'AVAILABLE',useUntil:'2027-01-01T00:00:00Z'},
+  ] : []}}))
+  await page.route('**/api/demo/rent-bills/7421/pay', r => {
+    attempts.push(r.request().postDataJSON()); valid=false
+    return r.fulfill({status:409,json:{code:40901,message:'所选优惠券已变化或不适用于本账单，请重新核对'}})
+  })
+  await page.goto('/service?notice=4')
+  await page.getByRole('link', {name:'查看并签署合同'}).click()
+  await page.getByRole('checkbox').check()
+  await page.getByRole('button',{name:'确认签署合同'}).click()
+  await page.getByRole('link',{name:'去支付首期租金'}).click()
+  await page.getByLabel('选择首期优惠券').selectOption('66')
+  await page.getByRole('button',{name:'确认模拟支付 ¥2,550.00'}).click()
+  await expect(page.getByText('所选优惠券已变化或不适用于本账单，请重新核对')).toBeVisible()
+  await expect(page.getByRole('button',{name:'确认模拟支付 ¥2,750.00'})).toBeDisabled()
+  await page.getByRole('button',{name:'重试读取优惠券'}).click()
+  await expect(page.getByRole('button',{name:'确认模拟支付 ¥2,750.00'})).toBeEnabled()
+  expect(attempts).toHaveLength(1)
+  expect(attempts[0]).toMatchObject({couponId:66,expectedPaidFen:255000,expectedDepositCredit:true})
 })
 test('按期付款跳转通知绑定的期次，已付后只能查看该账单', async ({ page }) => {
   await fixture(page)
@@ -285,10 +314,11 @@ test('按期付款跳转通知绑定的期次，已付后只能查看该账单',
 test('工作台仅有暗提示，支持未读筛选、键盘关闭与焦点返回', async ({ page }) => {
   const f = await fixture(page)
   await page.goto('/service')
-  await page.getByRole('switch').click()
+  await page.getByRole('switch', { name: '只看未读' }).click()
   for (const name of ['房东工作台', '创作者工作台']) {
     await page.getByRole('button', { name: new RegExp(`来自【${name}】`) }).click()
     await expect(page.locator('.bn-tip')).toHaveText(`该内容需要前往【${name}】才可进行查看哦`)
+    await expect(page.locator('.bn-tip a')).toHaveAttribute('href', name === '房东工作台' ? '/owner' : '/creator')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await page.keyboard.press('Escape')
   }
@@ -299,7 +329,7 @@ test('工作台仅有暗提示，支持未读筛选、键盘关闭与焦点返�
   await expect(page.getByText('0 条未读')).toBeAttached()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('heading', { name: '未读通知已读完' })).toBeVisible()
-  await expect(page.getByRole('switch')).toBeFocused()
+  await expect(page.getByRole('switch', { name: '只看未读' })).toBeFocused()
 })
 test('付款超时及模拟支付关闭时只读，跨单链接无操作入口', async ({ page }) => {
   const f = await fixture(page, false)
@@ -315,4 +345,22 @@ test('付款超时及模拟支付关闭时只读，跨单链接无操作入口',
   await page.goto('/service/notices/1/bill/7396')
   await expect(page.getByRole('heading', { name: '业务记录暂不可用' })).toBeVisible()
   expect(f.writes.filter((w) => w.path.endsWith('/pay'))).toHaveLength(0)
+})
+
+test('房东私信到达时租客收件箱原地更新，只给工作台入口', async ({ page }) => {
+  const { rows, socket, details, writes } = await fixture(page)
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.goto('/service')
+  await expect(page.getByRole('button', { name: /看房预约已确认/ })).toBeVisible()
+  await expect.poll(() => socket.authentications).toBeGreaterThan(0)
+  rows.unshift({ id: 6, title: '房东工作台收到一条私信', intro: '请前往【房东工作台】查看私信',
+    kind: 'WORKSPACE', workspace: '房东工作台', createdAt: clock, readAt: null })
+  socket.push({ type: 'INBOX_UPDATED', message: null, conversationId: null })
+  await page.getByRole('button', { name: /房东工作台收到一条私信/ }).click()
+  await expect(page.locator('.bn-tip a')).toHaveAttribute('href', '/owner')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => writes.map(w => w.path)).toContain('/api/notifications/6/read')
+  expect(details).toEqual([])
+  expect(writes.some(w => w.path.startsWith('/api/me/conversations/'))).toBe(false)
+  await page.screenshot({ path: '../.local/phase4-owner-message-hint.png' })
 })

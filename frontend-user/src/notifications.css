@@ -6,12 +6,9 @@ body {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  margin-left: 220px;
+  margin-left: var(--tenant-sidebar-width);
   overflow: hidden;
   background: var(--theme-canvas, #fff);
-}
-.workspace-shell > .discovery-top {
-  flex-shrink: 0;
 }
 .workspace-main {
   flex: 1;
@@ -328,9 +325,6 @@ body {
   font-size: 12px;
 }
 @media (max-width: 1190px) {
-  .workspace-shell {
-    margin-left: 190px;
-  }
   .activity-toolbar,
   .activity-list {
     width: calc(100% - 64px);

@@ -3,7 +3,7 @@
   "info": {
     "title": "享租客 EnjoyRent 全量API",
     "version": "1.0-SNAPSHOT",
-    "description": "首版整理于 2026-11-18，房东认证接口更新于 2026-11-30，创作者申请及审核更新于 2026-12-02。\n\n导入文件收录 102 个操作、88 条路径和 146 个模型，含文件内容 HEAD 与两项 Actuator 健康接口。\n\n默认地址 http://127.0.0.1:8088。业务鉴权仅Authorization: Bearer Access Token；refreshToken在刷新/退出JSON中提交，不使用认证Cookie、Session或CSRF Token。\n\n按角色和资源归属调试：TENANT、OWNER、CREATOR、ADMIN可多身份，管理员单独授予。模拟充值及50元付款仅demo且非prod开放；导入文件不会启用demo或启动服务。\n\n示例全部为虚构值：需替换实际账号、文件/房源/房间/合作/预约等ID、最新version、日期及UUID。新业务换UUID，重试保留同UUID；刷新成功替换双Token。金额均为人民币整数分，时间UTC。\n\n房东身份与产权接口已使用隔离数据库及真实 HTTP 验证，各模块验收范围见项目文档。\n\n目录按后端模块及指定顺序整理：booking, catalog, common, health, identity, infrastructure, mq, owner, promotion, support, wallet。接口的tags和x-apifox-folder使用相同模块名。common与mq没有独立HTTP接口，仅保留模块声明；若导入时未生成空目录，请在项目根目录手动补建。"
+    "description": "首版整理于 2026-11-18，房东认证接口更新于 2026-11-30，创作者申请及审核更新于 2026-12-02，个人资料与访客名片更新于 2026-12-08。\n\n导入文件收录 104 个操作、90 条路径和 149 个模型，含文件内容 HEAD 与两项 Actuator 健康接口。\n\n默认地址 http://127.0.0.1:8088。业务鉴权仅Authorization: Bearer Access Token；refreshToken在刷新/退出JSON中提交，不使用认证Cookie、Session或CSRF Token。\n\n按角色和资源归属调试：TENANT、OWNER、CREATOR、ADMIN可多身份，管理员单独授予。模拟充值及50元付款仅demo且非prod开放；导入文件不会启用demo或启动服务。\n\n示例全部为虚构值：需替换实际账号、文件/房源/房间/合作/预约等ID、最新version、日期及UUID。新业务换UUID，重试保留同UUID；刷新成功替换双Token。金额均为人民币整数分，时间UTC。\n\n房东身份与产权接口已使用隔离数据库及真实 HTTP 验证，各模块验收范围见项目文档。\n\n目录按后端模块及指定顺序整理：booking, catalog, common, health, identity, infrastructure, mq, owner, promotion, support, wallet。接口的tags和x-apifox-folder使用相同模块名。common与mq没有独立HTTP接口，仅保留模块声明；若导入时未生成空目录，请在项目根目录手动补建。"
   },
   "servers": [
     {
@@ -6725,7 +6725,7 @@
           "promotion"
         ],
         "summary": "公开搜索社区帖子",
-        "description": "公开搜索社区帖子。\n\n鉴权：匿名可读当前公开数据。\n\nGET匿名搜索公开帖子；POST登录发布，公开图片只能用本人PUBLIC_IMAGE。可不带房源卡；带卡须为本人有效合作，创作者不得借卡修改房源或代收租金。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
+        "description": "用户首页搜索标题和正文。普通帖须公开，推广帖还须满足有效合作、房源已上架且出租单元可展示等条件。空词按现有推荐顺序展示，推荐榜不可用时按发布时间和 ID 倒序，未启用推荐服务时沿用 ID 倒序。全文搜索按整篇命中词数、标题命中词数、发布时间、帖子 ID 降序分页。匿名可读，登录后返回本人的已读状态。",
         "operationId": "PromotionController_browse_get",
         "security": [],
         "x-apifox-folder": "promotion",
@@ -6736,7 +6736,7 @@
             "name": "q",
             "in": "query",
             "required": false,
-            "description": "关键词，空字符串不筛选",
+            "description": "最多 100 字。支持租房词分词。纯符号返回 400。空词返回推荐。",
             "schema": {
               "type": "string",
               "maxLength": 100,
@@ -7177,8 +7177,8 @@
         "tags": [
           "support"
         ],
-        "summary": "读取本人展示资料",
-        "description": "读取本人展示资料。\n\n鉴权：已登录Bearer Access Token；具体角色及资源归属见说明。\n\n本人展示名称及简介；不能通过此接口改用户名、密码、角色或已核实身份。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
+        "summary": "读取当前账号的个人资料",
+        "description": "需要登录，只读取当前账号。邮箱和联系方式仅本人可见。使用年限由服务端按 app_user.created_at 计算。",
         "operationId": "SupportController_profile_get",
         "security": [
           {
@@ -7203,8 +7203,15 @@
                       "code": 0,
                       "message": "成功",
                       "data": {
-                        "displayName": "虚构测试用户",
-                        "bio": "用于接口调试的简介。"
+                        "userId": 42,
+                        "username": "profile_demo",
+                        "displayName": "晴窗小记",
+                        "bio": "记录窗边的四季。",
+                        "avatarFileId": null,
+                        "email": "window@example.test",
+                        "contact": "sunny_window_42",
+                        "joinedOn": "2024-10-21",
+                        "membershipYears": 2
                       }
                     }
                   }
@@ -7233,8 +7240,8 @@
         "tags": [
           "support"
         ],
-        "summary": "更新本人资料，不接受角色或实名字段",
-        "description": "更新本人资料，不接受角色或实名字段。\n\n鉴权：已登录Bearer Access Token；具体角色及资源归属见说明。\n\n本人展示名称及简介；不能通过此接口改用户名、密码、角色或已核实身份。\n\n金额使用整数分，时间使用UTC ISO8601；示例ID、版本、UUID和时间请替换为实际值。",
+        "summary": "更新当前账号的个人资料",
+        "description": "保存公开名片和私人联系信息，成功返回已保存的本人资料。更换头像先使用 PUBLIC_IMAGE 用途上传。",
         "operationId": "SupportController_profile_put",
         "security": [
           {
@@ -7249,14 +7256,16 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SupportContractsProfile"
+                "$ref": "#/components/schemas/SupportContractsProfileUpdate"
               },
               "examples": {
                 "standard": {
                   "summary": "虚构请求示例，须替换实际ID/版本/日期",
                   "value": {
-                    "displayName": "虚构测试用户",
-                    "bio": "用于接口调试的简介。"
+                    "displayName": "晴窗小记",
+                    "bio": "记录窗边的四季。",
+                    "email": "window@example.test",
+                    "contact": "sunny_window_42"
                   }
                 }
               }
@@ -7269,7 +7278,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResponseOfEmpty"
+                  "$ref": "#/components/schemas/ResponseOfSupportContractsProfile"
                 },
                 "examples": {
                   "success": {
@@ -7277,7 +7286,17 @@
                     "value": {
                       "code": 0,
                       "message": "成功",
-                      "data": null
+                      "data": {
+                        "userId": 42,
+                        "username": "profile_demo",
+                        "displayName": "晴窗小记",
+                        "bio": "记录窗边的四季。",
+                        "avatarFileId": null,
+                        "email": "window@example.test",
+                        "contact": "sunny_window_42",
+                        "joinedOn": "2024-10-21",
+                        "membershipYears": 2
+                      }
                     }
                   }
                 }
@@ -7304,6 +7323,126 @@
           },
           "503": {
             "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/profile": {
+      "get": {
+        "tags": [
+          "promotion"
+        ],
+        "summary": "读取公开作者名片",
+        "operationId": "PostCommentController_profile_get",
+        "x-apifox-folder": "promotion",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回公开资料，不包含邮箱和联系方式。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "统一成功响应。HTTP成功状态与code=0共同表示成功。",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ],
+                      "example": 0
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "成功"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PublicProfileAuthor"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          }
+        }
+      }
+    },
+    "/api/users/{id}/home": {
+      "get": {
+        "tags": [
+          "support"
+        ],
+        "summary": "读取公开主页头部",
+        "operationId": "UserHomeController_home_get",
+        "x-apifox-folder": "support",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "返回公开资料，不包含邮箱和联系方式。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "统一成功响应。HTTP成功状态与code=0共同表示成功。",
+                  "required": [
+                    "code",
+                    "message",
+                    "data"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer",
+                      "enum": [
+                        0
+                      ],
+                      "example": 0
+                    },
+                    "message": {
+                      "type": "string",
+                      "example": "成功"
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PublicProfileHome"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           }
         }
       }
@@ -14149,29 +14288,202 @@
       },
       "SupportContractsProfile": {
         "type": "object",
-        "description": "本人可编辑的展示资料，不含登录凭证、审核身份或角色授权。",
+        "description": "本人资料。邮箱、联系方式和准确注册日期仅在本人接口返回。",
         "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "readOnly": true
+          },
+          "username": {
+            "type": "string",
+            "readOnly": true
+          },
           "displayName": {
             "type": "string",
-            "maxLength": 40,
             "minLength": 1,
-            "pattern": "\\S",
-            "description": "展示名称"
+            "maxLength": 40,
+            "pattern": "\\S"
           },
           "bio": {
             "type": "string",
-            "maxLength": 500,
-            "description": "个人简介"
+            "maxLength": 500
+          },
+          "avatarFileId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "nullable": true
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true
+          },
+          "joinedOn": {
+            "type": "string",
+            "format": "date",
+            "readOnly": true
+          },
+          "membershipYears": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "按上海日期计算的完整注册周年数。"
           }
         },
         "required": [
+          "userId",
+          "username",
           "displayName",
-          "bio"
-        ],
-        "example": {
-          "displayName": "虚构测试用户",
-          "bio": "用于接口调试的简介。"
-        }
+          "bio",
+          "avatarFileId",
+          "email",
+          "contact",
+          "joinedOn",
+          "membershipYears"
+        ]
+      },
+      "SupportContractsProfileUpdate": {
+        "type": "object",
+        "description": "保存当前账号的资料。登录名、享租客号、注册日期和使用年限只读。",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "\\S"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "avatarFileId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true,
+            "description": "本人已上传并就绪的 PUBLIC_IMAGE 文件。省略或传 null 保留原头像。"
+          },
+          "email": {
+            "type": "string",
+            "maxLength": 254,
+            "nullable": true,
+            "description": "本人邮箱。有效邮箱或空字符串，空字符串清除，省略或 null 保留。"
+          },
+          "contact": {
+            "type": "string",
+            "maxLength": 100,
+            "nullable": true,
+            "description": "本人手机号或微信号。空字符串清除，省略或 null 保留。"
+          }
+        },
+        "required": [
+          "displayName"
+        ]
+      },
+      "PublicProfileAuthor": {
+        "type": "object",
+        "description": "公开作者资料，不含私密联系信息。",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "readOnly": true
+          },
+          "username": {
+            "type": "string",
+            "readOnly": true
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "\\S"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "avatarFileId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true
+          }
+        },
+        "required": [
+          "userId",
+          "username",
+          "displayName",
+          "bio",
+          "avatarFileId"
+        ]
+      },
+      "PublicProfileHome": {
+        "type": "object",
+        "description": "公开主页头部。年限只读，不公开准确注册日期。",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "readOnly": true
+          },
+          "username": {
+            "type": "string",
+            "readOnly": true
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "pattern": "\\S"
+          },
+          "bio": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "avatarFileId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "nullable": true
+          },
+          "membershipYears": {
+            "type": "integer",
+            "minimum": 0,
+            "readOnly": true,
+            "description": "按上海日期计算的完整注册周年数。"
+          },
+          "followingCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "followerCount": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "userId",
+          "username",
+          "displayName",
+          "bio",
+          "avatarFileId",
+          "membershipYears",
+          "followingCount",
+          "followerCount"
+        ]
       },
       "ResponseOfSupportContractsProfile": {
         "type": "object",

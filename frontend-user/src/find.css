@@ -23,7 +23,6 @@
 }
 .find-mast,
 .find-mast-left,
-.find-search,
 .find-band,
 .find-filter-name,
 .find-tools,
@@ -100,47 +99,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.find-search {
-  flex: none;
-  width: clamp(310px, 28vw, 430px);
-  min-height: 43px;
-  gap: 9px;
-  margin: 0;
-  padding: 4px 5px 4px 15px;
-  border: 1px solid var(--theme-border, #cedbd4);
-  border-radius: 24px;
-  color: var(--theme-muted, #65776d);
-}
-.find-search:focus-within {
-  border-color: var(--theme-accent, #147d73);
-}
-.find-search input {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  outline: none;
-  font-size: 14px;
-}
-.find-search input::placeholder {
-  color: var(--theme-muted, #65776d);
-}
-.find-search button,
 .find-menu-actions button:last-child {
   background: var(--theme-action, #147d73);
   color: var(--theme-on-action, white);
   font-size: 13px;
   font-weight: 600;
 }
-.find-search button {
-  min-height: 33px;
-  padding: 0 19px;
-  border-radius: 19px;
-}
-.find-search button:hover,
 .find-menu-actions button:last-child:hover {
   background: var(--theme-action-hover, #0c665e);
   color: var(--theme-on-action, white);
@@ -549,4 +513,15 @@
   .find-price strong {
     font-size: 23px;
   }
+}
+@media (max-width: 700px) {
+  .find-page { --find-gutter: 12px; }
+  .find-mast { min-height: 56px; }
+  .find-band { position: relative; flex-wrap: wrap; gap: 4px; padding: 6px; }
+  .find-band .find-control { position: static; }
+  .find-filter-name { display: none; }
+  .find-control .find-rent-menu { left: 0; width: min(280px, 100%); }
+  .find-tools { margin-left: 0; }
+  .find-result-heading { flex-wrap: wrap; }
+  .find-page .find-grid { grid-template-columns: minmax(0, 1fr); }
 }

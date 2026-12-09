@@ -98,6 +98,7 @@ function sign() {
   )
 }
 function pay(bill: RentBill) {
+  if (bill.periodNo===1 && selected.value) return router.push({path:'/orders',query:{kind:'leases',id:selected.value.id,view:'bill',billId:bill.id}})
   if (!paymentRequests.has(bill.id)) paymentRequests.set(bill.id, crypto.randomUUID())
   return act(
     () => payRentBill(bill.id, paymentRequests.get(bill.id)!),
@@ -236,9 +237,6 @@ onMounted(async () => {
           >
             取消本次合同邀请
           </button>
-          <p class="hint">
-            合同争议或提前解约可通过<RouterLink to="/service">消息与服务</RouterLink>提交处理。
-          </p>
         </section>
         <section class="panel">
           <h2>租金账单</h2>
@@ -251,6 +249,7 @@ onMounted(async () => {
                   <th>期次与租赁期间</th>
                   <th>应付租金</th>
                   <th>预约款抵扣</th>
+                  <th>优惠券抵扣</th>
                   <th>付款日期</th>
                   <th>状态与操作</th>
                 </tr>
@@ -264,6 +263,7 @@ onMounted(async () => {
                   </td>
                   <td>¥{{ money(bill.amountFen) }}</td>
                   <td>¥{{ money(credit(bill)) }}</td>
+                  <td>¥{{ money(bill.couponDiscountFen ?? 0) }}</td>
                   <td>{{ localTime(bill.dueAt) }}</td>
                   <td>
                     <template v-if="bill.status === 'PAID'"
@@ -277,7 +277,7 @@ onMounted(async () => {
                         :disabled="busy"
                         @click="pay(bill)"
                       >
-                        模拟支付 ¥{{ money(bill.amountFen - credit(bill)) }}</button
+                        {{ bill.periodNo===1 ? '核对首期账单' : '模拟支付 ¥'+money(bill.amountFen - credit(bill)) }}</button
                       ><span v-else>待支付</span></template
                     >
                   </td>

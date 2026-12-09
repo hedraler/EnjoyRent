@@ -29,7 +29,7 @@ class UserHomeWebTest {
     @MockitoBean JwtUserConverter converter;
     /** 匿名可读头部和公开帖子，响应不包含角色、私密资料及他人点赞记录。 */
     @Test void publicReadsAreMinimal() throws Exception {
-        when(home.home(9)).thenReturn(new Home(9,"reader","读者","公开简介",2,3));
+        when(home.home(9)).thenReturn(new Home(9,"reader","读者","公开简介",2,3,null,1));
         when(home.posts(9,null,1,15)).thenReturn(new PageResult<>(List.of(),1,15,0));
         mvc.perform(get("/api/users/9/home")).andExpect(status().isOk()).andExpect(jsonPath("$.data.followerCount").value(3)).andExpect(jsonPath("$.data.roles").doesNotExist()).andExpect(jsonPath("$.data.ip").doesNotExist());
         mvc.perform(get("/api/users/9/home/posts")).andExpect(status().isOk());verify(home).posts(9,null,1,15);

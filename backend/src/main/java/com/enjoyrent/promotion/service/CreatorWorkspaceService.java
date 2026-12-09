@@ -17,6 +17,8 @@ import static com.enjoyrent.common.business.BusinessRules.bad;
 public class CreatorWorkspaceService {
     private final CreatorWorkspaceMapper mapper;
     private final CommunityPostService posts;
+    @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
+    private boolean projected;
 
     /** 验证创作者角色并查询本人概览，管理员身份也不能扩大到其他账号。 */
     public Overview overview(BusinessActor actor, String kind, int page, int size) {
@@ -25,7 +27,7 @@ public class CreatorWorkspaceService {
         if (!Set.of("all", "normal", "promotion").contains(kind)) {
             throw bad("内容类型不合法");
         }
-        var row = mapper.stats(actor.userId());
+        var row = mapper.stats(actor.userId(),projected);
         var stats = new Stats(
                 row.getPublishedCount(), row.getNormalCount(), row.getPromotionCount(),
                 row.getActiveCooperations(), row.getExpiringCooperations(), row.getPendingOffers(),

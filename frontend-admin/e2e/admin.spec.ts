@@ -424,3 +424,19 @@ test.describe('批次三：审核工作台', () => {
     })
   })
 })
+
+for (const width of [1440, 390]) {
+  test(`管理端全部路由没有关键词搜索框 ${width}px`, async ({page}) => {
+    await fixture(page)
+    await page.setViewportSize({width,height:900})
+    const requests: URL[] = []
+    page.on('request', request => {const url=new URL(request.url()); if(url.pathname.startsWith('/api/')) requests.push(url)})
+    for (const path of ['/admin','/bookings','/contracts','/service','/wallet','/login']) {
+      await page.goto(path+'?q=旧词&keyword=旧词')
+      await expect(page.locator('h1,h2').first()).toBeVisible()
+      expect(new URL(page.url()).pathname).toBe(path)
+      await expect(page.locator('[role="search"],input[type="search"],input[placeholder*="搜索"],input[aria-label*="查找"]')).toHaveCount(0)
+    }
+    expect(requests.every(url => !url.searchParams.has('q') && !url.searchParams.has('keyword'))).toBe(true)
+  })
+}

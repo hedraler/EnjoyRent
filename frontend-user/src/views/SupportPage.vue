@@ -1,27 +1,12 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { request, post } from '../api'
+import { request } from '../api'
 import { refreshUnread } from '../unread'
 import { localTime, money, type Page } from '../types'
 import { emptyPage, type Post } from '../journey'
-import { positiveId } from '../business-notices'
-import FileUploader from '../components/FileUploader.vue'
-import MaterialPreview from '../components/MaterialPreview.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import BusinessNoticesPage from './BusinessNoticesPage.vue'
-interface SupportCase {
-  id: number
-  reporterUserId: number
-  subjectType: string
-  subjectId: number
-  reason: string
-  evidenceFileIds: number[]
-  status: string
-  version: number
-  resolution: string
-  createdAt: string
-}
 interface Deposit {
   id: number
   bookingId: number
@@ -30,28 +15,19 @@ interface Deposit {
   reason: string
   createdAt: string
 }
-const props = defineProps<{ initialTab?: string }>()
 const router = useRouter()
 const route = useRoute()
-const initialTab = String(props.initialTab ?? route.query.tab ?? 'notifications')
-const linkedIntent = initialTab === 'cases' && route.query.subjectType === 'INTENT' ? positiveId(route.query.subjectId) : 0
+const initialTab = String(route.query.tab ?? 'notifications')
 const tab = ref(
-    ['notifications', 'cases', 'favorites', 'deposits', 'profile'].includes(initialTab)
+    ['notifications', 'favorites', 'deposits'].includes(initialTab)
       ? initialTab
       : 'notifications',
   ),
-  cases = ref(emptyPage<SupportCase>()),
   favorites = ref(emptyPage<Post>()),
   deposits = ref(emptyPage<Deposit>())
 const error = ref(''),
   notice = ref(''),
-  busy = ref(false),
-  type = ref(linkedIntent ? 'INTENT' : 'POST'),
-  subject = ref<number | null>(linkedIntent || null),
-  reason = ref(''),
-  evidence = ref<number[]>([]),
-  uploading = ref(false)
-const profile = ref({ displayName: '', bio: '' })
+  busy = ref(false)
 const loading = ref(false)
 let loadSequence = 0
 let mounted = false
@@ -64,16 +40,9 @@ async function load(page = 1, background = false) {
     error.value = ''
   }
   try {
-    if (tab.value === 'profile') {
-      const result = await request<{ displayName: string; bio: string }>('/api/profile')
-      if (sequence === loadSequence) profile.value = result
-      return
-    }
-    const path =
-      tab.value === 'cases' ? 'support-cases' : tab.value === 'deposits' ? 'deposit-transactions' : tab.value
+    const path = tab.value === 'deposits' ? 'deposit-transactions' : tab.value
     const result = await request<Page<unknown>>(`/api/${path}?page=${page}`)
     if (sequence !== loadSequence || !mounted || requestedTab !== tab.value) return
-    if (tab.value === 'cases') cases.value = result as Page<SupportCase>
     if (tab.value === 'favorites') favorites.value = result as Page<Post>
     if (tab.value === 'deposits') deposits.value = result as Page<Deposit>
   } catch (e) {
@@ -98,18 +67,6 @@ async function act(work: () => Promise<unknown>) {
     busy.value = false
   }
 }
-function report() {
-  return act(async () => {
-    await post('/api/support-cases', {
-      subjectType: type.value,
-      subjectId: subject.value,
-      reason: reason.value,
-      evidenceFileIds: evidence.value,
-    })
-    reason.value = ''
-    evidence.value = []
-  })
-}
 const depositName = (kind: string): string =>
   ({ PAY: '模拟付款', REFUND: '全额退款', RENT_CREDIT: '抵首笔租金', COMPENSATE: '核实爽约后补偿房东' })[
     kind
@@ -117,7 +74,6 @@ const depositName = (kind: string): string =>
 const tabs = [
   { id: 'notifications', name: '业务通知' },
   { id: 'conversations', name: '文字咨询' },
-  { id: 'cases', name: '举报与申诉' },
   { id: 'favorites', name: '我的收藏' },
   { id: 'deposits', name: '预约款记录' },
   { id: 'profile', name: '个人资料' },
@@ -130,6 +86,10 @@ function switchTab(id: string) {
   }
   if (id === 'conversations') {
     void router.push('/messages')
+    return
+  }
+  if (id === 'profile') {
+    void router.push('/me/profile')
     return
   }
   tab.value = id
@@ -167,55 +127,6 @@ onUnmounted(() => {
       <div class="service-content">
         <p v-if="loading" class="empty-state" role="status">正在读取服务记录…</p>
         <template v-else>
-          <form
-            v-if="tab === 'profile'"
-            class="panel form-stack"
-            @submit.prevent="
-              act(() => request('/api/profile', { method: 'PUT', body: JSON.stringify(profile) }))
-            "
-          >
-            <label>展示名称<input v-model="profile.displayName" required maxlength="40" /></label
-            ><label>个人简介<textarea v-model="profile.bio" maxlength="500"></textarea></label
-            ><button :disabled="busy">保存个人资料</button>
-          </form>
-          <template v-if="tab === 'cases'"
-            ><details class="panel" :open="!!linkedIntent">
-              <summary>提交举报 / 业务申诉</summary>
-              <form class="form-stack" @submit.prevent="report">
-                <label
-                  >对象<select v-model="type">
-                    <option value="POST">社区帖子</option>
-                    <option value="BOOKING">看房预约</option>
-                    <option value="INTENT">成交意向</option>
-                    <option value="REWARD">推广奖励</option>
-                  </select></label
-                ><label>对应记录编号<input v-model.number="subject" type="number" min="1" required /></label
-                ><label
-                  >事实与诉求<textarea
-                    v-model="reason"
-                    required
-                    minlength="10"
-                    maxlength="1000"
-                  ></textarea></label
-                ><FileUploader
-                  v-model="evidence"
-                  purpose="LEASE_EVIDENCE"
-                  label="本人业务证据（私有）"
-                  :max="3"
-                  @busy="uploading = $event"
-                /><button :disabled="busy || uploading">提交</button>
-              </form>
-            </details>
-
-            <article v-for="c in cases.items" :key="c.id" class="panel">
-              <h2>申诉 #{{ c.id }} · {{ c.status === 'OPEN' ? '处理中' : '已结案' }}</h2>
-              <p>关联 {{ c.subjectType }} #{{ c.subjectId }}</p>
-              <p class="description">{{ c.reason }}</p>
-              <MaterialPreview v-for="file in c.evidenceFileIds" :key="file" :id="file" />
-              <p v-if="c.resolution" class="quiet-note">处理结论：{{ c.resolution }}</p>
-            </article>
-            <PaginationBar :page="cases.page" :size="cases.size" :total="cases.total" @change="load"
-          /></template>
           <template v-if="tab === 'favorites'"
             ><article v-for="p in favorites.items" :key="p.id" class="panel">
               <h2>{{ p.title }}</h2>

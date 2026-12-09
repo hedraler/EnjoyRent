@@ -15,15 +15,13 @@ import CreatorPager from '../components/CreatorPager.vue'
 import CreatorDrawer from '../components/CreatorDrawer.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 const tab = ref('transactions'),
-  search = ref(''),
-  keyword = ref(''),
   summary = ref<WalletSummary | null>(null),
   balanceError = ref(''),
   balanceLoading = ref(false)
 const url = computed(() =>
   tab.value === 'transactions'
-    ? `/api/wallet/transactions?keyword=${encodeURIComponent(keyword.value)}`
-    : '/api/wallet/reservations?',
+    ? '/api/wallet/transactions'
+    : '/api/wallet/reservations',
 )
 const { data, loading, error, load } = useCreatorQuery<Page<WalletTransaction | WalletReservation>>(
   url,
@@ -62,10 +60,6 @@ function kindLabel(item: WalletTransaction) {
   if (item.kind === 'REWARD_NET' && purposeName[item.businessType])
     return `${purposeName[item.businessType]}结算`
   return walletKind[item.kind] || item.kind
-}
-function searchLedger() {
-  if (keyword.value === search.value.trim()) void load(1)
-  else keyword.value = search.value.trim()
 }
 async function loadBalance() {
   const run = ++sequence
@@ -143,17 +137,6 @@ onBeforeUnmount(() => sequence++)
             业务预留
           </button>
         </div>
-        <form v-if="tab === 'transactions'" class="cm-search" @submit.prevent="searchLedger">
-          <button aria-label="搜索流水"><OutlineIcon name="search" :size="17" /></button
-          ><input
-            v-model="search"
-            type="search"
-            maxlength="100"
-            placeholder="搜索流水号、关联业务"
-            aria-label="搜索流水号、关联业务"
-            @search="searchLedger"
-          />
-        </form>
       </div>
       <div class="cm-table-wrap">
         <table v-if="tab === 'transactions'" class="cm-wallet-table">

@@ -253,6 +253,7 @@ function refreshList() {
 }
 onMounted(() => {
   window.addEventListener('focus', refreshList)
+  window.addEventListener('business-inbox-updated', refreshList)
   window.addEventListener('resize', locateHint)
   document.addEventListener('scroll', locateHint, true)
   document.addEventListener('keydown', key)
@@ -263,6 +264,7 @@ onBeforeUnmount(() => {
   generation++
   clearTimeout(hideTimer)
   window.removeEventListener('focus', refreshList)
+  window.removeEventListener('business-inbox-updated', refreshList)
   window.removeEventListener('resize', locateHint)
   document.removeEventListener('scroll', locateHint, true)
   document.removeEventListener('keydown', key)
@@ -346,7 +348,7 @@ onBeforeUnmount(() => {
       @pointerenter="keepHint"
       @pointerleave="startHintTimer"
     >
-      该内容需要前往<strong>【{{ hint.workspace }}】</strong>才可进行查看哦
+      该内容需要前往<RouterLink :to="hint.workspace === '房东工作台' ? '/owner' : '/creator'" target="_blank" rel="noopener">【{{ hint.workspace }}】</RouterLink>才可进行查看哦
     </div>
     <dialog
       ref="dialog"

@@ -54,6 +54,7 @@ async function fixture(
     person,
   )
   const calls: string[] = []
+  const missed: {id:number;senderUserId:number;body:string;createdAt:string}[] = []
   let listFailed = false,
     messageFailed = false
   await page.route('**/api/**', async (route) => {
@@ -96,12 +97,13 @@ async function fixture(
         body: id === 2 ? text[i % text.length] : `与${names[id - 2]}的留言 ${i + 1}`,
         createdAt: new Date(new Date(time).getTime() + Math.floor(i / 4) * 600000).toISOString(),
       })).reverse()
+      if (id === 2) items.unshift(...missed)
       return send({ items, total: items.length, page: 1, size: 50 })
     }
     return send(null, 404)
   })
   const socket = await mockConversationSocket(page, person.id)
-  return { socket, calls }
+  return { socket, calls, missed }
 }
 
 /** 用整行会话入口选择联系人。 */
@@ -241,4 +243,20 @@ test('旧文字咨询地址继续打开独立消息页，空白消息不能发�
   await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
   await page.getByLabel('文字留言', { exact: true }).press('Enter')
   expect(socket.commands).toHaveLength(0)
+})
+
+test('订阅恢复后补齐漏收的消息，随后重复投递只显示一次且保留草稿', async ({ page }) => {
+  const { socket, missed } = await fixture(page)
+  await page.goto('/messages')
+  await selectFirst(page)
+  const draft = page.getByLabel('文字留言', { exact: true })
+  await draft.fill('还没有发送的回复')
+  const message = { id: 1005, senderUserId: 99, body: '在订阅暂停时收到的留言', createdAt: time }
+  missed.push(message)
+  socket.push({ type: 'SYNC_REQUIRED' })
+  const bubble = page.getByRole('log').getByText(message.body, { exact: true })
+  await expect(bubble).toHaveCount(1)
+  socket.push({ type: 'NEW_MESSAGE', conversationId: 2, message })
+  await expect(bubble).toHaveCount(1)
+  await expect(draft).toHaveValue('还没有发送的回复')
 })

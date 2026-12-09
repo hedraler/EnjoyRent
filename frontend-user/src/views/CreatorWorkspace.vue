@@ -144,10 +144,8 @@ onBeforeUnmount(() => {
         </template>
       </nav>
       <div class="cw-sidebar-bottom">
-        <RouterLink to="/service?tab=cases" target="_blank" rel="noopener" class="cw-nav-item"
-          ><OutlineIcon name="help" class="cw-icon" />帮助与申诉</RouterLink
-        ><RouterLink to="/me/settings" target="_blank" rel="noopener" class="cw-nav-item"
-          ><OutlineIcon name="settings" class="cw-icon" />账号设置</RouterLink
+        <RouterLink to="/me/profile" target="_blank" rel="noopener" class="cw-nav-item"
+          ><OutlineIcon name="user" class="cw-icon" />个人资料</RouterLink
         >
         <p class="cw-sidebar-foot">享租客 · 创作者服务</p>
       </div>

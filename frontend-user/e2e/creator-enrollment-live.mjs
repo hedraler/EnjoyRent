@@ -183,8 +183,7 @@ try {
   await writer.getByRole('button', { name: '关闭写作浮窗' }).click()
   const selected = model.posts[1]
   await button('选择我的普通帖').click()
-  await picker.getByLabel('搜索我的帖子标题').fill('窗边')
-  await expect(picker.getByRole('radio')).toHaveCount(1)
+  await expect(picker.getByRole('searchbox')).toHaveCount(0)
   await picker.getByRole('radiogroup').getByText(selected.title, { exact: true }).click()
   await picker.getByRole('button', { name: '使用这篇帖子' }).click()
   await expect(proof.getByRole('heading', { name: selected.title })).toBeVisible()

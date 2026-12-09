@@ -178,11 +178,10 @@ test('他人主页展示公开资料、真实关注数及瀑布流，打开帖�
   await expect(page.getByLabel('关注与粉丝')).toContainText('83 粉丝')
   await page.getByRole('button', { name: '关注，点击关注', exact: true }).click()
   await expect(page.getByLabel('关注与粉丝')).toContainText('84 粉丝')
-  const rail = await page.locator('.discovery-sidebar').boundingBox(),
-    search = await page.locator('.workspace-shell > .discovery-top').boundingBox()
+  const rail = await page.locator('.discovery-sidebar').boundingBox()
   await page.locator('.workspace-main').evaluate((el) => (el.scrollTop = 300))
   expect((await page.locator('.discovery-sidebar').boundingBox())!.y).toBe(rail!.y)
-  expect((await page.locator('.workspace-shell > .discovery-top').boundingBox())!.y).toBe(search!.y)
+  await expect(page.getByRole('search')).toHaveCount(0)
   await page.locator('.workspace-main').evaluate((el) => (el.scrollTop = 0))
   await page.screenshot({ path: '../.local/user-home-other.png', animations: 'disabled' })
   await page.getByRole('button', { name: `阅读帖子：${titles[0]}`, exact: true }).click()

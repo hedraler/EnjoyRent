@@ -11,4 +11,5 @@ public class PublicAuthorRecord {
     private String username;
     private String displayName;
     private String bio;
+    private Long avatarFileId;
 }

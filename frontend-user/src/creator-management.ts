@@ -82,7 +82,7 @@ export function useCreatorQuery<T>(
     loading.value = true
     error.value = ''
     try {
-      const result = await request<T>(`${url.value}&page=${nextPage}&size=${pageSize}`)
+      const result = await request<T>(`${url.value}${url.value.includes('?') ? '&' : '?'}page=${nextPage}&size=${pageSize}`)
       if (run !== sequence) return
       const value = pagination(result),
         last = Math.max(1, Math.ceil(value.total / value.size))

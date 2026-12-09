@@ -18,6 +18,8 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(propagation = Propagation.MANDATORY)
 public class PromotionAuditWriter implements OperationAudit {
     private final PromotionEventMapper mapper;
+    @org.springframework.beans.factory.annotation.Autowired(required=false)
+    private com.enjoyrent.infrastructure.messaging.WorkspaceEvents workspace;
 
     /** 在当前事务内追加一次用户或系统操作，返回数据库生成的原始审计编号。 */
     @Override
@@ -34,6 +36,7 @@ public class PromotionAuditWriter implements OperationAudit {
         record.setAction(action);
         record.setDetail(detail);
         mapper.insert(record);
+        if (workspace!=null) workspace.audited(record.getId(),type,id,action);
         return record.getId();
     }
 }

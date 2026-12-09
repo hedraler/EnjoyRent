@@ -6,8 +6,7 @@ import type { BookingHome } from './booking-calendar'
 
 const props = defineProps<{ linkedUnit?: number; propertyId?: number }>()
 const emit = defineEmits<{ choose: [home: BookingHome | null] }>()
-const query = ref(''),
-  list = ref<Property[]>([]),
+const list = ref<Property[]>([]),
   page = ref(1),
   total = ref(0)
 const chosen = ref<BookingHome | null>(null),
@@ -90,7 +89,7 @@ async function load(pageNumber = 1) {
       const verified = await available(summary(property, unit))
       if (sequence === revision) choose(verified)
     } else {
-      const params = new URLSearchParams({ q: query.value.trim(), page: String(pageNumber), size: '12' })
+      const params = new URLSearchParams({ page: String(pageNumber), size: '12' })
       const result = await request<Page<Property>>('/api/properties?' + params, {}, false)
       if (sequence !== revision) return
       list.value = result.items
@@ -113,14 +112,6 @@ watch(
 <template>
   <div class="ob-unit-picker">
     <template v-if="!linkedUnit">
-      <div class="ob-unit-search">
-        <input
-          v-model="query"
-          aria-label="搜索小区或房源"
-          placeholder="搜索小区或房源"
-          @keydown.enter.prevent="load()"
-        /><button type="button" @click="load()">搜索</button>
-      </div>
       <label
         >出租单元<select v-model="selected" required :disabled="loading" @change="selectUnit">
           <option value="" disabled>{{ loading ? '正在读取出租单元…' : '请选择出租单元' }}</option>
@@ -136,7 +127,7 @@ watch(
           下一页
         </button>
       </div>
-      <p v-else-if="!loading && !options.length && !error" class="ob-hint">未找到可选房源，请更换关键词。</p>
+      <p v-else-if="!loading && !options.length && !error" class="ob-hint">当前没有可选的出租单元。</p>
     </template>
     <template v-else
       ><b>出租单元</b>

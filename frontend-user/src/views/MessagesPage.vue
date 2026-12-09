@@ -148,6 +148,15 @@ async function syncConversations() {
 /** 接收真实事件更新摘要和当前对话；确认与广播按消息编号去重。 */
 function receiveConversationEvent(event: ConversationEvent) {
   if (!mounted) return
+  if (event.type === 'INBOX_UPDATED') {
+    void refreshUnread()
+    return
+  }
+  if (event.type === 'SYNC_REQUIRED') {
+    void syncConversations()
+    void refreshUnread()
+    return
+  }
   if (event.type === 'CONVERSATION_READ') {
     void load(conversations.value.page, true)
     void refreshUnread()
@@ -170,15 +179,17 @@ function receiveConversationEvent(event: ConversationEvent) {
     }
     if (selected.value?.id === event.conversationId) {
       mergeMessage(event.message)
-      if (!document.hidden) void readConversation(event.conversationId, workspace)
+      if (!document.hidden && messages.value.page === 1)
+        void readConversation(event.conversationId, workspace, event.message.id)
     } else {
-      if (event.message.senderUserId !== user.value?.id) unread.value.add(event.conversationId)
+      // A delayed delivery can arrive after another tab has already read this conversation.
+      void load(conversations.value.page, true)
       void refreshUnread()
     }
   }
   if (
     event.type === 'CONVERSATION_CREATED' ||
-    !conversations.value.items.some((item) => item.id === event.conversationId)
+    (selected.value?.id === event.conversationId && !conversations.value.items.some((item) => item.id === event.conversationId))
   )
     void load(conversations.value.page, true)
 }
@@ -225,9 +236,9 @@ async function open(conversation: Conversation, page = 1, background = false) {
       `/api/conversations/${conversation.id}/messages?page=${page}`,
     )
     if (!mounted || sequence !== messageSequence || selected.value?.id !== conversation.id) return
-    if (!document.hidden && page === 1) {
+    if (!document.hidden && page === 1 && result.items.length) {
       unread.value.delete(conversation.id)
-      void readConversation(conversation.id, workspace)
+      void readConversation(conversation.id, workspace, Math.max(...result.items.map(item => item.id)))
     }
     result.items.forEach((message) => knownMessages.add(message.id))
     if (page === 1) {

@@ -9,12 +9,23 @@ import static com.enjoyrent.common.business.BusinessRules.missing;
 public final class ChatAccess {
     private ChatAccess() {}
     public static final String MEMBER = " ((c.user_low=? AND c.low_scope=?) OR (c.user_high=? AND c.high_scope=?)) ";
-    public static final String ID = " c.id=COALESCE((SELECT a.conversation_id FROM conversation_legacy_map a WHERE a.legacy_id=? AND a.resolution='VERIFIED'),?) ";
+    public static String unread(boolean asynchronous) {
+        String delivered="EXISTS(SELECT 1 FROM notification n WHERE n.user_id=viewer.me AND n.subject_type='CONVERSATION' AND n.subject_id=c.id AND n.read_at IS NULL)";
+        if (!asynchronous) return delivered;
+        return delivered + """
+                OR EXISTS(SELECT 1 FROM consultation_message m
+                  LEFT JOIN chat_read_cursor r ON r.conversation_id=m.conversation_id AND r.user_id=viewer.me
+                  LEFT JOIN notification n ON n.user_id=viewer.me AND n.subject_type='CONVERSATION' AND n.source_message_id=m.id
+                  WHERE m.conversation_id=c.id AND m.async_notice AND m.sender_user_id<>viewer.me
+                    AND m.id>COALESCE(r.message_id,0) AND n.id IS NULL)
+                """;
+    }
+    public static final String ID = " c.id=(SELECT COALESCE(entry.merged_into_id,entry.id) FROM conversation entry WHERE entry.id=?) ";
 
     public static Row member(BusinessStore db, long id, BusinessActor actor, ChatScope scope, boolean lock) {
         scope.authorize(actor);
         Row c = db.one("SELECT c.* FROM conversation c WHERE " + ID + " AND " + MEMBER + (lock ? " FOR UPDATE" : ""),
-                id,id,actor.userId(),scope.name(),actor.userId(),scope.name());
+                id,actor.userId(),scope.name(),actor.userId(),scope.name());
         if (c == null) throw missing();
         return c;
     }

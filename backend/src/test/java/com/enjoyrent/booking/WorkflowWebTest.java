@@ -75,6 +75,16 @@ class WorkflowWebTest {
         verify(posts).publishPromotion(argThat(input->input.photoFileIds().isEmpty() && input.cooperationId()==3L),argThat(actor->actor.userId()==42));
         verify(posts,never()).publish(any(),any());
     }
+    @Test void publicUnitPostsBindBothIdsAndPagination() throws Exception {
+        String path = "/api/properties/9/units/11/posts";
+        when(discovery.unitPosts(9, 11, 2, 3)).thenReturn(new PageResult<>(List.of(), 2, 3, 0));
+        mvc.perform(get(path).param("page", "2").param("size", "3"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.data.page").value(2));
+        verify(discovery).unitPosts(9, 11, 2, 3);
+        mvc.perform(get(path)).andExpect(status().isOk());
+        verify(discovery).unitPosts(9, 11, 1, 6);
+    }
+
     /** 匿名可搜索推广帖，历史写入受登录保护，查询身份只能来自JWT。 */
     @Test void discoveryHistoryIsScopedToAuthenticatedViewer() throws Exception {
         mvc.perform(get("/api/discovery/posts")).andExpect(status().isOk());

@@ -54,6 +54,7 @@ const paths: Record<string, string> = {
   more: 'M4 6h16 M4 12h16 M4 18h16',
   building: 'M4 21V3h12v18 M16 9h4v12 M8 7h4 M8 11h4 M8 15h4 M2 21h20',
   wallet: 'M20 8V5H5a2 2 0 0 1 0-4h13v4 M3 3v16a2 2 0 0 0 2 2h15V8H5 M20 12h-5v5h5',
+  ticket: 'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4z M15 7v2m0 2v2m0 2v2',
   shield: 'm12 3 8 3v6c0 4-5 7.5-8 9-3-1.5-8-5-8-9V6z m-4 9 2.5 2.5L16 9',
   file: 'M14 2H5v20h14V7z M14 2v5h5 M8 12h8 M8 16h5',
   up: 'm6 14 6-6 6 6 M12 8v12',

@@ -525,3 +525,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+@media (max-width: 600px) {
+  .ol-flow .ol-actions { flex-wrap:wrap; padding:14px; gap:8px; }
+  .ol-flow .ol-trans-inner { padding:16px; }
+  .ol-flow .ol-row { flex-wrap:wrap; }
+}

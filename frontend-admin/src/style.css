@@ -356,26 +356,6 @@ h3 {
 .section-title .eyebrow {
   margin-bottom: 7px;
 }
-.search-panel {
-  display: flex;
-  gap: 16px;
-  align-items: end;
-  padding: 20px 24px;
-  background: #fff;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  margin-bottom: 28px;
-}
-.search-panel label {
-  width: 190px;
-}
-.search-panel label.keyword {
-  flex: 1;
-}
-.search-panel button {
-  height: 45px;
-  white-space: nowrap;
-}
 label {
   display: flex;
   flex-direction: column;

@@ -59,7 +59,7 @@ class SupportMessageTransactionTest {
         reset(db);
         probe.events.clear();
         when(db.one("SELECT c.* FROM conversation c WHERE " + ChatAccess.ID + " AND " + ChatAccess.MEMBER + " FOR UPDATE",
-                7L, 7L, 42L, "PERSONAL", 42L, "PERSONAL"))
+                7L, 42L, "PERSONAL", 42L, "PERSONAL"))
                 .thenReturn(new Row(Map.of("id", 7L, "user_low", 42L, "user_high", 77L, "low_scope","PERSONAL","high_scope","OWNER")));
         when(db.insert("INSERT INTO consultation_message(conversation_id,sender_user_id,body,request_id) VALUES(?,?,?,?)",
                 7L, 42L, "你好", requestId.toString())).thenReturn(10L);

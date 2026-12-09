@@ -13,6 +13,7 @@ import {
 } from '../../contracts'
 import { emptyPage, type Intent } from '../../journey'
 import type { Page } from '../../types'
+import { useBillCoupons } from '../../use-bill-coupons'
 import LeaseSchedule from './LeaseSchedule.vue'
 import LeaseFlow from './LeaseFlow.vue'
 import './orders-leases.css'
@@ -52,8 +53,10 @@ const bill = computed(() => {
   return rows.find((row) => row.status === 'PENDING') || rows.at(-1) || null
 })
 const credit = computed(() => (selected.value && bill.value ? billCredit(selected.value, bill.value) : 0))
+const {options,couponId,couponsBusy,couponError,refreshOptions,needsOptions,discount} = useBillCoupons(bill,credit,
+  computed(() => mode.value==='bill' && selected.value?.status==='SIGNED' && selected.value.tenantUserId===user.value?.id))
 const payable = computed(() =>
-  bill.value?.status === 'PAID' ? bill.value.paidFen : (bill.value?.amountFen ?? 0) - credit.value,
+  bill.value?.status === 'PAID' ? bill.value.paidFen : (bill.value?.amountFen ?? 0) - credit.value - discount.value,
 )
 const canSign = computed(
   () =>
@@ -171,7 +174,8 @@ async function confirm(action: 'sign' | 'pay') {
       const id = b!.id
       const key = requestIds.get(id) || crypto.randomUUID()
       requestIds.set(id, key)
-      updated = await payRentBill(id, key, credit.value > 0)
+      if(couponsBusy.value || couponError.value) return
+      updated = await payRentBill(id, key, credit.value > 0, couponId.value || undefined, payable.value)
     }
     if (current !== generation || updated.tenantUserId !== user.value?.id) return
     selected.value = updated
@@ -229,6 +233,14 @@ async function confirm(action: 'sign' | 'pay') {
         :can-pay="canPay"
         :payment-note="paymentNote"
         :busy="busy"
+        :options="options"
+        :coupon-id="couponId"
+        :discount="discount"
+        :needs-options="needsOptions"
+        :coupons-busy="couponsBusy"
+        :coupon-error="couponError"
+        @choose="couponId=$event"
+        @reload-coupons="refreshOptions++"
         @back="changeView('schedule')"
         @sign="confirm('sign')"
         @pay="confirm('pay')"

@@ -14,7 +14,7 @@ public interface PostCommentMapper {
 
     String COMMENT_SELECT =
             """
-SELECT c.*, u.username, COALESCE(p.display_name, u.username) display_name, COALESCE(p.bio, '') bio,
+SELECT c.*, u.username, COALESCE(p.display_name, u.username) display_name, COALESCE(p.bio, '') bio, p.avatar_file_id,
        tu.username reply_to_username,
        (SELECT COUNT(*) FROM community_comment_like l WHERE l.comment_id=c.id) like_count,
        EXISTS(SELECT 1 FROM community_comment_like l
@@ -55,7 +55,7 @@ LEFT JOIN app_user tu ON tu.id=target.author_user_id
     /** 读取启用账号的最小公开资料。 */
     @Select(
             """
-SELECT u.id, u.username, COALESCE(p.display_name, u.username) display_name, COALESCE(p.bio, '') bio
+SELECT u.id, u.username, COALESCE(p.display_name, u.username) display_name, COALESCE(p.bio, '') bio, p.avatar_file_id
 FROM app_user u LEFT JOIN user_profile p ON p.user_id=u.id
 WHERE u.id=#{userId} AND u.enabled=TRUE
 """)

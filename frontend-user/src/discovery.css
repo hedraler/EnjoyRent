@@ -1,4 +1,6 @@
-/* 首页专用视觉：固定侧栏、胶囊搜索与照片瀑布流。 */
+:root {
+  --tenant-sidebar-width: 220px;
+}
 .discovery-main,
 .workspace-shell,
 .discovery-sidebar,
@@ -14,7 +16,7 @@
   color: var(--discovery-text);
 }
 .discovery-main {
-  margin-left: 220px;
+  margin-left: var(--tenant-sidebar-width);
   height: 100dvh;
   min-height: 0;
   background: var(--theme-canvas, #fff);
@@ -41,7 +43,7 @@
   z-index: 20;
   display: flex;
   flex-direction: column;
-  width: 220px;
+  width: var(--tenant-sidebar-width);
   padding: 34px 20px 20px;
   background: var(--theme-surface, #fafafa);
   overflow-y: auto;
@@ -226,14 +228,6 @@
 .discovery-search:focus-within {
   border-color: var(--theme-accent, #b7b7b7);
 }
-.discovery-city {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  flex-shrink: 0;
-  width: 95px;
-  color: var(--theme-muted, #626262);
-}
 .discovery-search input {
   min-height: 0;
   height: 42px;
@@ -251,16 +245,6 @@
 }
 .discovery-search input::placeholder {
   color: var(--theme-muted, #a0a0a0);
-}
-.discovery-city input {
-  width: 64px;
-  min-width: 0;
-}
-.search-divider {
-  width: 1px;
-  height: 20px;
-  margin: 0 18px 0 2px;
-  background: var(--theme-border, #e6e6e6);
 }
 .discovery-search .discovery-keyword {
   flex: 1;
@@ -698,13 +682,12 @@
   }
 }
 @media (max-width: 1190px) {
+  :root {
+    --tenant-sidebar-width: 190px;
+  }
   .discovery-sidebar {
-    width: 190px;
     padding-right: 14px;
     padding-left: 14px;
-  }
-  .discovery-main {
-    margin-left: 190px;
   }
   .discovery-brand {
     margin-left: 12px;

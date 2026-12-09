@@ -1,6 +1,7 @@
 import type { Page } from './types'
 
 export interface PublicAuthor {
+  avatarFileId?: number | null
   userId: number
   displayName: string
   bio: string

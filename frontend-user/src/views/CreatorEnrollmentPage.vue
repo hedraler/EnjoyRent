@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { loadMe, post, request, storedTokens, user } from '../api'
-import DiscoverySearch from '../components/DiscoverySearch.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import CreatorSampleWriter from '../components/CreatorSampleWriter.vue'
 import CreatorSamplePicker from '../components/CreatorSamplePicker.vue'
@@ -13,7 +12,6 @@ import {
 } from '../creator-application'
 import '../creator-application.css'
 
-const search = ref({ city: '', q: '' })
 const applicantId = user.value?.id
 let active = true
 const accountName = ref(user.value?.username ?? '')
@@ -155,7 +153,6 @@ onBeforeUnmount(() => {
         <nav class="ca-crumb" aria-label="面包屑">
           <span>更多</span><OutlineIcon name="next" :size="12" /><span aria-current="page">创作者申请</span>
         </nav>
-        <DiscoverySearch v-model="search" compact />
       </header>
       <div class="c-enrollment">
         <header class="c-page-title">

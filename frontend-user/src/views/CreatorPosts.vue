@@ -18,12 +18,10 @@ import OutlineIcon from '../components/OutlineIcon.vue'
 const route = useRoute(),
   status = ref('all'),
   kind = ref('promotion'),
-  days = ref('0'),
-  search = ref(''),
-  keyword = ref('')
+  days = ref('0')
 const url = computed(
   () =>
-    `/api/creator/content?${new URLSearchParams({ status: status.value, kind: kind.value, days: days.value, keyword: keyword.value })}`,
+    `/api/creator/content?${new URLSearchParams({ status: status.value, kind: kind.value, days: days.value })}`,
 )
 const { data, loading, error, load } = useCreatorQuery<ContentPage>(url, (value) => value.posts)
 const selected = ref<ManagedContent | null>(null),
@@ -38,10 +36,6 @@ const tabs = [
 function open(item: ManagedContent) {
   selected.value = item
   actionError.value = ''
-}
-function searchContent() {
-  if (keyword.value === search.value.trim()) void load(1)
-  else keyword.value = search.value.trim()
 }
 async function hide() {
   if (!selected.value || acting.value) return
@@ -94,7 +88,7 @@ async function hide() {
           </button>
         </div>
       </div>
-      <form class="cm-filter-bar" @submit.prevent="searchContent">
+      <div class="cm-filter-bar" role="group" aria-label="内容筛选">
         <div class="cm-filter-left">
           <select v-model="kind" aria-label="内容类型">
             <option value="promotion">推广帖</option>
@@ -107,17 +101,7 @@ async function hide() {
             <option value="90">最近 90 天</option>
           </select>
         </div>
-        <label class="cm-search"
-          ><button aria-label="搜索内容"><OutlineIcon name="search" :size="17" /></button
-          ><input
-            v-model="search"
-            type="search"
-            maxlength="100"
-            placeholder="搜索标题、帖子编号"
-            aria-label="搜索标题、帖子编号"
-            @search="searchContent"
-        /></label>
-      </form>
+      </div>
       <div class="cm-table-wrap">
         <table class="cm-content-table">
           <colgroup>

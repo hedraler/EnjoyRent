@@ -1,3 +1,9 @@
+:where(.workspace-main > :is(.compose-page, .find-page, .owner-cert, .creator-apply, .orders-page)) {
+  font-family: 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
+  color: var(--theme-text, #21332f);
+  line-height: normal;
+}
+
 .sidebar-disclosure {
   width: 100%;
   border: 0;
@@ -82,6 +88,43 @@
 .feed-search .discovery-keyword {
   flex: 1;
   min-width: 0;
+}
+.feed-search .feed-clear {
+  padding: 6px;
+  border: 0;
+  color: var(--theme-muted);
+  background: transparent;
+}
+.feed-search input::-webkit-search-cancel-button { display: none; }
+.discovery-feed-title { min-width: 0; overflow-wrap: anywhere; }
+/* 搜索结果从左到右逐行展示，键盘和视觉浏览顺序均与接口排名一致。 */
+.feed-search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
+  gap: 24px 22px;
+  align-items: start;
+}
+.feed-search-results > .feed-card { margin-bottom: 0; }
+@media (max-width: 700px) {
+  :root { --tenant-sidebar-width: 56px; }
+  .discovery-sidebar { padding: 14px 4px; }
+  .discovery-sidebar .discovery-brand { justify-content: center; align-self: center; width: 44px; height: 34px; margin: 0 0 16px; padding: 0; font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+  .discovery-sidebar .discovery-login { padding: 0; font-size: 13px; }
+  .discovery-login > span { display: none; }
+  .discovery-sidebar .discovery-sidebar-bottom .theme-switch-labeled { justify-content: center; padding: 0; }
+  .discovery-brand .brand-dot, .discovery-nav-item > span, .discovery-sidebar .sidebar-chevron,
+  .discovery-sidebar .theme-switch-labeled > span:first-child, .discovery-copyright { display: none; }
+  .discovery-sidebar .discovery-nav-item { justify-content: center; gap: 0; padding: 0; }
+  .discovery-sidebar .sidebar-count { position: absolute; margin: -22px 0 0 19px; }
+  .discovery-sidebar-bottom { padding: 0; }
+  .feed-page .discovery-top { padding: 14px 10px 0; }
+  .feed-page .feed-search { width: 100%; height: 44px; padding-left: 10px; }
+  .feed-page .discovery-search-button { padding: 8px; }
+  .feed-page .discovery-search-button > span { display: none; }
+  .feed-page .discovery-content { padding-inline: 12px; }
+  .feed-page .discovery-feed-heading { align-items: start; gap: 8px; }
+  .feed-page .discovery-feed-title { display: block; }
+  .feed-page .feed-grid { column-count: 1; }
 }
 .feed-card {
   display: block;

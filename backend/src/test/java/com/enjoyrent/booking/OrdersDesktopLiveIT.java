@@ -61,6 +61,7 @@ class OrdersDesktopLiveIT {
     @Autowired ContractService contracts;
     @Autowired ObjectMapper json;
     @Autowired StringRedisTemplate redis;
+    @Autowired org.springframework.beans.factory.ObjectProvider<com.enjoyrent.infrastructure.messaging.RocketMqClients> mq;
     private final String password = UUID.randomUUID() + "!A9";
 
     @TestConfiguration(proxyBeanMethods = false)
@@ -87,6 +88,7 @@ class OrdersDesktopLiveIT {
         env.add("app.owner.identity-key-file", () -> files.resolve("owner.key").toString());
         env.add("app.files.storage-root", () -> files.resolve("uploads").toString());
         env.add("app.auth.redis-namespace", () -> PREFIX);
+        env.add("app.coupons.redis-prefix", () -> PREFIX + ":coupons:");
         env.add("app.business-cache.redis-prefix", () -> PREFIX + ":cache:");
     }
 
@@ -145,6 +147,12 @@ class OrdersDesktopLiveIT {
         // Bring only this fixture visit into the verification window so the real code can be redeemed now.
         jdbc.update("UPDATE booking SET starts_at=? WHERE id=?", Timestamp.from(Instant.now()), paid.id());
         return bookings.verify(paid.id(), new Verify(paid.version(), bookings.code(paid.id(), tenant).code()), owner);
+    }
+
+    /** 房东发布、租客领券与选券付款使用真实浏览器和隔离的数据库及 Redis。 */
+    @Test void couponsFromPublicationToFirstRent() throws Exception {
+        assertThat(mq.getIfAvailable()).isNull();
+        new CouponBrowserScenario(this).verify();
     }
 
     @Test void scopedChatThroughHttpWebSocketAndBrowser() throws Exception {

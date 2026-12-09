@@ -26,7 +26,6 @@ export interface DiscoveryFilters {
   district: string
   mode: string
   budget: string
-  keyword: string
   includePast: boolean
   sort: string
 }
@@ -35,7 +34,6 @@ export const emptyDiscoveryFilters = (): DiscoveryFilters => ({
   district: '',
   mode: '',
   budget: '',
-  keyword: '',
   includePast: false,
   sort: 'recommended',
 })
@@ -56,8 +54,8 @@ export function restoreDiscovery(key: string) {
     const saved = JSON.parse(sessionStorage.getItem(key) || 'null')
     if (!saved?.filters) return fallback
     const filters = saved.filters
-    for (const field of ['city', 'district', 'keyword'] as const)
-      if (typeof filters[field] !== 'string' || filters[field].length > (field === 'keyword' ? 100 : 50))
+    for (const field of ['city', 'district'] as const)
+      if (typeof filters[field] !== 'string' || filters[field].length > 50)
         return fallback
     if (
       !['', 'WHOLE', 'ROOM'].includes(filters.mode) ||
@@ -67,7 +65,7 @@ export function restoreDiscovery(key: string) {
     )
       return fallback
     return {
-      filters: { ...fallback.filters, ...filters } as DiscoveryFilters,
+      filters: { city: filters.city, district: filters.district, mode: filters.mode, budget: filters.budget, includePast: filters.includePast, sort: filters.sort } as DiscoveryFilters,
       page: Number.isInteger(saved.page) && saved.page >= 1 && saved.page <= 10000 ? saved.page : 1,
       scroll: Number.isFinite(saved.scroll) && saved.scroll >= 0 ? saved.scroll : 0,
     }

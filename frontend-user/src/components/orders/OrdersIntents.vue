@@ -346,15 +346,6 @@ const monthLabel = (iso: string) =>
                 {{ reasonAction === 'cancel' ? '确认取消意向' : '提交争议' }}
               </button>
             </form>
-            <RouterLink
-              v-if="['ACTIVE', 'DISPUTED', 'REVIEW', 'ENDED', 'REJECTED'].includes(selected.status)"
-              class="oi-bill-link"
-              :to="{
-                path: '/service',
-                query: { tab: 'cases', subjectType: 'INTENT', subjectId: String(selected.id) },
-              }"
-              >举报与业务申诉 <OutlineIcon name="next" :size="14"
-            /></RouterLink>
           </footer>
         </aside>
       </div>

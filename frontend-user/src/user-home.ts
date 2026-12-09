@@ -4,6 +4,8 @@ export interface UserHome {
   username: string
   displayName: string
   bio: string
+  avatarFileId?: number | null
+  membershipYears?: number
   followingCount: number
   followerCount: number
 }

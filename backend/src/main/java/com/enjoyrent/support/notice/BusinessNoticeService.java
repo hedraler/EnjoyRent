@@ -29,6 +29,10 @@ public class BusinessNoticeService {
     private final ContractService contracts;
     private final WalletSimulationPolicy simulation;
     private final ObjectMapper json;
+    @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
+    private boolean snapshots;
+    private static final String SNAPSHOT_FROM = " FROM business_notice_entry n WHERE n.user_id=? ";
+    private static final String SNAPSHOT_COLUMNS = "SELECT n.notice_id id,n.subject_type,n.created_at,n.read_at,n.display_title,n.display_intro,n.audience";
 
     /** 两行通知单元。工作台提醒省略交易类型、房源和业务编号。 */
     public record Notice(long id, String title, String intro, String kind, String workspace, Instant createdAt, Instant readAt) {}
@@ -71,8 +75,8 @@ public class BusinessNoticeService {
         """;
 
     /** 使用收件箱的参与人条件计算全站通知角标中的业务部分。 */
-    public static long countUnread(BusinessStore db, long userId) {
-        return db.count("SELECT COUNT(*)" + LINKS + SCOPE + " AND n.read_at IS NULL", userId);
+    public static long countUnread(BusinessStore db, long userId, boolean snapshots) {
+        return db.count("SELECT COUNT(*)" + (snapshots ? SNAPSHOT_FROM : LINKS + SCOPE) + " AND n.read_at IS NULL", userId);
     }
 
     /** 仅在独立房东工作台披露记录编号，同一账号的创作者及租客来信不进入该收件箱。 */
@@ -80,11 +84,13 @@ public class BusinessNoticeService {
         actor.require("OWNER");
         PageResult.validate(page, size);
         String scope = " WHERE n.user_id=? AND n.user_id IN (b.owner_user_id,co.owner_user_id,rw.owner_user_id)";
-        var counts = db.one("SELECT COUNT(*) total,COUNT(CASE WHEN n.read_at IS NULL THEN 1 END) unread_total" + LINKS + scope, actor.userId());
-        var rows = db.list("""
+        String from = snapshots ? SNAPSHOT_FROM+" AND n.audience='OWNER'" : LINKS+scope;
+        var counts = db.one("SELECT COUNT(*) total,COUNT(CASE WHEN n.read_at IS NULL THEN 1 END) unread_total" + from, actor.userId());
+        String select = snapshots ? "SELECT n.notice_id id,n.title,n.subject_type,n.subject_id,n.created_at,n.read_at,n.action,n.booking_id,n.contract_id"+from : """
                 SELECT n.id,n.title,n.subject_type,n.subject_id,n.created_at,n.read_at,e.action,
                        COALESCE(b.id,rw.booking_id) booking_id,c.id contract_id
-                """ + LINKS + EVENT + scope + " ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?",
+                """ + LINKS + EVENT + scope;
+        var rows = db.list(select + pageOrder(),
                 actor.userId(), size, (page - 1) * size).stream().map(r -> new OwnerNotice(r.number("id"),r.text("title"),
                     r.text("subject_type"),r.number("subject_id"),r.nullable("booking_id"),r.nullable("contract_id"),
                     r.text("action"),r.time("created_at"),r.time("read_at"))).toList();
@@ -94,11 +100,13 @@ public class BusinessNoticeService {
     /** 在同一事务快照内读取业务列表和计数，旧通知可由其关联记录识别接收身份。 */
     public Inbox inbox(BusinessActor actor, int page, int size, boolean onlyUnread) {
         PageResult.validate(page, size);
-        var counts = db.one("SELECT COUNT(*) total,COUNT(CASE WHEN n.read_at IS NULL THEN 1 END) unread_total" + LINKS + SCOPE, actor.userId());
+        var counts = db.one("SELECT COUNT(*) total,COUNT(CASE WHEN n.read_at IS NULL THEN 1 END) unread_total" + (snapshots ? SNAPSHOT_FROM : LINKS+SCOPE), actor.userId());
         long unread = counts.number("unread_total");
         String filter = onlyUnread ? " AND n.read_at IS NULL" : "";
-        var items = db.list(COLUMNS + LINKS + EVENT + SCOPE + filter + " ORDER BY n.created_at DESC,n.id DESC LIMIT ? OFFSET ?",
-                actor.userId(), size, (page - 1) * size).stream().map(this::summary).toList();
+        String select=snapshots ? SNAPSHOT_COLUMNS+SNAPSHOT_FROM
+                : COLUMNS+LINKS+EVENT+SCOPE;
+        var items = db.list(select + filter + pageOrder(),
+                actor.userId(), size, (page - 1) * size).stream().map(r->snapshots ? snapshot(r) : summary(r)).toList();
         return new Inbox(items, page, size, onlyUnread ? unread : counts.number("total"), unread);
     }
 
@@ -110,7 +118,7 @@ public class BusinessNoticeService {
             """ + LINKS + EVENT + " LEFT JOIN app_user u ON u.id=b.owner_user_id " + SCOPE
                 + " AND n.id=? AND n.user_id=b.tenant_user_id", actor.userId(), id);
         if (row == null) throw missing();
-        var notice = summary(row);
+        var notice = snapshots ? snapshot(db.one(SNAPSHOT_COLUMNS+SNAPSHOT_FROM+" AND n.notice_id=? AND n.audience='TENANT'",actor.userId(),id)) : summary(row);
         var booking = bookings.detail(row.number("booking_id"), actor);
         Intent intent = notice.kind().equals("INTENT") ? leases.detail(row.number("intent_id"), actor) : null;
         Long contractId = intent == null ? row.nullable("contract_id") : intent.contractId();
@@ -143,7 +151,22 @@ public class BusinessNoticeService {
                 input.path("community").asText(""), photo, row.text("owner_name"));
     }
 
-    /** 按业务参与身份生成列表文案，其他工作台的原始标题不发送到用户端。 */
+    private String pageOrder() {
+        return " ORDER BY n.created_at DESC,"+(snapshots ? "n.notice_id" : "n.id")+" DESC LIMIT ? OFFSET ?";
+    }
+
+    private Notice snapshot(Row row) {
+        if (row==null) throw missing();
+        String workspace=switch(row.text("audience")) {
+            case "OWNER","OWNER_HINT" -> "房东工作台";
+            case "CREATOR" -> "创作者工作台";
+            default -> null;
+        };
+        return new Notice(row.number("id"),row.text("display_title"),row.text("display_intro"),
+                workspace==null?row.text("subject_type"):"WORKSPACE",workspace,row.time("created_at"),row.time("read_at"));
+    }
+
+    /** 按业务参与身份生成旧版列表文案。 */
     private Notice summary(Row row) {
         String audience = row.text("audience");
         String workspace = switch (audience) { case "OWNER" -> "房东工作台"; case "CREATOR" -> "创作者工作台"; default -> null; };

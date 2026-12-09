@@ -21,6 +21,8 @@ CREATE TABLE cooperation (
  CHECK(arrival_fen+deal_fen>0), CHECK(fee_per_mille=6), CHECK(status IN ('PENDING','ACTIVE','REJECTED','REVOKED','EXPIRED')),
  CHECK(version>=0), CHECK(status<>'ACTIVE' OR accepted_at IS NOT NULL)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SET @home_search_saved_stopword = @@SESSION.innodb_ft_enable_stopword;
+SET SESSION innodb_ft_enable_stopword = OFF;
 CREATE TABLE community_post (
  id BIGINT AUTO_INCREMENT PRIMARY KEY, author_user_id BIGINT NOT NULL, title VARCHAR(100) NOT NULL,
  body TEXT NOT NULL, photo_ids_json JSON NOT NULL, cooperation_id BIGINT NULL,
@@ -28,8 +30,10 @@ CREATE TABLE community_post (
  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
  FOREIGN KEY(author_user_id) REFERENCES app_user(id), FOREIGN KEY(cooperation_id) REFERENCES cooperation(id),
  KEY idx_post_public(status,id), KEY idx_post_author(author_user_id,id),
+ FULLTEXT KEY ft_home_post_text (title,body) WITH PARSER ngram,
  CHECK(status IN ('PUBLIC','HIDDEN')), CHECK(JSON_LENGTH(photo_ids_json)<=9)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+SET SESSION innodb_ft_enable_stopword = @home_search_saved_stopword;
 CREATE TABLE IF NOT EXISTS creator_application (
     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
     applicant_user_id BIGINT NOT NULL,

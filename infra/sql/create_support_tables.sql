@@ -1,6 +1,8 @@
 SET SESSION time_zone = '+00:00';
 CREATE TABLE user_profile (
  user_id BIGINT PRIMARY KEY,display_name VARCHAR(40) NOT NULL,bio VARCHAR(500) NOT NULL,
+ avatar_file_id BIGINT NULL,email VARCHAR(254) NULL,contact VARCHAR(100) NULL,
+ CONSTRAINT fk_user_profile_avatar FOREIGN KEY(avatar_file_id) REFERENCES file_object(id),
  updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
  FOREIGN KEY(user_id) REFERENCES app_user(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
@@ -16,6 +18,9 @@ CREATE TABLE conversation (
  user_low BIGINT NOT NULL, low_scope ENUM('PERSONAL','OWNER') NULL,
  user_high BIGINT NOT NULL, high_scope ENUM('PERSONAL','OWNER') NULL,
  legacy_only BOOLEAN NOT NULL DEFAULT FALSE,
+ merged_into_id BIGINT NULL,
+ CONSTRAINT fk_conversation_merge_target FOREIGN KEY(merged_into_id) REFERENCES conversation(id),
+ CONSTRAINT chk_conversation_merge_source CHECK(merged_into_id IS NULL OR legacy_only=TRUE),
  UNIQUE KEY uk_conversation_scopes(user_low,low_scope,user_high,high_scope),
  KEY idx_conversation_high_scope(user_high,high_scope,id),
  FOREIGN KEY(user_low) REFERENCES app_user(id), FOREIGN KEY(user_high) REFERENCES app_user(id),
@@ -30,13 +35,6 @@ CREATE TABLE conversation_context (
  PRIMARY KEY(conversation_id,context_type,context_id),
  FOREIGN KEY(conversation_id) REFERENCES conversation(id),
  CHECK(context_type IN ('PROPERTY','POST','COOPERATION') AND context_id>0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE conversation_legacy_map (
- legacy_id BIGINT PRIMARY KEY, conversation_id BIGINT NOT NULL,
- original_type VARCHAR(16) NOT NULL, original_id BIGINT NOT NULL, evidence VARCHAR(255) NOT NULL,
- resolution ENUM('VERIFIED','PENDING') NOT NULL,
- FOREIGN KEY(legacy_id) REFERENCES conversation(id), FOREIGN KEY(conversation_id) REFERENCES conversation(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE consultation_message (

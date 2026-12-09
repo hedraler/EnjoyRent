@@ -7,7 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -17,7 +17,7 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @Slf4j
 @RequiredArgsConstructor
-@ConditionalOnProperty(name="app.phase3.enabled", havingValue="true")
+@ConditionalOnExpression("${app.phase3.enabled:false} or ${app.phase4.enabled:false}")
 public class DomainDelivery {
     private final DomainOutbox outbox;
     private final RocketMqClients clients;

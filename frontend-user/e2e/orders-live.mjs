@@ -106,8 +106,14 @@ try {
   await expect(detail).toContainText('已取消')
 
   await page.getByRole('link',{name:'预约看房', exact:true}).click()
-  await page.getByRole('textbox',{name:'搜索小区或房源'}).fill(vacant.community)
-  await page.locator('.ob-unit-picker').getByRole('button',{name:'搜索',exact:true}).click()
+  const units = page.getByRole('combobox', {name:'出租单元'})
+  await expect(units).toBeEnabled()
+  while (!(await units.locator('option[value="'+vacant.unitId+'"]').count())) {
+    const next = page.locator('.ob-unit-picker').getByRole('button', {name:'下一页'})
+    await expect(next).toBeEnabled()
+    await Promise.all([page.waitForResponse(r => r.url().includes('/api/properties?')), next.click()])
+    await expect(units).toBeEnabled()
+  }
   await page.getByRole('combobox',{name:'出租单元'}).selectOption(String(vacant.unitId))
   await page.getByLabel('希望看房日期').fill(visitDay)
   await page.getByLabel('希望看房时间',{exact:true}).fill('15:20')

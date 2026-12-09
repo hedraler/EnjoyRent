@@ -17,7 +17,6 @@ const empty = (): FindFilters => ({
   province: '',
   city: '',
   district: '',
-  q: '',
   rentalMode: '',
   minRent: '',
   maxRent: '',
@@ -103,7 +102,7 @@ async function applyFilters(reset = false) {
     await load(1, filters)
   }
 }
-function search() {
+function submitFilters() {
   cancelLocation()
   void applyFilters()
 }
@@ -176,10 +175,9 @@ onBeforeUnmount(() => {
   >
     <FindToolbar
       v-model="form"
-      :busy="busy"
       :locating="locating"
       @edit="cancelLocation"
-      @search="search"
+      @apply="submitFilters"
       @reset="clearFilters"
       @locate="locate"
     />
@@ -200,7 +198,7 @@ onBeforeUnmount(() => {
         <OutlineIcon name="home" :size="40" />
         <h2>没有符合条件的推广帖</h2>
         <p>可以调整地区或租金范围，再找找看。</p>
-        <button v-if="filtered" class="secondary" @click="clearFilters">清除搜索条件</button>
+        <button v-if="filtered" class="secondary" @click="clearFilters">清除筛选条件</button>
       </div>
       <section v-else class="find-grid" aria-labelledby="find-result-title">
         <FindUnitCard v-for="item in result.items" :key="item.id" :post="item" @open="open" />

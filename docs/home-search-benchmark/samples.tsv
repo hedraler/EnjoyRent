@@ -1,0 +1,1045 @@
+dataset	round	query	position	mode	elapsed_ns	total
+main	1	公寓	1	optimized	14485400	1428
+main	1	公寓	2	previous	18190701	1428
+main	1	公寓	3	literal	262791499	1428
+main	1	合租室友	1	optimized	19142601	1428
+main	1	合租室友	2	previous	20036200	1428
+main	1	合租室友	3	literal	263082400	1428
+main	1	押一付三	1	literal	270187800	2280
+main	1	押一付三	2	previous	75255199	2280
+main	1	押一付三	3	optimized	42485900	2280
+main	1	厨房	1	literal	281135501	1416
+main	1	厨房	2	optimized	14815400	1416
+main	1	厨房	3	previous	20849799	1416
+main	1	地铁 猫	1	literal	93841701	0
+main	1	地铁 猫	2	optimized	6695800	4
+main	1	地铁 猫	3	previous	7212801	4
+main	1	电梯	1	optimized	14465200	1416
+main	1	电梯	2	literal	265575900	1416
+main	1	电梯	3	previous	19756900	1416
+main	1	整租	1	literal	266907100	1428
+main	1	整租	2	optimized	15297600	1428
+main	1	整租	3	previous	18967600	1428
+main	1	隔音	1	previous	19031800	1428
+main	1	隔音	2	literal	284687400	1428
+main	1	隔音	3	optimized	13251801	1428
+main	1	猫 狗	1	previous	356059700	4562
+main	1	猫 狗	2	optimized	141584501	4562
+main	1	猫 狗	3	literal	95894000	0
+main	1	WiFi	1	literal	84604600	1
+main	1	WiFi	2	previous	8196401	1
+main	1	WiFi	3	optimized	6073000	1
+main	1	A座	1	literal	84742900	1
+main	1	A座	2	optimized	5637100	1
+main	1	A座	3	previous	5922800	1
+main	1	主卧	1	previous	20157700	1416
+main	1	主卧	2	optimized	15061101	1416
+main	1	主卧	3	literal	264197900	1416
+main	1	转租	1	previous	20880900	1428
+main	1	转租	2	optimized	18805700	1428
+main	1	转租	3	literal	257137101	1428
+main	1	通勤	1	previous	7835401	2
+main	1	通勤	2	literal	94814100	2
+main	1	通勤	3	optimized	5748101	2
+main	1	地铁 通勤	1	previous	7531400	4
+main	1	地铁 通勤	2	optimized	5973700	4
+main	1	地铁 通勤	3	literal	94649700	0
+main	1	阳台 采光	1	previous	22332801	1416
+main	1	阳台 采光	2	literal	91707400	0
+main	1	阳台 采光	3	optimized	20582000	1416
+main	1	地铁通勤	1	literal	100048501	1
+main	1	地铁通勤	2	previous	7623300	4
+main	1	地铁通勤	3	optimized	6250800	4
+main	1	西溪绿道	1	optimized	23412000	1416
+main	1	西溪绿道	2	literal	256890200	1416
+main	1	西溪绿道	3	previous	34011701	1416
+main	1	地铁	1	optimized	6064400	4
+main	1	地铁	2	previous	5973100	4
+main	1	地铁	3	literal	99745799	4
+main	1	短租	1	literal	267716301	1416
+main	1	短租	2	previous	20590700	1416
+main	1	短租	3	optimized	16739600	1416
+main	1	地铁地铁 通勤	1	optimized	6784100	4
+main	1	地铁地铁 通勤	2	literal	94918600	0
+main	1	地铁地铁 通勤	3	previous	6971701	4
+main	1	绝无匹配	1	previous	4654200	0
+main	1	绝无匹配	2	optimized	4268100	0
+main	1	绝无匹配	3	literal	95473600	0
+main	1	河景	1	optimized	5570800	1
+main	1	河景	2	literal	98569900	1
+main	1	河景	3	previous	6260301	1
+main	1	Loft	1	previous	63986400	2268
+main	1	Loft	2	literal	262533000	2268
+main	1	Loft	3	optimized	47378800	2268
+main	1	猫	1	literal	317790001	2282
+main	1	猫	2	previous	291521900	2282
+main	1	猫	3	optimized	57907200	2282
+main	1	1234	1	optimized	38454800	2268
+main	1	1234	2	previous	72536900	2268
+main	1	1234	3	literal	307936100	2268
+main	1	-地铁* +通勤	1	optimized	6345401	4
+main	1	-地铁* +通勤	2	literal	108772200	0
+main	1	-地铁* +通勤	3	previous	9014000	4
+main	2	地铁通勤	1	previous	9701401	4
+main	2	地铁通勤	2	optimized	7816700	4
+main	2	地铁通勤	3	literal	104235801	1
+main	2	绝无匹配	1	optimized	6255699	0
+main	2	绝无匹配	2	literal	103059499	0
+main	2	绝无匹配	3	previous	7984599	0
+main	2	短租	1	previous	21284400	1416
+main	2	短租	2	optimized	14964600	1416
+main	2	短租	3	literal	321445600	1416
+main	2	整租	1	literal	269039001	1428
+main	2	整租	2	previous	19268600	1428
+main	2	整租	3	optimized	14587400	1428
+main	2	押一付三	1	previous	69707700	2280
+main	2	押一付三	2	optimized	36443601	2280
+main	2	押一付三	3	literal	271840899	2280
+main	2	地铁 通勤	1	optimized	5918901	4
+main	2	地铁 通勤	2	literal	94555700	0
+main	2	地铁 通勤	3	previous	6773500	4
+main	2	公寓	1	previous	18857600	1428
+main	2	公寓	2	literal	277736199	1428
+main	2	公寓	3	optimized	13980301	1428
+main	2	Loft	1	literal	258915500	2268
+main	2	Loft	2	optimized	36920100	2268
+main	2	Loft	3	previous	61780900	2268
+main	2	河景	1	optimized	5524901	1
+main	2	河景	2	previous	5840700	1
+main	2	河景	3	literal	96036500	1
+main	2	地铁 猫	1	literal	95665900	0
+main	2	地铁 猫	2	previous	6211300	4
+main	2	地铁 猫	3	optimized	4877301	4
+main	2	地铁地铁 通勤	1	optimized	5494000	4
+main	2	地铁地铁 通勤	2	previous	6513999	4
+main	2	地铁地铁 通勤	3	literal	93584800	0
+main	2	猫	1	previous	285791699	2282
+main	2	猫	2	optimized	54954400	2282
+main	2	猫	3	literal	286070700	2282
+main	2	主卧	1	optimized	14199800	1416
+main	2	主卧	2	literal	259116400	1416
+main	2	主卧	3	previous	17978401	1416
+main	2	隔音	1	literal	269528699	1428
+main	2	隔音	2	optimized	14382699	1428
+main	2	隔音	3	previous	19434000	1428
+main	2	A座	1	literal	89970401	1
+main	2	A座	2	previous	12437999	1
+main	2	A座	3	optimized	5792900	1
+main	2	转租	1	optimized	16467000	1428
+main	2	转租	2	literal	259626200	1428
+main	2	转租	3	previous	18906401	1428
+main	2	西溪绿道	1	optimized	23923401	1416
+main	2	西溪绿道	2	previous	34506400	1416
+main	2	西溪绿道	3	literal	255727800	1416
+main	2	合租室友	1	previous	20788000	1428
+main	2	合租室友	2	literal	262906700	1428
+main	2	合租室友	3	optimized	19721900	1428
+main	2	通勤	1	literal	91357101	2
+main	2	通勤	2	optimized	5618001	2
+main	2	通勤	3	previous	6300200	2
+main	2	厨房	1	literal	260098200	1416
+main	2	厨房	2	previous	18355800	1416
+main	2	厨房	3	optimized	14097901	1416
+main	2	电梯	1	optimized	14003001	1416
+main	2	电梯	2	previous	17323000	1416
+main	2	电梯	3	literal	261494401	1416
+main	2	阳台 采光	1	literal	89544600	0
+main	2	阳台 采光	2	optimized	19377300	1416
+main	2	阳台 采光	3	previous	19664101	1416
+main	2	1234	1	previous	63368201	2268
+main	2	1234	2	literal	256328300	2268
+main	2	1234	3	optimized	35302000	2268
+main	2	猫 狗	1	optimized	146188901	4562
+main	2	猫 狗	2	literal	95193900	0
+main	2	猫 狗	3	previous	354432000	4562
+main	2	WiFi	1	previous	5126900	1
+main	2	WiFi	2	optimized	4904401	1
+main	2	WiFi	3	literal	80356200	1
+main	2	地铁	1	previous	6525800	4
+main	2	地铁	2	literal	98192100	4
+main	2	地铁	3	optimized	5371400	4
+main	2	-地铁* +通勤	1	optimized	5021000	4
+main	2	-地铁* +通勤	2	previous	6502900	4
+main	2	-地铁* +通勤	3	literal	93941199	0
+main	3	合租室友	1	literal	256740200	1428
+main	3	合租室友	2	optimized	18772000	1428
+main	3	合租室友	3	previous	18563800	1428
+main	3	地铁 通勤	1	optimized	5286799	4
+main	3	地铁 通勤	2	previous	5763200	4
+main	3	地铁 通勤	3	literal	92217799	0
+main	3	地铁地铁 通勤	1	previous	5952701	4
+main	3	地铁地铁 通勤	2	literal	92370500	0
+main	3	地铁地铁 通勤	3	optimized	4961501	4
+main	3	厨房	1	previous	17933199	1416
+main	3	厨房	2	optimized	13930701	1416
+main	3	厨房	3	literal	260540000	1416
+main	3	猫 狗	1	optimized	139918101	4562
+main	3	猫 狗	2	previous	372715400	4562
+main	3	猫 狗	3	literal	94723400	0
+main	3	地铁 猫	1	previous	6020699	4
+main	3	地铁 猫	2	optimized	5721100	4
+main	3	地铁 猫	3	literal	94314199	0
+main	3	WiFi	1	optimized	5545600	1
+main	3	WiFi	2	literal	78303600	1
+main	3	WiFi	3	previous	5887599	1
+main	3	地铁	1	literal	99766300	4
+main	3	地铁	2	optimized	5273900	4
+main	3	地铁	3	previous	5574599	4
+main	3	整租	1	previous	18621600	1428
+main	3	整租	2	optimized	13313200	1428
+main	3	整租	3	literal	264440900	1428
+main	3	地铁通勤	1	optimized	5087000	4
+main	3	地铁通勤	2	literal	95798999	1
+main	3	地铁通勤	3	previous	5900700	4
+main	3	河景	1	previous	5073200	1
+main	3	河景	2	literal	96220899	1
+main	3	河景	3	optimized	4928500	1
+main	3	通勤	1	literal	91794000	2
+main	3	通勤	2	previous	6348101	2
+main	3	通勤	3	optimized	5138500	2
+main	3	Loft	1	literal	254988499	2268
+main	3	Loft	2	previous	64134200	2268
+main	3	Loft	3	optimized	34515900	2268
+main	3	西溪绿道	1	previous	36111301	1416
+main	3	西溪绿道	2	literal	281914801	1416
+main	3	西溪绿道	3	optimized	22264601	1416
+main	3	短租	1	optimized	14713900	1416
+main	3	短租	2	literal	280992900	1416
+main	3	短租	3	previous	20113600	1416
+main	3	主卧	1	optimized	15189100	1416
+main	3	主卧	2	previous	18656199	1416
+main	3	主卧	3	literal	297513900	1416
+main	3	公寓	1	literal	273683700	1428
+main	3	公寓	2	optimized	14094400	1428
+main	3	公寓	3	previous	19978100	1428
+main	3	猫	1	optimized	54576300	2282
+main	3	猫	2	literal	271466001	2282
+main	3	猫	3	previous	290403301	2282
+main	3	电梯	1	previous	20337700	1416
+main	3	电梯	2	literal	283803900	1416
+main	3	电梯	3	optimized	13765500	1416
+main	3	-地铁* +通勤	1	previous	7254601	4
+main	3	-地铁* +通勤	2	literal	93660399	0
+main	3	-地铁* +通勤	3	optimized	5955400	4
+main	3	A座	1	previous	6424899	1
+main	3	A座	2	optimized	5724301	1
+main	3	A座	3	literal	80479501	1
+main	3	转租	1	optimized	16369799	1428
+main	3	转租	2	previous	26259501	1428
+main	3	转租	3	literal	416740499	1428
+main	3	1234	1	literal	373730300	2268
+main	3	1234	2	optimized	52174699	2268
+main	3	1234	3	previous	78495399	2268
+main	3	押一付三	1	optimized	43035300	2280
+main	3	押一付三	2	literal	334044901	2280
+main	3	押一付三	3	previous	74139401	2280
+main	3	隔音	1	literal	262653500	1428
+main	3	隔音	2	previous	18036799	1428
+main	3	隔音	3	optimized	14160100	1428
+main	3	阳台 采光	1	literal	92803800	0
+main	3	阳台 采光	2	previous	21465800	1416
+main	3	阳台 采光	3	optimized	20716799	1416
+main	3	绝无匹配	1	optimized	5546600	0
+main	3	绝无匹配	2	previous	6893401	0
+main	3	绝无匹配	3	literal	99912900	0
+main	4	地铁 通勤	1	previous	6692900	4
+main	4	地铁 通勤	2	literal	96810500	0
+main	4	地铁 通勤	3	optimized	5448800	4
+main	4	厨房	1	optimized	14251800	1416
+main	4	厨房	2	literal	299142500	1416
+main	4	厨房	3	previous	19883400	1416
+main	4	Loft	1	previous	74209399	2268
+main	4	Loft	2	optimized	37818899	2268
+main	4	Loft	3	literal	339547199	2268
+main	4	电梯	1	literal	493502900	1416
+main	4	电梯	2	optimized	25709600	1416
+main	4	电梯	3	previous	30003800	1416
+main	4	通勤	1	previous	10114199	2
+main	4	通勤	2	optimized	9389800	2
+main	4	通勤	3	literal	160763899	2
+main	4	猫 狗	1	previous	409787700	4562
+main	4	猫 狗	2	literal	108961400	0
+main	4	猫 狗	3	optimized	156040099	4562
+main	4	WiFi	1	optimized	5474400	1
+main	4	WiFi	2	previous	6144301	1
+main	4	WiFi	3	literal	88237099	1
+main	4	西溪绿道	1	literal	441564999	1416
+main	4	西溪绿道	2	optimized	39880299	1416
+main	4	西溪绿道	3	previous	62371600	1416
+main	4	转租	1	previous	32025100	1428
+main	4	转租	2	literal	390049800	1428
+main	4	转租	3	optimized	14701500	1428
+main	4	1234	1	literal	308195999	2268
+main	4	1234	2	previous	70721101	2268
+main	4	1234	3	optimized	38540199	2268
+main	4	隔音	1	previous	22036700	1428
+main	4	隔音	2	optimized	15854200	1428
+main	4	隔音	3	literal	289064601	1428
+main	4	猫	1	optimized	52790500	2282
+main	4	猫	2	previous	287058401	2282
+main	4	猫	3	literal	284275201	2282
+main	4	地铁 猫	1	optimized	5571900	4
+main	4	地铁 猫	2	literal	95229500	0
+main	4	地铁 猫	3	previous	6569800	4
+main	4	地铁通勤	1	optimized	5236400	4
+main	4	地铁通勤	2	previous	6144100	4
+main	4	地铁通勤	3	literal	96169901	1
+main	4	地铁地铁 通勤	1	literal	93153200	0
+main	4	地铁地铁 通勤	2	optimized	4867600	4
+main	4	地铁地铁 通勤	3	previous	5479599	4
+main	4	A座	1	optimized	5017699	1
+main	4	A座	2	literal	78445899	1
+main	4	A座	3	previous	5551900	1
+main	4	地铁	1	literal	96908000	4
+main	4	地铁	2	previous	6013901	4
+main	4	地铁	3	optimized	4798499	4
+main	4	主卧	1	previous	17242900	1416
+main	4	主卧	2	literal	262195200	1416
+main	4	主卧	3	optimized	13792600	1416
+main	4	押一付三	1	optimized	37954500	2280
+main	4	押一付三	2	previous	67209800	2280
+main	4	押一付三	3	literal	271332400	2280
+main	4	-地铁* +通勤	1	literal	92062100	0
+main	4	-地铁* +通勤	2	optimized	5206200	4
+main	4	-地铁* +通勤	3	previous	5700000	4
+main	4	合租室友	1	literal	257130100	1428
+main	4	合租室友	2	previous	19575599	1428
+main	4	合租室友	3	optimized	18474900	1428
+main	4	河景	1	literal	98775101	1
+main	4	河景	2	optimized	5295900	1
+main	4	河景	3	previous	5524000	1
+main	4	整租	1	optimized	14327299	1428
+main	4	整租	2	literal	271436500	1428
+main	4	整租	3	previous	18623700	1428
+main	4	短租	1	optimized	13606500	1416
+main	4	短租	2	previous	16713700	1416
+main	4	短租	3	literal	306231400	1416
+main	4	阳台 采光	1	previous	28568000	1416
+main	4	阳台 采光	2	optimized	29888301	1416
+main	4	阳台 采光	3	literal	131213801	0
+main	4	公寓	1	literal	307615700	1428
+main	4	公寓	2	previous	28155500	1428
+main	4	公寓	3	optimized	19817800	1428
+main	4	绝无匹配	1	previous	8062200	0
+main	4	绝无匹配	2	literal	111333301	0
+main	4	绝无匹配	3	optimized	5991800	0
+main	5	猫	1	previous	321382000	2282
+main	5	猫	2	literal	264701100	2282
+main	5	猫	3	optimized	51965900	2282
+main	5	-地铁* +通勤	1	literal	94454899	0
+main	5	-地铁* +通勤	2	previous	5531900	4
+main	5	-地铁* +通勤	3	optimized	5331400	4
+main	5	整租	1	optimized	13530100	1428
+main	5	整租	2	previous	17860500	1428
+main	5	整租	3	literal	248679200	1428
+main	5	西溪绿道	1	literal	243453699	1416
+main	5	西溪绿道	2	previous	36994600	1416
+main	5	西溪绿道	3	optimized	20495999	1416
+main	5	WiFi	1	previous	4544599	1
+main	5	WiFi	2	literal	78865600	1
+main	5	WiFi	3	optimized	4825101	1
+main	5	隔音	1	optimized	16500400	1428
+main	5	隔音	2	literal	249566801	1428
+main	5	隔音	3	previous	17036199	1428
+main	5	地铁通勤	1	previous	5446300	4
+main	5	地铁通勤	2	literal	93461200	1
+main	5	地铁通勤	3	optimized	5331800	4
+main	5	电梯	1	literal	339538500	1416
+main	5	电梯	2	previous	20045400	1416
+main	5	电梯	3	optimized	16827801	1416
+main	5	Loft	1	optimized	39341700	2268
+main	5	Loft	2	literal	288631300	2268
+main	5	Loft	3	previous	64899600	2268
+main	5	阳台 采光	1	optimized	21021300	1416
+main	5	阳台 采光	2	literal	98125700	0
+main	5	阳台 采光	3	previous	22130599	1416
+main	5	猫 狗	1	literal	98711200	0
+main	5	猫 狗	2	optimized	140656000	4562
+main	5	猫 狗	3	previous	389807701	4562
+main	5	河景	1	literal	104286900	1
+main	5	河景	2	previous	6189300	1
+main	5	河景	3	optimized	5493200	1
+main	5	主卧	1	literal	302342400	1416
+main	5	主卧	2	optimized	20997700	1416
+main	5	主卧	3	previous	22822900	1416
+main	5	转租	1	literal	309259900	1428
+main	5	转租	2	optimized	17746400	1428
+main	5	转租	3	previous	21735000	1428
+main	5	绝无匹配	1	literal	116497300	0
+main	5	绝无匹配	2	optimized	4130300	0
+main	5	绝无匹配	3	previous	4870900	0
+main	5	通勤	1	optimized	5998300	2
+main	5	通勤	2	literal	110264800	2
+main	5	通勤	3	previous	7121200	2
+main	5	押一付三	1	previous	87168100	2280
+main	5	押一付三	2	literal	290887500	2280
+main	5	押一付三	3	optimized	37488900	2280
+main	5	公寓	1	previous	17818100	1428
+main	5	公寓	2	optimized	12847500	1428
+main	5	公寓	3	literal	254324900	1428
+main	5	短租	1	previous	17211100	1416
+main	5	短租	2	literal	257781300	1416
+main	5	短租	3	optimized	16126000	1416
+main	5	厨房	1	optimized	14196000	1416
+main	5	厨房	2	previous	19979100	1416
+main	5	厨房	3	literal	279564800	1416
+main	5	合租室友	1	previous	21471000	1428
+main	5	合租室友	2	optimized	20192200	1428
+main	5	合租室友	3	literal	261938100	1428
+main	5	地铁地铁 通勤	1	literal	93618400	0
+main	5	地铁地铁 通勤	2	previous	6101100	4
+main	5	地铁地铁 通勤	3	optimized	5468100	4
+main	5	地铁	1	previous	6246800	4
+main	5	地铁	2	optimized	5130600	4
+main	5	地铁	3	literal	99003700	4
+main	5	1234	1	previous	66115200	2268
+main	5	1234	2	optimized	40167900	2268
+main	5	1234	3	literal	268498600	2268
+main	5	地铁 猫	1	optimized	5194200	4
+main	5	地铁 猫	2	previous	5976500	4
+main	5	地铁 猫	3	literal	100893200	0
+main	5	A座	1	optimized	5870800	1
+main	5	A座	2	previous	5350800	1
+main	5	A座	3	literal	79256500	1
+main	5	地铁 通勤	1	literal	93689200	0
+main	5	地铁 通勤	2	optimized	5406300	4
+main	5	地铁 通勤	3	previous	6420600	4
+main	6	绝无匹配	1	literal	96332100	0
+main	6	绝无匹配	2	previous	6135600	0
+main	6	绝无匹配	3	optimized	4860100	0
+main	6	地铁 猫	1	previous	7946100	4
+main	6	地铁 猫	2	literal	97302600	0
+main	6	地铁 猫	3	optimized	5625400	4
+main	6	A座	1	previous	5265600	1
+main	6	A座	2	literal	86668200	1
+main	6	A座	3	optimized	7379600	1
+main	6	合租室友	1	optimized	19835100	1428
+main	6	合租室友	2	literal	263441200	1428
+main	6	合租室友	3	previous	19980200	1428
+main	6	阳台 采光	1	optimized	18874000	1416
+main	6	阳台 采光	2	previous	22980800	1416
+main	6	阳台 采光	3	literal	88816700	0
+main	6	电梯	1	previous	17089800	1416
+main	6	电梯	2	optimized	12003800	1416
+main	6	电梯	3	literal	247207100	1416
+main	6	押一付三	1	literal	283264100	2280
+main	6	押一付三	2	optimized	40589000	2280
+main	6	押一付三	3	previous	70605000	2280
+main	6	河景	1	previous	5648300	1
+main	6	河景	2	optimized	5116200	1
+main	6	河景	3	literal	100873000	1
+main	6	厨房	1	previous	18261300	1416
+main	6	厨房	2	literal	260327500	1416
+main	6	厨房	3	optimized	13542500	1416
+main	6	整租	1	previous	18038100	1428
+main	6	整租	2	literal	259707700	1428
+main	6	整租	3	optimized	13251000	1428
+main	6	公寓	1	optimized	12769400	1428
+main	6	公寓	2	literal	265245200	1428
+main	6	公寓	3	previous	18365100	1428
+main	6	1234	1	optimized	37504200	2268
+main	6	1234	2	literal	268262900	2268
+main	6	1234	3	previous	67021200	2268
+main	6	短租	1	literal	267839500	1416
+main	6	短租	2	optimized	14749500	1416
+main	6	短租	3	previous	19158700	1416
+main	6	猫	1	literal	270769100	2282
+main	6	猫	2	optimized	50809900	2282
+main	6	猫	3	previous	260516200	2282
+main	6	西溪绿道	1	previous	34275300	1416
+main	6	西溪绿道	2	optimized	21434500	1416
+main	6	西溪绿道	3	literal	251662200	1416
+main	6	转租	1	literal	258921800	1428
+main	6	转租	2	previous	18243500	1428
+main	6	转租	3	optimized	18986800	1428
+main	6	地铁 通勤	1	literal	91628700	0
+main	6	地铁 通勤	2	previous	7065500	4
+main	6	地铁 通勤	3	optimized	5640600	4
+main	6	通勤	1	optimized	4690000	2
+main	6	通勤	2	previous	5780300	2
+main	6	通勤	3	literal	92003700	2
+main	6	Loft	1	optimized	35885600	2268
+main	6	Loft	2	previous	61529500	2268
+main	6	Loft	3	literal	261142100	2268
+main	6	-地铁* +通勤	1	previous	6482400	4
+main	6	-地铁* +通勤	2	optimized	5059200	4
+main	6	-地铁* +通勤	3	literal	93713900	0
+main	6	地铁通勤	1	literal	97195000	1
+main	6	地铁通勤	2	optimized	5416600	4
+main	6	地铁通勤	3	previous	6120100	4
+main	6	主卧	1	literal	259220200	1416
+main	6	主卧	2	previous	17942300	1416
+main	6	主卧	3	optimized	13873300	1416
+main	6	隔音	1	optimized	12281100	1428
+main	6	隔音	2	previous	16466200	1428
+main	6	隔音	3	literal	274727700	1428
+main	6	猫 狗	1	literal	95283600	0
+main	6	猫 狗	2	previous	348781400	4562
+main	6	猫 狗	3	optimized	139249100	4562
+main	6	WiFi	1	literal	83350500	1
+main	6	WiFi	2	optimized	4730200	1
+main	6	WiFi	3	previous	4702900	1
+main	6	地铁	1	optimized	4842600	4
+main	6	地铁	2	literal	97839000	4
+main	6	地铁	3	previous	5339300	4
+main	6	地铁地铁 通勤	1	previous	5267600	4
+main	6	地铁地铁 通勤	2	optimized	4497400	4
+main	6	地铁地铁 通勤	3	literal	88869700	0
+main-c4	1	地铁	1	literal	108405500	4
+main-c4	1	绝无匹配	1	literal	104429800	0
+main-c4	1	WiFi	1	literal	98224100	1
+main-c4	1	河景	1	literal	104411400	1
+main-c4	1	地铁 通勤	1	literal	103973400	0
+main-c4	1	转租	1	literal	608588400	1428
+main-c4	1	地铁 猫	1	literal	104885000	0
+main-c4	1	A座	1	literal	93506900	1
+main-c4	1	西溪绿道	1	literal	829908700	1416
+main-c4	1	厨房	1	literal	818899200	1416
+main-c4	1	短租	1	literal	826571600	1416
+main-c4	1	1234	1	literal	664556400	2268
+main-c4	1	公寓	1	literal	990893200	1428
+main-c4	1	地铁通勤	1	literal	112966000	1
+main-c4	1	主卧	1	literal	993944100	1416
+main-c4	1	电梯	1	literal	944909800	1416
+main-c4	1	-地铁* +通勤	1	literal	116912100	0
+main-c4	1	猫 狗	1	literal	102442200	0
+main-c4	1	地铁地铁 通勤	1	literal	94336800	0
+main-c4	1	猫	1	literal	921475400	2282
+main-c4	1	Loft	1	literal	887085200	2268
+main-c4	1	隔音	1	literal	898335600	1428
+main-c4	1	阳台 采光	1	literal	124935700	0
+main-c4	1	整租	1	literal	850216100	1428
+main-c4	1	合租室友	1	literal	597097500	1428
+main-c4	1	押一付三	1	literal	399299400	2280
+main-c4	1	通勤	1	literal	125538100	2
+main-c4	1	地铁	2	previous	6321700	4
+main-c4	1	绝无匹配	2	previous	5056200	0
+main-c4	1	WiFi	2	previous	6242900	1
+main-c4	1	河景	2	previous	6239300	1
+main-c4	1	地铁 通勤	2	previous	7147800	4
+main-c4	1	转租	2	previous	21504400	1428
+main-c4	1	地铁 猫	2	previous	6018100	4
+main-c4	1	A座	2	previous	5973300	1
+main-c4	1	西溪绿道	2	previous	38962000	1416
+main-c4	1	厨房	2	previous	18907300	1416
+main-c4	1	短租	2	previous	18921300	1416
+main-c4	1	1234	2	previous	75479100	2268
+main-c4	1	公寓	2	previous	19499600	1428
+main-c4	1	地铁通勤	2	previous	5864500	4
+main-c4	1	主卧	2	previous	19382400	1416
+main-c4	1	电梯	2	previous	18174900	1416
+main-c4	1	-地铁* +通勤	2	previous	5324900	4
+main-c4	1	猫 狗	2	previous	452152500	4562
+main-c4	1	地铁地铁 通勤	2	previous	5768900	4
+main-c4	1	猫	2	previous	365062200	2282
+main-c4	1	Loft	2	previous	70722000	2268
+main-c4	1	隔音	2	previous	19123600	1428
+main-c4	1	阳台 采光	2	previous	22289000	1416
+main-c4	1	整租	2	previous	19678600	1428
+main-c4	1	合租室友	2	previous	21530900	1428
+main-c4	1	押一付三	2	previous	76270800	2280
+main-c4	1	通勤	2	previous	5898900	2
+main-c4	1	地铁	3	optimized	5356500	4
+main-c4	1	绝无匹配	3	optimized	4625700	0
+main-c4	1	WiFi	3	optimized	5355500	1
+main-c4	1	河景	3	optimized	5334300	1
+main-c4	1	地铁 通勤	3	optimized	5102100	4
+main-c4	1	转租	3	optimized	13917700	1428
+main-c4	1	地铁 猫	3	optimized	4350200	4
+main-c4	1	A座	3	optimized	4352700	1
+main-c4	1	西溪绿道	3	optimized	23703300	1416
+main-c4	1	厨房	3	optimized	14551200	1416
+main-c4	1	短租	3	optimized	14620300	1416
+main-c4	1	1234	3	optimized	36563700	2268
+main-c4	1	公寓	3	optimized	15510100	1428
+main-c4	1	地铁通勤	3	optimized	5185100	4
+main-c4	1	主卧	3	optimized	13300400	1416
+main-c4	1	电梯	3	optimized	13097400	1416
+main-c4	1	-地铁* +通勤	3	optimized	4620200	4
+main-c4	1	猫 狗	3	optimized	146996600	4562
+main-c4	1	地铁地铁 通勤	3	optimized	4771500	4
+main-c4	1	猫	3	optimized	54452400	2282
+main-c4	1	Loft	3	optimized	40167700	2268
+main-c4	1	隔音	3	optimized	14798900	1428
+main-c4	1	阳台 采光	3	optimized	18789900	1416
+main-c4	1	整租	3	optimized	13764100	1428
+main-c4	1	合租室友	3	optimized	19116400	1428
+main-c4	1	押一付三	3	optimized	38649000	2280
+main-c4	1	通勤	3	optimized	4798900	2
+main-c4	2	西溪绿道	1	previous	35352100	1416
+main-c4	2	厨房	1	previous	18303300	1416
+main-c4	2	猫 狗	1	previous	488651700	4562
+main-c4	2	公寓	1	previous	18285100	1428
+main-c4	2	短租	1	previous	16985000	1416
+main-c4	2	地铁 通勤	1	previous	5043900	4
+main-c4	2	隔音	1	previous	18625800	1428
+main-c4	2	合租室友	1	previous	19122500	1428
+main-c4	2	整租	1	previous	18521600	1428
+main-c4	2	猫	1	previous	417902100	2282
+main-c4	2	押一付三	1	previous	71880000	2280
+main-c4	2	地铁地铁 通勤	1	previous	4654300	4
+main-c4	2	河景	1	previous	5186400	1
+main-c4	2	绝无匹配	1	previous	4601000	0
+main-c4	2	转租	1	previous	18975600	1428
+main-c4	2	主卧	1	previous	19249000	1416
+main-c4	2	阳台 采光	1	previous	21026700	1416
+main-c4	2	电梯	1	previous	18735100	1416
+main-c4	2	A座	1	previous	5221600	1
+main-c4	2	-地铁* +通勤	1	previous	7206400	4
+main-c4	2	Loft	1	previous	76643200	2268
+main-c4	2	地铁 猫	1	previous	6401700	4
+main-c4	2	地铁通勤	1	previous	5753900	4
+main-c4	2	1234	1	previous	76617500	2268
+main-c4	2	地铁	1	previous	6849900	4
+main-c4	2	WiFi	1	previous	5052100	1
+main-c4	2	通勤	1	previous	6020800	2
+main-c4	2	西溪绿道	2	optimized	24687200	1416
+main-c4	2	厨房	2	optimized	15734400	1416
+main-c4	2	猫 狗	2	optimized	152278600	4562
+main-c4	2	公寓	2	optimized	15718500	1428
+main-c4	2	短租	2	optimized	13980900	1416
+main-c4	2	地铁 通勤	2	optimized	5539200	4
+main-c4	2	隔音	2	optimized	13308400	1428
+main-c4	2	合租室友	2	optimized	19198200	1428
+main-c4	2	整租	2	optimized	14129600	1428
+main-c4	2	猫	2	optimized	57403900	2282
+main-c4	2	押一付三	2	optimized	39308800	2280
+main-c4	2	地铁地铁 通勤	2	optimized	5076200	4
+main-c4	2	河景	2	optimized	5305200	1
+main-c4	2	绝无匹配	2	optimized	3234500	0
+main-c4	2	转租	2	optimized	15380900	1428
+main-c4	2	主卧	2	optimized	13567800	1416
+main-c4	2	阳台 采光	2	optimized	19478800	1416
+main-c4	2	电梯	2	optimized	14463500	1416
+main-c4	2	A座	2	optimized	3873400	1
+main-c4	2	-地铁* +通勤	2	optimized	5142600	4
+main-c4	2	Loft	2	optimized	41162700	2268
+main-c4	2	地铁 猫	2	optimized	5165900	4
+main-c4	2	地铁通勤	2	optimized	4168900	4
+main-c4	2	1234	2	optimized	39592800	2268
+main-c4	2	地铁	2	optimized	5290300	4
+main-c4	2	WiFi	2	optimized	5173500	1
+main-c4	2	通勤	2	optimized	4818100	2
+main-c4	2	西溪绿道	3	literal	983165400	1416
+main-c4	2	厨房	3	literal	982282000	1416
+main-c4	2	猫 狗	3	literal	104214800	0
+main-c4	2	公寓	3	literal	980337700	1428
+main-c4	2	短租	3	literal	884049900	1416
+main-c4	2	地铁 通勤	3	literal	105385600	0
+main-c4	2	隔音	3	literal	883993700	1428
+main-c4	2	合租室友	3	literal	897944900	1428
+main-c4	2	整租	3	literal	892745100	1428
+main-c4	2	猫	3	literal	810128300	2282
+main-c4	2	押一付三	3	literal	478772200	2280
+main-c4	2	地铁地铁 通勤	3	literal	103430100	0
+main-c4	2	河景	3	literal	110694300	1
+main-c4	2	绝无匹配	3	literal	106321400	0
+main-c4	2	转租	3	literal	593308100	1428
+main-c4	2	主卧	3	literal	627174000	1416
+main-c4	2	阳台 采光	3	literal	103163600	0
+main-c4	2	电梯	3	literal	599785400	1416
+main-c4	2	A座	3	literal	120675300	1
+main-c4	2	-地铁* +通勤	3	literal	165657200	0
+main-c4	2	Loft	3	literal	451965100	2268
+main-c4	2	地铁 猫	3	literal	158614300	0
+main-c4	2	地铁通勤	3	literal	164951800	1
+main-c4	2	1234	3	literal	391705800	2268
+main-c4	2	地铁	3	literal	132608200	4
+main-c4	2	WiFi	3	literal	116769900	1
+main-c4	2	通勤	3	literal	117107000	2
+main-c4	3	阳台 采光	1	optimized	22404300	1416
+main-c4	3	WiFi	1	optimized	5899400	1
+main-c4	3	1234	1	optimized	47603600	2268
+main-c4	3	地铁地铁 通勤	1	optimized	6212200	4
+main-c4	3	绝无匹配	1	optimized	4101700	0
+main-c4	3	押一付三	1	optimized	51558300	2280
+main-c4	3	-地铁* +通勤	1	optimized	5471900	4
+main-c4	3	主卧	1	optimized	17809400	1416
+main-c4	3	猫 狗	1	optimized	473062000	4562
+main-c4	3	公寓	1	optimized	19202700	1428
+main-c4	3	短租	1	optimized	22441500	1416
+main-c4	3	转租	1	optimized	21184700	1428
+main-c4	3	Loft	1	optimized	70802100	2268
+main-c4	3	河景	1	optimized	7676400	1
+main-c4	3	合租室友	1	optimized	32841300	1428
+main-c4	3	地铁 通勤	1	optimized	10010300	4
+main-c4	3	厨房	1	optimized	23411000	1416
+main-c4	3	整租	1	optimized	23447700	1428
+main-c4	3	A座	1	optimized	7162000	1
+main-c4	3	通勤	1	optimized	7476600	2
+main-c4	3	地铁 猫	1	optimized	7536100	4
+main-c4	3	电梯	1	optimized	23198800	1416
+main-c4	3	地铁通勤	1	optimized	7708300	4
+main-c4	3	隔音	1	optimized	23092900	1428
+main-c4	3	西溪绿道	1	optimized	39984600	1416
+main-c4	3	猫	1	optimized	335272600	2282
+main-c4	3	地铁	1	optimized	8224200	4
+main-c4	3	阳台 采光	2	literal	193546000	0
+main-c4	3	WiFi	2	literal	179835000	1
+main-c4	3	1234	2	literal	1066172400	2268
+main-c4	3	地铁地铁 通勤	2	literal	193446800	0
+main-c4	3	绝无匹配	2	literal	106743200	0
+main-c4	3	押一付三	2	literal	1041380600	2280
+main-c4	3	-地铁* +通勤	2	literal	103428400	0
+main-c4	3	主卧	2	literal	863136900	1416
+main-c4	3	猫 狗	2	literal	215160800	0
+main-c4	3	公寓	2	literal	1106815900	1428
+main-c4	3	短租	2	literal	939945200	1416
+main-c4	3	转租	2	literal	927313300	1428
+main-c4	3	Loft	2	literal	873441100	2268
+main-c4	3	河景	2	literal	121470800	1
+main-c4	3	合租室友	2	literal	965547500	1428
+main-c4	3	地铁 通勤	2	literal	128546100	0
+main-c4	3	厨房	2	literal	1099332000	1416
+main-c4	3	整租	2	literal	1172150000	1428
+main-c4	3	A座	2	literal	90962200	1
+main-c4	3	通勤	2	literal	120745900	2
+main-c4	3	地铁 猫	2	literal	194132000	0
+main-c4	3	电梯	2	literal	844446100	1416
+main-c4	3	地铁通勤	2	literal	218760400	1
+main-c4	3	隔音	2	literal	685524700	1428
+main-c4	3	西溪绿道	2	literal	535991700	1416
+main-c4	3	猫	2	literal	470389100	2282
+main-c4	3	地铁	2	literal	126199400	4
+main-c4	3	阳台 采光	3	previous	24062200	1416
+main-c4	3	WiFi	3	previous	6053700	1
+main-c4	3	1234	3	previous	77973200	2268
+main-c4	3	地铁地铁 通勤	3	previous	7222400	4
+main-c4	3	绝无匹配	3	previous	4293400	0
+main-c4	3	押一付三	3	previous	91453200	2280
+main-c4	3	-地铁* +通勤	3	previous	6792800	4
+main-c4	3	主卧	3	previous	19539100	1416
+main-c4	3	猫 狗	3	previous	621614800	4562
+main-c4	3	公寓	3	previous	21782200	1428
+main-c4	3	短租	3	previous	18622000	1416
+main-c4	3	转租	3	previous	21203500	1428
+main-c4	3	Loft	3	previous	73340400	2268
+main-c4	3	河景	3	previous	5329500	1
+main-c4	3	合租室友	3	previous	23228800	1428
+main-c4	3	地铁 通勤	3	previous	6731900	4
+main-c4	3	厨房	3	previous	21208300	1416
+main-c4	3	整租	3	previous	19690600	1428
+main-c4	3	A座	3	previous	5546800	1
+main-c4	3	通勤	3	previous	5430400	2
+main-c4	3	地铁 猫	3	previous	7203900	4
+main-c4	3	电梯	3	previous	19926800	1416
+main-c4	3	地铁通勤	3	previous	7299600	4
+main-c4	3	隔音	3	previous	19978200	1428
+main-c4	3	西溪绿道	3	previous	35641800	1416
+main-c4	3	猫	3	previous	491411400	2282
+main-c4	3	地铁	3	previous	5596900	4
+main-c4	4	整租	1	optimized	13396300	1428
+main-c4	4	WiFi	1	optimized	4082300	1
+main-c4	4	-地铁* +通勤	1	optimized	4068300	4
+main-c4	4	隔音	1	optimized	13360900	1428
+main-c4	4	1234	1	optimized	38995300	2268
+main-c4	4	Loft	1	optimized	36895600	2268
+main-c4	4	通勤	1	optimized	10194300	2
+main-c4	4	押一付三	1	optimized	46657000	2280
+main-c4	4	绝无匹配	1	optimized	3707900	0
+main-c4	4	合租室友	1	optimized	17113200	1428
+main-c4	4	猫	1	optimized	53461400	2282
+main-c4	4	地铁地铁 通勤	1	optimized	5172800	4
+main-c4	4	河景	1	optimized	4551000	1
+main-c4	4	阳台 采光	1	optimized	21695600	1416
+main-c4	4	电梯	1	optimized	16114500	1416
+main-c4	4	厨房	1	optimized	13420100	1416
+main-c4	4	猫 狗	1	optimized	142588700	4562
+main-c4	4	地铁通勤	1	optimized	4631200	4
+main-c4	4	西溪绿道	1	optimized	23329800	1416
+main-c4	4	A座	1	optimized	4017900	1
+main-c4	4	转租	1	optimized	13852600	1428
+main-c4	4	地铁 猫	1	optimized	5428000	4
+main-c4	4	主卧	1	optimized	16005100	1416
+main-c4	4	地铁 通勤	1	optimized	5844900	4
+main-c4	4	公寓	1	optimized	13638600	1428
+main-c4	4	短租	1	optimized	12958000	1416
+main-c4	4	地铁	1	optimized	4593300	4
+main-c4	4	整租	2	previous	17386600	1428
+main-c4	4	WiFi	2	previous	5019800	1
+main-c4	4	-地铁* +通勤	2	previous	5006300	4
+main-c4	4	隔音	2	previous	17359800	1428
+main-c4	4	1234	2	previous	79391600	2268
+main-c4	4	Loft	2	previous	79385700	2268
+main-c4	4	通勤	2	previous	5008700	2
+main-c4	4	押一付三	2	previous	71529000	2280
+main-c4	4	绝无匹配	2	previous	4527100	0
+main-c4	4	合租室友	2	previous	19395200	1428
+main-c4	4	猫	2	previous	333676400	2282
+main-c4	4	地铁地铁 通勤	2	previous	5197100	4
+main-c4	4	河景	2	previous	5197100	1
+main-c4	4	阳台 采光	2	previous	19032700	1416
+main-c4	4	电梯	2	previous	18340200	1416
+main-c4	4	厨房	2	previous	18340300	1416
+main-c4	4	猫 狗	2	previous	411277800	4562
+main-c4	4	地铁通勤	2	previous	5685300	4
+main-c4	4	西溪绿道	2	previous	37291200	1416
+main-c4	4	A座	2	previous	5577500	1
+main-c4	4	转租	2	previous	19339100	1428
+main-c4	4	地铁 猫	2	previous	6456000	4
+main-c4	4	主卧	2	previous	18264000	1416
+main-c4	4	地铁 通勤	2	previous	6427500	4
+main-c4	4	公寓	2	previous	18774100	1428
+main-c4	4	短租	2	previous	17889000	1416
+main-c4	4	地铁	2	previous	5236800	4
+main-c4	4	整租	3	literal	960926800	1428
+main-c4	4	WiFi	3	literal	90398700	1
+main-c4	4	-地铁* +通勤	3	literal	115569000	0
+main-c4	4	隔音	3	literal	919703600	1428
+main-c4	4	1234	3	literal	951214800	2268
+main-c4	4	Loft	3	literal	943798000	2268
+main-c4	4	通勤	3	literal	102188900	2
+main-c4	4	押一付三	3	literal	544074600	2280
+main-c4	4	绝无匹配	3	literal	104545200	0
+main-c4	4	合租室友	3	literal	709050100	1428
+main-c4	4	猫	3	literal	762803100	2282
+main-c4	4	地铁地铁 通勤	3	literal	98647300	0
+main-c4	4	河景	3	literal	102472700	1
+main-c4	4	阳台 采光	3	literal	91505300	0
+main-c4	4	电梯	3	literal	707003300	1416
+main-c4	4	厨房	3	literal	663680300	1416
+main-c4	4	猫 狗	3	literal	106300300	0
+main-c4	4	地铁通勤	3	literal	155598600	1
+main-c4	4	西溪绿道	3	literal	587230100	1416
+main-c4	4	A座	3	literal	108367300	1
+main-c4	4	转租	3	literal	488490500	1428
+main-c4	4	地铁 猫	3	literal	105117100	0
+main-c4	4	主卧	3	literal	564138600	1416
+main-c4	4	地铁 通勤	3	literal	108664800	0
+main-c4	4	公寓	3	literal	473741200	1428
+main-c4	4	短租	3	literal	442551600	1416
+main-c4	4	地铁	3	literal	115217400	4
+main-c4	5	西溪绿道	1	previous	42943100	1416
+main-c4	5	地铁地铁 通勤	1	previous	7201900	4
+main-c4	5	合租室友	1	previous	23666000	1428
+main-c4	5	地铁 通勤	1	previous	7168700	4
+main-c4	5	1234	1	previous	79026900	2268
+main-c4	5	地铁	1	previous	6912700	4
+main-c4	5	押一付三	1	previous	84850400	2280
+main-c4	5	-地铁* +通勤	1	previous	5759600	4
+main-c4	5	主卧	1	previous	20023800	1416
+main-c4	5	A座	1	previous	6347200	1
+main-c4	5	公寓	1	previous	19159500	1428
+main-c4	5	通勤	1	previous	4917400	2
+main-c4	5	地铁 猫	1	previous	6368800	4
+main-c4	5	短租	1	previous	21037100	1416
+main-c4	5	猫 狗	1	previous	662812400	4562
+main-c4	5	隔音	1	previous	22589400	1428
+main-c4	5	WiFi	1	previous	7346800	1
+main-c4	5	地铁通勤	1	previous	6463000	4
+main-c4	5	电梯	1	previous	19906000	1416
+main-c4	5	整租	1	previous	18779100	1428
+main-c4	5	绝无匹配	1	previous	4332700	0
+main-c4	5	转租	1	previous	19482200	1428
+main-c4	5	Loft	1	previous	78291900	2268
+main-c4	5	阳台 采光	1	previous	22857100	1416
+main-c4	5	河景	1	previous	5544700	1
+main-c4	5	厨房	1	previous	20305800	1416
+main-c4	5	猫	1	previous	555535900	2282
+main-c4	5	西溪绿道	2	literal	565935000	1416
+main-c4	5	地铁地铁 通勤	2	literal	102265200	0
+main-c4	5	合租室友	2	literal	572100200	1428
+main-c4	5	地铁 通勤	2	literal	104099400	0
+main-c4	5	1234	2	literal	516379200	2268
+main-c4	5	地铁	2	literal	103882600	4
+main-c4	5	押一付三	2	literal	850504100	2280
+main-c4	5	-地铁* +通勤	2	literal	105640800	0
+main-c4	5	主卧	2	literal	783062200	1416
+main-c4	5	A座	2	literal	93752000	1
+main-c4	5	公寓	2	literal	1043921900	1428
+main-c4	5	通勤	2	literal	99343300	2
+main-c4	5	地铁 猫	2	literal	95833600	0
+main-c4	5	短租	2	literal	873483700	1416
+main-c4	5	猫 狗	2	literal	100078300	0
+main-c4	5	隔音	2	literal	767499300	1428
+main-c4	5	WiFi	2	literal	88725400	1
+main-c4	5	地铁通勤	2	literal	98500800	1
+main-c4	5	电梯	2	literal	637259200	1416
+main-c4	5	整租	2	literal	519402500	1428
+main-c4	5	绝无匹配	2	literal	99992800	0
+main-c4	5	转租	2	literal	502951000	1428
+main-c4	5	Loft	2	literal	543202100	2268
+main-c4	5	阳台 采光	2	literal	100020100	0
+main-c4	5	河景	2	literal	126777800	1
+main-c4	5	厨房	2	literal	420261800	1416
+main-c4	5	猫	2	literal	382072100	2282
+main-c4	5	西溪绿道	3	optimized	24193100	1416
+main-c4	5	地铁地铁 通勤	3	optimized	4664100	4
+main-c4	5	合租室友	3	optimized	21123400	1428
+main-c4	5	地铁 通勤	3	optimized	4641800	4
+main-c4	5	1234	3	optimized	43152200	2268
+main-c4	5	地铁	3	optimized	5366000	4
+main-c4	5	押一付三	3	optimized	41546500	2280
+main-c4	5	-地铁* +通勤	3	optimized	4278300	4
+main-c4	5	主卧	3	optimized	14827400	1416
+main-c4	5	A座	3	optimized	4032400	1
+main-c4	5	公寓	3	optimized	14250000	1428
+main-c4	5	通勤	3	optimized	4720900	2
+main-c4	5	地铁 猫	3	optimized	4387600	4
+main-c4	5	短租	3	optimized	14163200	1416
+main-c4	5	猫 狗	3	optimized	143373000	4562
+main-c4	5	隔音	3	optimized	13961800	1428
+main-c4	5	WiFi	3	optimized	4392100	1
+main-c4	5	地铁通勤	3	optimized	6030300	4
+main-c4	5	电梯	3	optimized	14901400	1416
+main-c4	5	整租	3	optimized	14181200	1428
+main-c4	5	绝无匹配	3	optimized	3793800	0
+main-c4	5	转租	3	optimized	13822700	1428
+main-c4	5	Loft	3	optimized	37936100	2268
+main-c4	5	阳台 采光	3	optimized	18774600	1416
+main-c4	5	河景	3	optimized	4297600	1
+main-c4	5	厨房	3	optimized	14167700	1416
+main-c4	5	猫	3	optimized	55523300	2282
+main-c4	6	主卧	1	literal	777508600	1416
+main-c4	6	阳台 采光	1	literal	102597900	0
+main-c4	6	地铁 通勤	1	literal	108160400	0
+main-c4	6	隔音	1	literal	772252400	1428
+main-c4	6	整租	1	literal	753838700	1428
+main-c4	6	WiFi	1	literal	80806200	1
+main-c4	6	转租	1	literal	667413900	1428
+main-c4	6	电梯	1	literal	950567600	1416
+main-c4	6	合租室友	1	literal	935331700	1428
+main-c4	6	厨房	1	literal	908170100	1416
+main-c4	6	地铁	1	literal	110859700	4
+main-c4	6	Loft	1	literal	850498900	2268
+main-c4	6	地铁通勤	1	literal	101976000	1
+main-c4	6	地铁地铁 通勤	1	literal	97643200	0
+main-c4	6	短租	1	literal	653867400	1416
+main-c4	6	猫	1	literal	687685500	2282
+main-c4	6	地铁 猫	1	literal	116182200	0
+main-c4	6	-地铁* +通勤	1	literal	105847100	0
+main-c4	6	公寓	1	literal	660804000	1428
+main-c4	6	绝无匹配	1	literal	102953300	0
+main-c4	6	1234	1	literal	736413000	2268
+main-c4	6	河景	1	literal	107436700	1
+main-c4	6	押一付三	1	literal	468931500	2280
+main-c4	6	西溪绿道	1	literal	445404200	1416
+main-c4	6	通勤	1	literal	103619700	2
+main-c4	6	A座	1	literal	87954400	1
+main-c4	6	猫 狗	1	literal	101422800	0
+main-c4	6	主卧	2	optimized	15132900	1416
+main-c4	6	阳台 采光	2	optimized	19424500	1416
+main-c4	6	地铁 通勤	2	optimized	5773000	4
+main-c4	6	隔音	2	optimized	15060400	1428
+main-c4	6	整租	2	optimized	13048700	1428
+main-c4	6	WiFi	2	optimized	3727700	1
+main-c4	6	转租	2	optimized	13643400	1428
+main-c4	6	电梯	2	optimized	13688900	1416
+main-c4	6	合租室友	2	optimized	18412700	1428
+main-c4	6	厨房	2	optimized	13120400	1416
+main-c4	6	地铁	2	optimized	3973300	4
+main-c4	6	Loft	2	optimized	39626000	2268
+main-c4	6	地铁通勤	2	optimized	4612400	4
+main-c4	6	地铁地铁 通勤	2	optimized	4367300	4
+main-c4	6	短租	2	optimized	14643400	1416
+main-c4	6	猫	2	optimized	55891800	2282
+main-c4	6	地铁 猫	2	optimized	4691000	4
+main-c4	6	-地铁* +通勤	2	optimized	4896200	4
+main-c4	6	公寓	2	optimized	14237100	1428
+main-c4	6	绝无匹配	2	optimized	3386200	0
+main-c4	6	1234	2	optimized	37712900	2268
+main-c4	6	河景	2	optimized	4172700	1
+main-c4	6	押一付三	2	optimized	44400200	2280
+main-c4	6	西溪绿道	2	optimized	22798500	1416
+main-c4	6	通勤	2	optimized	4106100	2
+main-c4	6	A座	2	optimized	4048200	1
+main-c4	6	猫 狗	2	optimized	137004200	4562
+main-c4	6	主卧	3	previous	19039900	1416
+main-c4	6	阳台 采光	3	previous	20648000	1416
+main-c4	6	地铁 通勤	3	previous	6464000	4
+main-c4	6	隔音	3	previous	19022600	1428
+main-c4	6	整租	3	previous	17580300	1428
+main-c4	6	WiFi	3	previous	4467200	1
+main-c4	6	转租	3	previous	17385700	1428
+main-c4	6	电梯	3	previous	15778600	1416
+main-c4	6	合租室友	3	previous	18333100	1428
+main-c4	6	厨房	3	previous	18188400	1416
+main-c4	6	地铁	3	previous	5805300	4
+main-c4	6	Loft	3	previous	69541100	2268
+main-c4	6	地铁通勤	3	previous	5834100	4
+main-c4	6	地铁地铁 通勤	3	previous	5441200	4
+main-c4	6	短租	3	previous	16050400	1416
+main-c4	6	猫	3	previous	334104100	2282
+main-c4	6	地铁 猫	3	previous	4987800	4
+main-c4	6	-地铁* +通勤	3	previous	5536300	4
+main-c4	6	公寓	3	previous	19381700	1428
+main-c4	6	绝无匹配	3	previous	4679600	0
+main-c4	6	1234	3	previous	70246600	2268
+main-c4	6	河景	3	previous	5696700	1
+main-c4	6	押一付三	3	previous	78580500	2280
+main-c4	6	西溪绿道	3	previous	44707500	1416
+main-c4	6	通勤	3	previous	5662700	2
+main-c4	6	A座	3	previous	5457300	1
+main-c4	6	猫 狗	3	previous	406979500	4562
+promotion	1	地铁通勤	1	previous	25162100	544
+promotion	1	地铁通勤	2	optimized	23248900	544
+promotion	1	地铁通勤	3	literal	101431500	1
+promotion	1	河景	1	literal	115212100	541
+promotion	1	河景	2	previous	17525100	541
+promotion	1	河景	3	optimized	15776900	541
+promotion	1	短租	1	optimized	21808500	1956
+promotion	1	短租	2	previous	29091100	1956
+promotion	1	短租	3	literal	190682200	1956
+promotion	1	猫	1	optimized	59363400	2822
+promotion	1	猫	2	literal	203309300	2822
+promotion	1	猫	3	previous	206158600	2822
+promotion	2	地铁通勤	1	optimized	24962400	544
+promotion	2	地铁通勤	2	literal	100558900	1
+promotion	2	地铁通勤	3	previous	20405400	544
+promotion	2	河景	1	previous	18032300	541
+promotion	2	河景	2	optimized	12758600	541
+promotion	2	河景	3	literal	109927400	541
+promotion	2	短租	1	previous	29033600	1956
+promotion	2	短租	2	literal	190747400	1956
+promotion	2	短租	3	optimized	22209300	1956
+promotion	2	猫	1	optimized	58524900	2822
+promotion	2	猫	2	previous	202267000	2822
+promotion	2	猫	3	literal	334498400	2822
+promotion	3	河景	1	optimized	26503000	541
+promotion	3	河景	2	literal	158439800	541
+promotion	3	河景	3	previous	30491600	541
+promotion	3	地铁通勤	1	optimized	35829400	544
+promotion	3	地铁通勤	2	previous	26136600	544
+promotion	3	地铁通勤	3	literal	132276700	1
+promotion	3	短租	1	literal	247400600	1956
+promotion	3	短租	2	optimized	23066500	1956
+promotion	3	短租	3	previous	30476300	1956
+promotion	3	猫	1	previous	212310100	2822
+promotion	3	猫	2	literal	210143800	2822
+promotion	3	猫	3	optimized	60694600	2822
+promotion	4	短租	1	literal	194724100	1956
+promotion	4	短租	2	previous	32259100	1956
+promotion	4	短租	3	optimized	22584100	1956
+promotion	4	地铁通勤	1	previous	18897800	544
+promotion	4	地铁通勤	2	literal	97138200	1
+promotion	4	地铁通勤	3	optimized	25524100	544
+promotion	4	河景	1	optimized	14948600	541
+promotion	4	河景	2	previous	18576700	541
+promotion	4	河景	3	literal	112579400	541
+promotion	4	猫	1	literal	256899800	2822
+promotion	4	猫	2	optimized	73061200	2822
+promotion	4	猫	3	previous	212501600	2822
+promotion	5	短租	1	previous	34493400	1956
+promotion	5	短租	2	optimized	23387700	1956
+promotion	5	短租	3	literal	303268900	1956
+promotion	5	地铁通勤	1	literal	119381000	1
+promotion	5	地铁通勤	2	optimized	26416400	544
+promotion	5	地铁通勤	3	previous	21061600	544
+promotion	5	河景	1	previous	20144500	541
+promotion	5	河景	2	literal	119825800	541
+promotion	5	河景	3	optimized	16940600	541
+promotion	5	猫	1	literal	238552000	2822
+promotion	5	猫	2	previous	267920300	2822
+promotion	5	猫	3	optimized	65991500	2822
+promotion	6	河景	1	literal	118571200	541
+promotion	6	河景	2	optimized	15086500	541
+promotion	6	河景	3	previous	17838000	541
+promotion	6	地铁通勤	1	literal	98790600	1
+promotion	6	地铁通勤	2	previous	18872500	544
+promotion	6	地铁通勤	3	optimized	22428300	544
+promotion	6	短租	1	optimized	21452500	1956
+promotion	6	短租	2	literal	191357100	1956
+promotion	6	短租	3	previous	30180400	1956
+promotion	6	猫	1	previous	197947700	2822
+promotion	6	猫	2	optimized	59547900	2822
+promotion	6	猫	3	literal	204162400	2822

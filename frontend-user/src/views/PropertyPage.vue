@@ -7,11 +7,12 @@ import { rememberView, viewerScope } from '../browsing'
 import { positiveId } from '../business-notices'
 import { money, type Property, type PublicUnit } from '../types'
 import { facilityLabels, unitPath } from '../unit-details'
-import DiscoverySearch from '../components/DiscoverySearch.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import PropertyGallery from '../components/PropertyGallery.vue'
 import ThemeSwitch from '../components/ThemeSwitch.vue'
 import UnitLandlord from '../components/UnitLandlord.vue'
+import PropertyCoupons from '../components/PropertyCoupons.vue'
+import UnitRelatedPosts from '../components/UnitRelatedPosts.vue'
 
 const route = useRoute(), router = useRouter()
 const propertyId = positiveId(route.params.id)
@@ -20,7 +21,6 @@ const detail = ref<PublicUnit | null>(null)
 const error = ref(''), busy = ref(true)
 const status = ref<Record<number, string>>({}), statusBusy = ref(true), statusError = ref(false)
 const contactBusy = ref(false), contactError = ref('')
-const search = ref({ city: '', q: '' })
 const failedCovers = ref(new Set<number>())
 const room = computed(() => detail.value?.rentalMode === 'ROOM')
 const details = computed(() => detail.value?.unit.details)
@@ -72,7 +72,6 @@ async function load() {
     const item = await request<PublicUnit>(`${base}/units/${unitId}`, {}, false)
     if (!active) return
     detail.value = item
-    search.value.city = item.city
     void rememberView('properties', propertyId, account)
     void loadStatus()
   } catch (e) {
@@ -109,7 +108,6 @@ onMounted(() => {
         <span aria-current="page">{{ detail ? (room ? '房间详情' : '整租详情') : '出租单元详情' }}</span>
       </nav>
       <ThemeSwitch />
-      <DiscoverySearch compact v-model="search" />
     </header>
     <p v-if="busy" class="empty-state" role="status">正在读取出租单元…</p>
     <section v-else-if="error" class="empty-state">
@@ -145,6 +143,7 @@ onMounted(() => {
           <p v-if="contactError" class="unit-warning" role="alert">{{ contactError }}</p>
         </article>
       </div>
+      <PropertyCoupons :property-id="propertyId" />
       <div class="unit-spec">
         <section>
           <h2>{{ room ? '房间设施' : '屋内设施' }}</h2>
@@ -171,6 +170,7 @@ onMounted(() => {
           </RouterLink>
         </div>
       </section>
+      <UnitRelatedPosts :property-id="detail.propertyId" :unit-id="detail.unit.id" />
     </template>
   </div>
 </template>

@@ -35,34 +35,6 @@
 .oi-register > header {
   margin: 0 0 12px;
 }
-.oi-page .oi-search {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid var(--ob-line);
-  background: var(--ob-panel);
-  border-radius: 5px;
-  padding: 0 10px;
-  min-height: 38px;
-  color: var(--ob-muted);
-}
-.oi-page .oi-search input {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  color: var(--ob-ink);
-  background: transparent;
-  border: 0;
-  padding: 7px 0;
-  font: inherit;
-}
-.oi-page .oi-search input:focus-visible {
-  outline: none;
-}
-.oi-page .oi-search:focus-within {
-  border-color: var(--ob-mint);
-}
 .oi-filters {
   margin: 9px 0 13px;
 }

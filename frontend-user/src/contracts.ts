@@ -12,6 +12,8 @@ export interface RentBill {
   creditFen: number
   paidFen: number
   paymentId: number | null
+  couponId?: number | null
+  couponDiscountFen?: number
 }
 export interface LeaseContract {
   id: number
@@ -84,6 +86,6 @@ export function billCredit(contract: LeaseContract, bill: RentBill) {
 export function signContract(contract: LeaseContract) {
   return post<LeaseContract>(`/api/contracts/${contract.id}/sign`, { version: contract.version, bodySha256: contract.bodySha256 })
 }
-export function payRentBill(id: number, requestId: string, expectedDepositCredit?: boolean) {
-  return post<LeaseContract>(`/api/demo/rent-bills/${id}/pay`, { requestId, expectedDepositCredit })
+export function payRentBill(id: number, requestId: string, expectedDepositCredit?: boolean, couponId?: number, expectedPaidFen?: number) {
+  return post<LeaseContract>(`/api/demo/rent-bills/${id}/pay`, { requestId, expectedDepositCredit, couponId, expectedPaidFen })
 }

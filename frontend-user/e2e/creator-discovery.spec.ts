@@ -55,7 +55,7 @@ async function fixture(
     failOffer?: boolean
     stale?: boolean
     failPhoto?: boolean
-    delaySearch?: boolean
+    delayFilter?: boolean
   } = {},
 ) {
   await page.addInitScript(
@@ -114,7 +114,7 @@ async function fixture(
         options.failList = false
         return send(null, 503)
       }
-      if (options.delaySearch && q.get('keyword') === '湖畔')
+      if (options.delayFilter && q.get('district') === '滨江区')
         await new Promise((resolve) => setTimeout(resolve, 450))
       let items = (q.get('includePast') === 'true' ? [...properties, history] : properties)
         .filter(
@@ -247,8 +247,8 @@ test('悬浮和键盘展开菜单，子页面保持展开，普通页面离开�
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
 })
 
-test('筛选排序分页与返回保留，搜索只接受最新结果', async ({ page }) => {
-  const state = await fixture(page, { many: true, delaySearch: true })
+test('筛选排序分页与返回保留，结构化筛选只接受最新结果', async ({ page }) => {
+  const state = await fixture(page, { many: true, delayFilter: true })
   await page.goto('/creator/discover')
   await expect(page.locator('.cd-card')).toHaveCount(6)
   await page.getByRole('button', { name: '下一页', exact: true }).click()
@@ -273,20 +273,11 @@ test('筛选排序分页与返回保留，搜索只接受最新结果', async ({
     )
     .toBe('rent')
   await page.getByRole('button', { name: '重置', exact: true }).click()
-  await page.getByPlaceholder('搜索小区或房源').fill('湖畔')
-  await page.getByPlaceholder('搜索小区或房源').press('Enter')
-  await page.getByPlaceholder('搜索小区或房源').fill('梧桐')
-  await page.getByPlaceholder('搜索小区或房源').press('Enter')
-  await expect(page.locator('.cd-card')).toHaveCount(5)
-  await expect(page.locator('.cd-card').first()).toContainText('梧桐公寓')
-  await expect
-    .poll(() =>
-      state.calls
-        .filter((c) => c.path.endsWith('/properties'))
-        .at(-1)
-        ?.query.get('keyword'),
-    )
-    .toBe('梧桐')
+  await page.getByRole('combobox', { name: '区域', exact: true }).selectOption('滨江区')
+  await page.getByRole('combobox', { name: '区域', exact: true }).selectOption('西湖区')
+  await expect(page.locator('.cd-card').first()).toContainText('西湖区')
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  expect(state.calls.filter(c => c.path.endsWith('/properties')).every(c => !c.query.has('keyword'))).toBe(true)
   expect(state.errors).toEqual([])
 })
 
@@ -340,8 +331,7 @@ test('加载错误、空状态、曾合作开关与图片失败都有可操作�
   await expect(page.locator('.cd-card').getByRole('button', { name: '申请合作' })).toHaveCount(3)
   await page.getByLabel('包含曾合作房源').check()
   await expect(page.getByRole('article', { name: '西溪小筑' })).toContainText('曾合作')
-  await page.getByPlaceholder('搜索小区或房源').fill('不存在的房源')
-  await page.getByPlaceholder('搜索小区或房源').press('Enter')
+  await page.getByRole('combobox', { name: '月租范围' }).selectOption('400000-')
   await expect(page.getByRole('heading', { name: '暂时没有符合条件的房源' })).toBeVisible()
   await page.getByRole('button', { name: '重置筛选' }).click()
   await expect(page.locator('.cd-card')).toHaveCount(3)
@@ -367,4 +357,19 @@ test('兼容旧对象链接，1280 和 1440 桌面无溢出且操作区可见', 
       .locator('.cd-grid')
       .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length),
   ).toBe(2)
+})
+
+test('窄屏合作发现恢复已存地区并忽略旧关键词', async ({page}) => {
+  const state = await fixture(page)
+  await page.setViewportSize({width:390,height:900})
+  await page.addInitScript(id => sessionStorage.setItem('enjoy-rent.creator-discovery.'+id,JSON.stringify({
+    filters:{ city:'杭州',district:'西湖区',mode:'',budget:'',sort:'recommended',includePast:false,keyword:'不存在' },page:1,scroll:0
+  })),viewer.id)
+  await page.goto('/creator/discover?q=旧词&keyword=旧词')
+  await expect(page.locator('.cd-card')).toHaveCount(2)
+  await page.getByRole('combobox',{name:'出租方式',exact:true}).selectOption('ROOM')
+  await expect(page.locator('.cd-card')).toHaveCount(1)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  expect(state.calls.filter(c=>c.path.endsWith('/properties')).every(c=>!c.query.has('keyword') && !c.query.has('q'))).toBe(true)
+  await expect(page.locator('.cd-card').first()).toBeInViewport()
 })

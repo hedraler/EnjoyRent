@@ -18,12 +18,10 @@ import CreatorDrawer from '../components/CreatorDrawer.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 const route = useRoute(),
   status = ref('all'),
-  kind = ref('all'),
-  search = ref(''),
-  keyword = ref('')
+  kind = ref('all')
 const url = computed(
   () =>
-    `/api/creator/rewards?${new URLSearchParams({ status: status.value, kind: kind.value, keyword: keyword.value })}`,
+    `/api/creator/rewards?${new URLSearchParams({ status: status.value, kind: kind.value })}`,
 )
 const { data, loading, error, load } = useCreatorQuery<RewardPage>(url, (value) => value.rewards, 6)
 const selected = ref<ManagedReward | null>(null),
@@ -41,10 +39,6 @@ const tabs = [
   { id: 'REJECTED', label: '未通过' },
 ]
 let alive = true
-function searchRewards() {
-  if (keyword.value === search.value.trim()) void load(1)
-  else keyword.value = search.value.trim()
-}
 function open(item: ManagedReward) {
   selected.value = item
   disputing.value = false
@@ -136,17 +130,6 @@ onBeforeUnmount(() => (alive = false))
             <option value="ARRIVAL_REWARD">到场奖励</option>
             <option value="DEAL_REWARD">独立成交奖励</option>
           </select>
-          <form class="cm-search" @submit.prevent="searchRewards">
-            <button aria-label="搜索收益"><OutlineIcon name="search" :size="17" /></button
-            ><input
-              v-model="search"
-              type="search"
-              maxlength="100"
-              aria-label="搜索房源、奖励或预约编号"
-              placeholder="搜索房源、编号"
-              @search="searchRewards"
-            />
-          </form>
         </div>
       </div>
       <div class="cm-table-wrap">

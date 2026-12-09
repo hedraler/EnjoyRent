@@ -6,7 +6,6 @@ import DiscoverySidebar from './components/DiscoverySidebar.vue'
 import { refreshUnread, unreadWorkspace } from './unread'
 import { workspaceOf } from './chat-workspace'
 import { ConversationSocket } from './conversations'
-import DiscoverySearch from './components/DiscoverySearch.vue'
 import { useAppTheme } from './theme'
 useAppTheme()
 const router = useRouter()
@@ -14,19 +13,8 @@ const route = useRoute()
 const isDiscovery = computed(() => route.path === '/' || route.path === '/find')
 const isNotifications = computed(() => route.path === '/notifications')
 const isMessages = computed(() => route.path.endsWith('/messages'))
-const isPostEditor = computed(() => route.name === 'post-compose')
-const isOwnerApplication = computed(() => route.path === '/owner-application')
-const isCreatorApplication = computed(() => route.path === '/creator-application')
 const isUnitDetail = computed(() => route.name === 'unit-detail')
 const isOrders = computed(() => route.path === '/orders')
-const compactSidebar = computed(
-  () =>
-    isPostEditor.value ||
-    route.path === '/find' ||
-    isOwnerApplication.value ||
-    isCreatorApplication.value ||
-    isOrders.value,
-)
 const viewKey = computed(() => {
   if (isOrders.value) return route.path
   if (route.path === '/service') return `/service:${route.query.tab ?? 'notifications'}`
@@ -35,7 +23,6 @@ const viewKey = computed(() => {
 const workspace = computed(() =>
   route.meta.creatorWorkspace ? 'creator' : route.meta.ownerWorkspace ? 'owner' : '',
 )
-const searchForm = ref({ city: '', q: '' })
 watch(
   () => [route.fullPath, user.value?.id],
   () => {
@@ -53,10 +40,13 @@ watch(
         state: () => {},
         ready: () => {
           void refreshUnread()
+          window.dispatchEvent(new Event('business-inbox-updated'))
         },
         error: () => {},
-        event: () => {
+        event: (event) => {
           void refreshUnread()
+          if (event.type === 'INBOX_UPDATED' || event.type === 'SYNC_REQUIRED')
+            window.dispatchEvent(new Event('business-inbox-updated'))
         },
       },
       workspaceOf(route),
@@ -87,34 +77,12 @@ async function leave() {
 }
 </script>
 <template>
-  <DiscoverySidebar
-    v-if="!workspace && !isUnitDetail"
-    :class="{ 'orders-sidebar': isOrders }"
-    :busy="busy"
-    :compact="compactSidebar"
-    @leave="leave"
-  />
+  <DiscoverySidebar v-if="!workspace && !isUnitDetail" :busy="busy" @leave="leave" />
   <div v-if="error" role="alert" class="alert global-alert discovery-alert">
     {{ error }} <button class="text-button" @click="error = ''">关闭</button>
   </div>
   <RouterView v-if="workspace" :key="`${workspace}:${user?.id ?? 'anonymous'}`" />
-  <div
-    v-else
-    class="workspace-shell"
-    :class="{ 'compact-shell': compactSidebar, 'unit-shell': isUnitDetail }"
-  >
-    <DiscoverySearch
-      v-if="
-        !isDiscovery &&
-        !isMessages &&
-        !isPostEditor &&
-        !isOwnerApplication &&
-        !isCreatorApplication &&
-        !isUnitDetail &&
-        !isOrders
-      "
-      v-model="searchForm"
-    />
+  <div v-else class="workspace-shell" :class="{ 'unit-shell': isUnitDetail }">
     <main
       id="main"
       class="workspace-main"

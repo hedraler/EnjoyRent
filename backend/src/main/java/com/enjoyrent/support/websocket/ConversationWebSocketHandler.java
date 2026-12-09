@@ -187,6 +187,13 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
     /** 仅在业务事务提交后安排定向推送，队列满时关闭相关连接以触发数据库补查。 */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void afterCommit(ConversationChanged change) {
+        if (!distributedChat) enqueue(change);
+    }
+
+    @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
+    private boolean distributedChat;
+
+    public void enqueue(ConversationChanged change) {
         try {
             conversationPushExecutor.execute(() -> deliver(change));
         } catch (RejectedExecutionException exception) {
@@ -198,7 +205,7 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
     /** 向两位参与人的全部在线连接推送，失效登录不能接收私密消息。 */
     private void deliver(ConversationChanged change) {
         Event event = new Event(change.type(),
-                change.requestId(), change.conversationId(), change.message());
+                change.requestId(), "INBOX_UPDATED".equals(change.type()) ? null : change.conversationId(), change.message());
         for (Connection connection : connections.values()) {
             if (participant(connection, change) && valid(connection)) {
                 write(connection, ApiResponse.success(event));
@@ -206,9 +213,17 @@ public class ConversationWebSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    /** Redis 重新订阅后，客户端从各自身份的历史补齐短暂断线期间的事件。 */
+    public void resync() {
+        for (Connection c : connections.values()) {
+            if (c.userId>0) write(c,ApiResponse.success(new Event("SYNC_REQUIRED",null,null,null)));
+        }
+    }
+
     /** 判断已鉴权连接是否属于数据库确定的会话参与人。 */
     private boolean participant(Connection connection, ConversationChanged change) {
         return connection.userId > 0
+                && !("INBOX_UPDATED".equals(change.type()) && "CREATOR".equals(connection.workspace))
                 && ((connection.userId == change.firstUserId() && connection.scope == change.firstScope()) || (connection.userId == change.secondUserId() && connection.scope == change.secondScope()));
     }
 

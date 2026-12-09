@@ -5,8 +5,7 @@ import { hasRole, user } from '../api'
 import { unread } from '../unread'
 import OutlineIcon from './OutlineIcon.vue'
 import ThemeSwitch from './ThemeSwitch.vue'
-import UserAvatar from './UserAvatar.vue'
-defineProps<{ busy: boolean; compact?: boolean }>()
+defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ leave: [] }>()
 const route = useRoute()
 const open = ref<'mine' | 'more' | null>(null)
@@ -17,7 +16,7 @@ const position = ref({ left: '220px', top: '200px' })
 let timer: ReturnType<typeof setTimeout> | undefined
 const personal = computed(
   () =>
-    route.path.startsWith('/me') || route.path.startsWith('/favorites') || route.path.startsWith('/orders'),
+    route.path === '/me' || route.path === '/me/coupons' || route.path === '/favorites' || route.path === '/orders',
 )
 /** 指针跨越触发项和浮层时保留菜单。 */
 function leave() {
@@ -108,7 +107,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <aside class="discovery-sidebar" :class="{ 'compact-sidebar': compact }">
+  <aside class="discovery-sidebar">
     <RouterLink to="/" class="discovery-brand" aria-label="享租客首页"
       >享租客<span class="brand-dot"></span
     ></RouterLink>
@@ -160,17 +159,14 @@ onBeforeUnmount(() => {
       </button>
     </nav>
     <div class="discovery-sidebar-bottom">
-      <RouterLink v-if="!user" to="/login" class="discovery-login">登录 / 注册</RouterLink>
-      <span v-else class="sidebar-account-name">
-        <UserAvatar v-if="compact" :user-id="user.id" :name="user.username" :linked="false" />
-        <span>{{ user.username }}</span>
-      </span>
+      <RouterLink v-if="!user" to="/login" class="discovery-login" aria-label="登录 / 注册">登录<span> / 注册</span></RouterLink>
+      <span v-else class="sidebar-account-name">{{ user.username }}</span>
       <button
         ref="more"
         class="discovery-nav-item sidebar-disclosure sidebar-more"
         :class="{
           'is-current':
-            open === 'more' || route.path.startsWith('/creator') || route.path.startsWith('/owner'),
+            open === 'more' || route.path === '/me/profile' || route.path.startsWith('/creator') || route.path.startsWith('/owner'),
         }"
         aria-label="更多"
         :aria-expanded="open === 'more'"
@@ -182,7 +178,7 @@ onBeforeUnmount(() => {
         <OutlineIcon name="more" /><span>更多</span>
       </button>
       <ThemeSwitch show-label />
-      <p v-if="!compact" class="discovery-copyright">享租客 · 让每一次租住都有温度</p>
+      <p class="discovery-copyright">享租客 · 让每一次租住都有温度</p>
     </div>
     <Teleport to="body">
       <nav
@@ -199,7 +195,8 @@ onBeforeUnmount(() => {
         <template v-if="open === 'mine'"
           ><RouterLink to="/me"><OutlineIcon name="user" :size="19" />我的主页</RouterLink
           ><RouterLink to="/favorites"><OutlineIcon name="star" :size="19" />我的收藏</RouterLink
-          ><RouterLink to="/orders"><OutlineIcon name="calendar" :size="19" />我的订单</RouterLink></template
+          ><RouterLink to="/orders"><OutlineIcon name="calendar" :size="19" />我的订单</RouterLink
+          ><RouterLink to="/me/coupons"><OutlineIcon name="ticket" :size="19" />我的优惠券</RouterLink></template
         >
         <template v-else
           ><RouterLink
@@ -215,8 +212,7 @@ onBeforeUnmount(() => {
             ><OutlineIcon name="building" :size="19" />房东认证</RouterLink
           >
           <hr />
-          <RouterLink to="/me/settings">个人设置</RouterLink
-          ><RouterLink to="/service?tab=cases">帮助与申诉</RouterLink
+          <RouterLink to="/me/profile">个人资料</RouterLink
           ><button v-if="user" :disabled="busy" @click="leave">退出登录</button></template
         >
       </nav>

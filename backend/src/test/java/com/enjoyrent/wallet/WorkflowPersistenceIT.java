@@ -267,6 +267,43 @@ public class WorkflowPersistenceIT {
         assertThat(discovery.find("","","",marker,"",null,null,1,12,tenant).items()).isEmpty();
     }
 
+    @Test void unitPostsPageOnlyPublicPostsForThisRoom() {
+        long sibling = insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'ROOM_B')", property);
+        snapshot(List.of(unit, sibling));
+        long first = post(unit, 2000, 0, creator);
+        var original = promotion.detail(first);
+        var second = promotion.publish(new PostInput("再看这间房", "从窗边能看到花园。", List.of(),
+                original.cooperationId()), creator);
+        var hidden = promotion.publish(new PostInput("下架帖", "正文", List.of(), original.cooperationId()), creator);
+        promotion.hide(hidden.id(), new Hide(hidden.version(), "下架"), creator);
+        promotion.publish(new PostInput("附近生活", "正文", List.of(), null, "浙江省", "杭州", "西湖区"), tenant);
+        long other = post(sibling, 2000, 0, creator);
+        jdbc.update("UPDATE cooperation SET status='REVOKED' WHERE id=?", original.cooperationId());
+        jdbc.update("UPDATE community_post SET created_at=? WHERE id IN (?,?)",
+                Timestamp.from(Instant.now()), first, second.id());
+
+        var page = discovery.unitPosts(property, unit, 1, 1);
+        assertThat(page.total()).isEqualTo(2);
+        assertThat(page.items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(second.id());
+            assertThat(item.coverFileId()).isEqualTo(second.photoFileIds().getFirst());
+            assertThat(item.excerpt()).isEqualTo(second.body());
+            assertThat(item.authorUsername()).isEqualTo(original.authorUsername());
+        });
+        assertThat(discovery.unitPosts(property, unit, 2, 1).items()).singleElement().satisfies(item -> {
+            assertThat(item.id()).isEqualTo(first);
+            assertThat(item.coverFileId()).isEqualTo(original.photoFileIds().getFirst());
+        });
+        assertThat(discovery.unitPosts(property, sibling, 1, 6).items())
+                .extracting(UnitPostSummary::id).containsExactly(other);
+        status(400, () -> discovery.unitPosts(property, unit, 0, 6));
+        status(404, () -> discovery.unitPosts(property, Long.MAX_VALUE, 1, 6));
+        snapshot(List.of(sibling));
+        status(404, () -> discovery.unitPosts(property, unit, 1, 6));
+        jdbc.update("UPDATE rental_property SET published=FALSE WHERE id=?", property);
+        status(404, () -> discovery.unitPosts(property, sibling, 1, 6));
+    }
+
     /** 同房两个分间各自推广时，月租边界、结果计数和列表面积均落在所选单元上。 */
     @Test
     void discoveryMatchesRentAndAreaToThePromotedRoom() {
@@ -302,9 +339,11 @@ public class WorkflowPersistenceIT {
         long id=post(unit,2000,0,creator),coop=promotion.detail(id).cooperationId();
         long second=promotion.publish(new PostInput("另一篇推广","正文",List.of(publicPhoto(creator)),coop),creator).id();
         discovery.viewPost(id,tenant);discovery.viewPost(id,tenant);
-        assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==id).findFirst().orElseThrow().authorUsername()).isEqualTo(jdbc.queryForObject("SELECT username FROM app_user WHERE id=?",String.class,creator.userId()));
-        assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==id).findFirst().orElseThrow().postViewed()).isTrue();
-        assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==id).findFirst().orElseThrow().propertyViewed()).isFalse();
+        assertThat(discovery.home("",1,50,tenant).items()).filteredOn(p->p.id()==id).singleElement().satisfies(p->{
+            assertThat(p.authorUsername()).isEqualTo(jdbc.queryForObject("SELECT username FROM app_user WHERE id=?",String.class,creator.userId()));
+            assertThat(p.postViewed()).isTrue();
+            assertThat(p.propertyViewed()).isFalse();
+        });
         discovery.viewProperty(property,tenant);discovery.viewProperty(property,tenant);
         assertThat(discovery.home("",1,50,tenant).items().stream().filter(p->p.id()==second).findFirst().orElseThrow().propertyViewed()).isTrue();
         assertThat(discovery.home("",1,50,creator).items()).allMatch(p->!p.propertyViewed() && !p.postViewed());
@@ -699,7 +738,7 @@ public class WorkflowPersistenceIT {
     private void status(int code,org.assertj.core.api.ThrowableAssert.ThrowingCallable call){assertThatThrownBy(call).isInstanceOfSatisfying(ResponseStatusException.class,e->assertThat(e.getStatusCode().value()).isEqualTo(code));}
 
     /** 纯数据库工作流测试配置，复用资金组件并增加领域服务与真实文件映射。 */
-    @org.springframework.boot.test.context.TestConfiguration @Import({BusinessStore.class,com.enjoyrent.support.UserHubService.class,com.enjoyrent.promotion.PromotionMapperTestConfiguration.class,CooperationService.class,CommunityPostService.class,CreatorWorkspaceService.class,CreatorManagementService.class,PromotionSourceService.class,PromotionContextService.class,PromotionEventService.class,DiscoveryService.class,PromotionService.class,FileReferenceValidator.class,DepositService.class,BookingService.class,LeaseService.class,RewardService.class,com.enjoyrent.booking.service.ContractService.class,com.enjoyrent.booking.service.RentService.class,com.enjoyrent.support.SupportService.class,com.enjoyrent.catalog.service.PropertyService.class,com.enjoyrent.catalog.PropertyDirectCacheTestConfig.class,com.enjoyrent.owner.service.ReviewAuditService.class})
+    @org.springframework.boot.test.context.TestConfiguration @Import({BusinessStore.class,com.enjoyrent.support.UserHubService.class,com.enjoyrent.promotion.PromotionMapperTestConfiguration.class,CooperationService.class,CommunityPostService.class,CreatorWorkspaceService.class,CreatorManagementService.class,PromotionSourceService.class,PromotionContextService.class,PromotionEventService.class,DiscoveryService.class,com.enjoyrent.promotion.ranking.HomeRankQuery.class,PromotionService.class,FileReferenceValidator.class,DepositService.class,BookingService.class,LeaseService.class,RewardService.class,com.enjoyrent.booking.service.ContractService.class,com.enjoyrent.booking.service.RentService.class,com.enjoyrent.support.SupportService.class,com.enjoyrent.catalog.service.PropertyService.class,com.enjoyrent.catalog.PropertyDirectCacheTestConfig.class,com.enjoyrent.owner.service.ReviewAuditService.class})
     public static class Config extends WalletPersistenceIT.Config {
         /** 创建装入全部正式增量SQL的独立测试库。 */
         @Override @Bean(destroyMethod="close") WalletTestDatabase database() throws Exception{return new WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","create_promotion_tables.sql","create_discovery_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql","create_property_post_tables.sql","create_social_notification_tables.sql","create_post_comment_tables.sql","create_post_share_tables.sql");}
@@ -724,6 +763,7 @@ public class WorkflowPersistenceIT {
             return new com.enjoyrent.booking.mq.BookingOutbox(jdbc);
         }
         /** 为领域查询和发件箱使用同一个事务数据源。 */
+        @Bean org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate namedJdbc(JdbcTemplate jdbc){return new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc);}
         @Bean JdbcTemplate jdbc(DataSource source){return new JdbcTemplate(source);}
     }
 }

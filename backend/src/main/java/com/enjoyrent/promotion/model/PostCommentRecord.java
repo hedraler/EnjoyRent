@@ -19,6 +19,7 @@ public class PostCommentRecord {
     private String username;
     private String displayName;
     private String bio;
+    private Long avatarFileId;
     private String replyToUsername;
     private Boolean deleted;
     private Boolean liked;

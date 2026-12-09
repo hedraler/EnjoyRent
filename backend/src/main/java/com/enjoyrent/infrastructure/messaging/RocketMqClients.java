@@ -34,7 +34,7 @@ import tools.jackson.databind.ObjectMapper;
 @Component
 @RequiredArgsConstructor
 @Slf4j
-@ConditionalOnExpression("${app.booking.mq-enabled:false} or ${app.cache.property-events.enabled:false} or ${app.phase3.enabled:false}")
+@ConditionalOnExpression("${app.booking.mq-enabled:false} or ${app.cache.property-events.enabled:false} or ${app.phase3.enabled:false} or ${app.phase4.enabled:false}")
 public class RocketMqClients {
     private final ObjectProvider<RocketSubscription> subscriptions;
     private final ApplicationEventPublisher events;

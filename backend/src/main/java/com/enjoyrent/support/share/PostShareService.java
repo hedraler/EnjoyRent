@@ -24,6 +24,8 @@ public class PostShareService {
     private final BusinessStore db;
     private final ObjectMapper json;
     private final ApplicationEventPublisher events;
+    @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
+    private boolean distributedChat;
     private static final String CHATS = """
             FROM conversation c JOIN app_user u ON u.id=IF(c.user_low=?,c.user_high,c.user_low)
             LEFT JOIN user_profile p ON p.user_id=u.id
@@ -102,7 +104,8 @@ public class PostShareService {
         long id=db.insert("INSERT INTO consultation_message(conversation_id,sender_user_id,body,request_id) VALUES(?,?,?,?)",
                 conversation,actor.userId(),body,request.toString());
         if(note==null)db.update("INSERT INTO message_post_share(message_id,post_id) VALUES(?,?)",id,postId);
-        db.insert("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'收到新的私信消息','CONVERSATION',?)",recipient,conversation);
+        if (!distributedChat)
+            db.insert("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'收到新的私信消息','CONVERSATION',?)",recipient,conversation);
         Row row=db.one("SELECT created_at FROM consultation_message WHERE id=?",id);
         Message message=new Message(id,actor.userId(),body,row.time("created_at"),note==null?"POST_SHARE":"TEXT",
                 note==null?PostShareCards.read(db,json,postId):null);

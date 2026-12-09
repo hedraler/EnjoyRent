@@ -3,9 +3,10 @@ import { user } from './api'
 import { chatRequest, type ChatWorkspace } from './chat-workspace'
 let activeWorkspace: ChatWorkspace = 'PERSONAL'
 export function unreadWorkspace(workspace: ChatWorkspace) {
-  if ((workspace === 'OWNER') !== (activeWorkspace === 'OWNER')) {
+  if (workspace !== activeWorkspace) {
     generation++
-    unread.messages = 0
+    unread.notifications = 0
+    if ((workspace === 'OWNER') !== (activeWorkspace === 'OWNER')) unread.messages = 0
   }
   activeWorkspace = workspace
 }
@@ -40,9 +41,9 @@ export async function refreshUnread() {
   }
 }
 /** 只在后端确认本人参与的会话后刷新角标。 */
-export async function readConversation(id: number, workspace: ChatWorkspace = activeWorkspace) {
+export async function readConversation(id: number, workspace: ChatWorkspace = activeWorkspace, throughMessageId?: number) {
   try {
-    await chatRequest(workspace, `/api/me/conversations/${id}/read`, {})
+    await chatRequest(workspace, `/api/me/conversations/${id}/read`, { throughMessageId })
     await refreshUnread()
   } catch {
     /* 不干扰发送和草稿。 */

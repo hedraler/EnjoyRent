@@ -120,6 +120,7 @@ function selectDay(value: number) {
             ><OutlineIcon name="next" :size="16" />
           </button>
           <p v-if="!data.pendingOffers && !data.pendingVisits" class="ow-empty">当前待办已处理完。</p>
+          <p v-if="data.bills" class="ow-empty">待收租金 {{ data.bills.pendingCount }} 期，合计 {{ amount(data.bills.pendingFen) }}</p>
         </section>
         <section class="ow-schedule ow-panel" :aria-busy="loading">
           <div class="ow-section-head">

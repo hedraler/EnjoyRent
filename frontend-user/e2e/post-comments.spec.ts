@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { mockConversationSocket } from './conversation-fixture'
 const author = { userId: 9, username: 'room_author', displayName: '分享日常', bio: '记录租住生活。' }
 const reader = { userId: 2, username: 'window_reader', displayName: '窗边的人', bio: '喜欢阳光。' }
 const viewer = { id: 42, username: 'current_reader', roles: ['TENANT'] }
@@ -36,6 +37,7 @@ const property = {
   history: [],
 }
 async function fixture(page: Page, { login = true, failSend = false, failPage = false } = {}) {
+  await mockConversationSocket(page, viewer.id)
   if (login)
     await page.addInitScript(
       (person) =>

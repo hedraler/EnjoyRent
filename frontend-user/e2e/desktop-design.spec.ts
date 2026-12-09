@@ -173,6 +173,13 @@ async function fixture(
       owner: { userId: 42, displayName: '西湖小筑', username: 'xihu_owner', bio: '' },
       likeCount: 0, favoriteCount: 0, commentCount: 0, liked: false, favorited: false,
     })
+    if (/^\/api\/properties\/7\/units\/\d+\/posts$/.test(path)) {
+      const items = path.includes('/101/') ? [{
+        id: post.id, title: post.title, excerpt: post.body, authorUsername: '阳光看房记',
+        createdAt: time, coverFileId: post.photoFileIds[0],
+      }] : []
+      return send({ items, page: 1, size: 6, total: items.length })
+    }
     if (path.startsWith('/api/properties/7/units/')) {
       const unit = property.units.find(u => u.id === Number(path.split('/').at(-1)))
       if (!unit) return send(null, 404)
@@ -215,6 +222,7 @@ async function fixture(
         },
       ])
     if (path === '/api/posts' || path === '/api/favorites') return list([post])
+    if (path === '/api/posts/5') return send(post)
     if (path === '/api/cooperations') return list([coop])
     if (path === '/api/owner/workspace/offers' || path === '/api/owner/workspace/offers/3') {
       const row = {quote:{...coop, feePerMille:6, expiresAt:new Date(Date.now()+86400000).toISOString()},createdAt:time,creator:'阳光看房记',
@@ -318,6 +326,87 @@ async function screenshot(page: Page, name: string) {
 }
 
 test.describe('批次一：详情与登录', () => {
+  test('关联帖子随房间切换，访客在原位置打开和关闭帖子浮窗', async ({ page }) => {
+    const calls = await fixture(page, { login: false })
+    await page.goto('/homes/7?unitId=101')
+    const related = page.getByRole('region', { name: '关联帖子' })
+    const trigger = related.getByRole('button', { name: `阅读帖子：${post.title}` })
+    await expect(trigger).toContainText('阳光看房记')
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')
+    await page.getByRole('link', { name: '查看详情：安静次卧' }).click()
+    await expect(related).toContainText('这个出租单元暂时没有公开的关联帖子')
+    await expect(trigger).toHaveCount(0)
+    await page.getByRole('link', { name: '查看详情：朝南主卧' }).click()
+    await trigger.scrollIntoViewIfNeeded()
+    const scroll = await page.evaluate(() => window.scrollY)
+    const dialog = page.getByRole('dialog', { name: '帖子详情' })
+    await trigger.click()
+    await expect(dialog.getByRole('heading', { level: 1, name: post.title })).toBeVisible()
+    await expect(page).toHaveURL('/homes/7?unitId=101')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(trigger).toBeFocused()
+    expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+    await trigger.press('Enter')
+    await dialog.getByRole('button', { name: '关闭帖子详情' }).click()
+    await expect(trigger).toBeFocused()
+    await expect(page).toHaveURL('/homes/7?unitId=101')
+    expect(calls.some(call => call.path.endsWith('/touch'))).toBe(false)
+  })
+
+  test('在帖子浮窗主动查看当前房间后收起浮窗', async ({ page }) => {
+    const calls = await fixture(page)
+    await page.goto('/homes/7?unitId=101')
+    await page.getByRole('button', { name: `阅读帖子：${post.title}` }).click()
+    const dialog = page.getByRole('dialog', { name: '帖子详情' })
+    const viewUnit = dialog.getByRole('button', { name: '查看关联好房' })
+    await expect(viewUnit).toBeVisible()
+    expect(calls.filter(call => call.path.endsWith('/touch'))).toHaveLength(0)
+    await viewUnit.click()
+    await expect(dialog).toHaveCount(0)
+    await expect(page).toHaveURL('/homes/7?unitId=101')
+    expect(calls.filter(call => call.path === '/api/posts/5/touch')).toHaveLength(1)
+  })
+
+  test('关联帖子翻页出错时可在原页重试，手机上仍可预约房间', async ({ page }) => {
+    await fixture(page, { login: false })
+    await page.setViewportSize({ width: 390, height: 844 })
+    let failed = false
+    await page.route('**/api/posts/7', route => route.fulfill({
+      json: { code: 0, data: { ...post, id: 7, title: '看房笔记 7', photoFileIds: [] } },
+    }))
+    await page.route('**/api/properties/7/units/101/posts?**', async route => {
+      const n = Number(new URL(route.request().url()).searchParams.get('page'))
+      if (n === 2 && !failed) {
+        failed = true
+        return route.fulfill({ status: 503, json: { code: 50301, message: '服务暂不可用' } })
+      }
+      const items = Array.from({ length: n === 1 ? 6 : 1 }, (_, i) => ({
+        id: 6 * (n - 1) + i + 1, title: `看房笔记 ${6 * (n - 1) + i + 1}`, excerpt: '窗边的采光记录。',
+        authorUsername: '阳光看房记', createdAt: time, coverFileId: null,
+      }))
+      return route.fulfill({ json: { code: 0, data: { items, total: 7, page: n, size: 6 } } })
+    })
+    await page.goto('/homes/7?unitId=101')
+    const related = page.getByRole('region', { name: '关联帖子' })
+    const readers = related.getByRole('button', { name: /^阅读帖子：/ })
+    await expect(readers).toHaveCount(6)
+    await related.getByRole('button', { name: '下一页' }).click()
+    await expect(related.getByRole('alert')).toContainText('关联帖子加载失败')
+    await expect(page.getByRole('link', { name: '预约这间房' })).toHaveAttribute('href', /unitId=101/)
+    await related.getByRole('button', { name: '重新加载帖子' }).click()
+    await expect(readers).toHaveCount(1)
+    await readers.click()
+    const dialog = page.getByRole('dialog', { name: '帖子详情' })
+    await expect(dialog.getByRole('heading', { level: 1, name: '看房笔记 7' })).toBeVisible()
+    await expect(dialog.getByRole('button', { name: '关闭帖子详情' })).toBeInViewport()
+    await dialog.getByRole('button', { name: '关闭帖子详情' }).click()
+    await expect(related).toContainText('第 2 页')
+    await expect(readers).toBeFocused()
+    await expect(page).toHaveURL('/homes/7?unitId=101')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+
   test('详情图片切换与已出租房间的预约状态', async ({ page }) => {
     await fixture(page, { login: false })
     await page.goto('/homes/7')

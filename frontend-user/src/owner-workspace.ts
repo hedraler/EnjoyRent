@@ -40,6 +40,7 @@ export interface OwnerOverview {
   nextVisit: OwnerVisit | null
   schedule: Page<OwnerVisit>
   pendingVisits: number
+  bills?: { pendingCount: number; pendingFen: number } | null
   firstRequest: OwnerVisit | null
   pendingOffers: number
   firstOffer: OwnerOffer | null

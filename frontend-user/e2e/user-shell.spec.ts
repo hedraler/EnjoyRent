@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { mockConversationSocket } from './conversation-fixture'
 const person = { id: 42, username: '小林同学', roles: ['TENANT'] }
 const time = '2026-11-24T08:00:00Z'
 const postItem = {
@@ -32,9 +33,12 @@ const home = {
   revisionNumber: 1,
 }
 async function fixture(page: Page, roles = ['TENANT']) {
+  await mockConversationSocket(page, person.id)
   const viewer = { ...person, roles },
     writes: { path: string; body: any; method: string }[] = [],
     queries: URL[] = []
+  const profile = { userId: person.id, username: person.username, displayName: '小林同学', bio: '喜欢有阳光的日常。',
+    avatarFileId: null, email: null, contact: null, joinedOn: '2024-04-18', membershipYears: 2 }
   await page.addInitScript(
     (user) =>
       localStorage.setItem(
@@ -73,6 +77,7 @@ async function fixture(page: Page, roles = ['TENANT']) {
         sampleTitle: req.postDataJSON().draftTitle, sampleBody: req.postDataJSON().draftBody,
       } : null)
     if (path === '/api/me/unread-counts') return send({ notifications: 3, messages: 2 })
+    if (path === '/api/me/business-notices') return send({ items: [], page: 1, size: 10, total: 0, unreadTotal: 0 })
     if (path === '/api/posts')
       return req.method() === 'POST'
         ? send(postItem)
@@ -109,7 +114,10 @@ async function fixture(page: Page, roles = ['TENANT']) {
           liked: false,
         },
       ])
-    if (path === '/api/profile') return send({ displayName: '小林同学', bio: '喜欢有阳光的日常。' })
+    if (path === '/api/profile') {
+      if (req.method() === 'PUT') Object.assign(profile, req.postDataJSON())
+      return send(profile)
+    }
     if (path === '/api/favorites') return list([postItem])
     if (path === '/api/me/favorite-properties') return list([home])
     if (path === '/api/properties') return list([home])
@@ -189,7 +197,39 @@ test('夜间模式跟随系统，手动选择在刷新和其他标签页生效',
   await expect(toggle).not.toBeChecked()
 })
 
-test('夜间模式覆盖帖子弹窗、紧凑侧栏和两个角色工作台', async ({ page }) => {
+for (const width of [1440, 1180]) {
+  test(`租客侧栏在 ${width}px 下切换找房、发帖与首页时保持布局`, async ({ page }) => {
+    await fixture(page)
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/')
+    const sidebar = page.locator('.discovery-sidebar')
+    const nav = sidebar.getByRole('navigation', { name: '主导航' })
+    await expect(sidebar.getByLabel('3条未读通知')).toBeVisible()
+    const layout = () =>
+      sidebar.evaluate((el) => {
+        const items = el.querySelectorAll('.discovery-brand, .discovery-nav-item, .sidebar-account-name, .theme-switch')
+        return [el, ...items].map((item) => {
+          const { x, y, width, height } = item.getBoundingClientRect()
+          return { x, y, width, height }
+        })
+      })
+    const home = await layout()
+    const active = nav.locator('.is-current')
+    const activeColor = await active.evaluate((el) => getComputedStyle(el).backgroundColor)
+    for (const [name, path] of [['找房', '/find'], ['发布帖子', '/posts/new'], ['首页', '/']] as const) {
+      await nav.getByRole('link', { name, exact: true }).click()
+      await expect(page).toHaveURL(path)
+      await expect(active).toHaveAttribute('aria-current', 'page')
+      await expect(active).toHaveAccessibleName(name)
+      await expect(active).toHaveCSS('background-color', activeColor)
+      await expect(sidebar).toHaveCSS('position', 'fixed')
+      expect(await layout()).toEqual(home)
+      expect((await page.locator('main').boundingBox())?.x).toBe(home[0]!.width)
+    }
+  })
+}
+
+test('夜间模式覆盖帖子弹窗、租客侧栏和两个角色工作台', async ({ page }) => {
   await fixture(page, ['TENANT', 'OWNER', 'CREATOR'])
   await page.emulateMedia({ colorScheme: 'light' })
   await page.goto('/')
@@ -204,7 +244,7 @@ test('夜间模式覆盖帖子弹窗、紧凑侧栏和两个角色工作台', as
   await expect(dialog).toHaveCSS('color-scheme', 'dark')
   await dialog.getByRole('button', { name: '关闭帖子详情' }).click()
   await page.getByRole('link', { name: '找房', exact: true }).click()
-  await expect(page.locator('.compact-sidebar').getByRole('switch')).toBeChecked()
+  await expect(page.locator('.discovery-sidebar').getByRole('switch')).toBeChecked()
 
   await page.goto('/creator/cooperations')
   await expect(page.locator('.cw-topbar').getByRole('switch')).toBeChecked()
@@ -260,6 +300,41 @@ test('我的悬浮到浮层不消失，Escape回到触发项，更多固定在�
   await page.screenshot({ path: '../docs/designs/enjoy-rent-user-more-desktop.png', animations: 'disabled' })
   await page.getByRole('heading', { name: '发现生活里的好去处' }).click()
   await expect(popup).toHaveCount(0)
+})
+test('更多打开独立个人资料，旧设置地址可用，已移除的申诉入口不再加载工单', async ({ page }) => {
+  const { writes, queries } = await fixture(page)
+  await page.goto('/me')
+  await page.getByRole('button', { name: '更多', exact: true }).hover()
+  const more = page.getByRole('navigation', { name: '更多菜单' })
+  await expect(more.getByText('帮助与申诉')).toHaveCount(0)
+  await more.getByRole('link', { name: '个人资料' }).click()
+  await expect(page).toHaveURL(/\/me\/profile$/)
+  const name = page.getByRole('textbox', { name: '展示名称', exact: true })
+  const bio = page.getByLabel('个人简介', { exact: true })
+  const save = page.getByRole('button', { name: '保存修改' })
+  await expect(name).toHaveValue('小林同学')
+  await name.fill('🌿'.repeat(41))
+  await expect(name).toHaveValue('🌿'.repeat(40))
+  await bio.fill('🌿'.repeat(501))
+  await expect(bio).toHaveValue('🌿'.repeat(500))
+  await name.fill('   ')
+  await expect(save).toBeDisabled()
+  await name.fill(' 新的展示名 ')
+  await bio.fill('')
+  await save.click()
+  await expect(page.getByRole('status')).toHaveText('个人资料已保存')
+  expect(writes.find(item => item.path === '/api/profile')).toMatchObject({
+    method: 'PUT', body: { displayName: '新的展示名', bio: '' },
+  })
+  await page.goto('/me/settings')
+  await expect(page).toHaveURL(/\/me\/profile$/)
+  await page.goto('/service?tab=profile')
+  await expect(page).toHaveURL(/\/me\/profile$/)
+  await expect(name).toHaveValue('新的展示名')
+  await page.goto('/service?tab=cases&subjectType=INTENT&subjectId=42')
+  await expect(page).toHaveURL(/\/service$/)
+  await expect(page.getByRole('heading', { name: '业务通知', exact: true })).toBeVisible()
+  expect(queries.some(url => url.pathname === '/api/support-cases')).toBe(false)
 })
 test('普通用户可以发布管理帖子，房东管理入口及直接访问仍受限制', async ({ page }) => {
   const api = await fixture(page)

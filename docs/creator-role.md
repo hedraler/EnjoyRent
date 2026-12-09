@@ -23,7 +23,7 @@
 用户在 `/creator-application` 填写创作署名，可选填个人简介。提交时须选用一份样稿，并主动同意仅推广获授权房源、不得代收租金或向租客收取看房费、核验后独立结算的规则。
 
 - `GET /api/me/creator-enrollment` 返回本人的最新申请，首次申请前返回 `data: null`。署名可从账号昵称预填并修改。
-- `GET /api/me/creator-enrollment/posts?q=&page=1&size=10` 按标题搜索本人已发布的普通帖，供申请人预览和单选。
+- 选帖弹窗用 `GET /api/me/creator-enrollment/posts?page=1&size=10` 分页读取本人已发布的普通帖，供申请人预览和单选。原接口的可选 `q` 参数保留。
 - `POST /api/me/creator-enrollment` 提交 `displayName`、可选的 `bio`、`agreeRules: true`、`sampleType` 和 `requestId`（UUID）。手写作品使用 `DRAFT`，正文 `draftBody` 必填、标题 `draftTitle` 选填，仅作审核材料。选择已有作品使用 `POST` 和 `postId`，服务端重新检查作者、公开状态及普通帖类型，保存投稿时的作品快照。先前保存的手写稿可随申请保存，供本人切回编辑。
 - 提交成功后状态为 `PENDING`，账号保留原角色。同一提交重试使用相同 UUID。管理员通过 `GET /api/admin/creator-applications` 读取队列，通过 `GET /api/admin/creator-applications/{id}` 阅读选中作品，调用 `POST /api/admin/creator-applications/{id}/review` 作出决定。管理员不能审核自己的申请。
 - 退回后状态为 `REJECTED`，申请人可查看原因、修改材料，重新确认规则并用新 UUID 提交。通过后状态为 `APPROVED`，在同一事务保存创作者档案并为申请人增加 `CREATOR`。之后的受保护请求从数据库读取最新角色。推广具体出租单元仍需另行获得对应房东授权。

@@ -149,6 +149,7 @@ function barStyle(b: RentBill) {
         <div class="ol-row">
           <span>预约款抵扣</span><strong>{{ credit ? '−' : '' }}{{ amount(credit) }}</strong>
         </div>
+          <div v-if="bill.status==='PAID' && bill.periodNo===1" class="ol-row"><span>优惠券抵扣</span><strong>{{ bill.couponDiscountFen ? '−' : '' }}{{ amount(bill.couponDiscountFen ?? 0) }}</strong></div>
       </div>
       <div class="ol-summary">
         <div class="ol-total">

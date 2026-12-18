@@ -31,16 +31,13 @@ class WalletLiveIT {
     @Autowired WalletLedgerService ledger;
     @Autowired PlatformTransactionManager transactions;
     @Autowired StringRedisTemplate redis;
+    @org.junit.jupiter.api.io.TempDir static java.nio.file.Path files;
 
     /** 为临时后端绑定独立认证命名空间，数据源由隔离数据库配置单独提供。 */
     @DynamicPropertySource
-    static void environment(DynamicPropertyRegistry registry){
-        registry.add("app.auth.redis-namespace",()->NAMESPACE);
-        registry.add("server.address",()->"127.0.0.1");
-        registry.add("app.booking.jobs-enabled",()->"false");
+    static void environment(DynamicPropertyRegistry registry) throws Exception {
+        com.enjoyrent.identity.IsolatedHttpEnvironment.configure(registry,files,NAMESPACE);
         registry.add("app.booking.mq-enabled",()->"false");
-        // Boot保留DataSourceProperties配置绑定，密码实际只由隔离测试库在内存提供。
-        registry.add("spring.datasource.password",()->"not-used-isolated-datasource");
     }
 
     /** 真实HTTP验证整数分入账、重复请求稳定、他人不可充值及确认、冻结释放随业务事务执行。 */

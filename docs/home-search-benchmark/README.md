@@ -45,10 +45,10 @@
 
 ## 复验
 
-测试会创建并清理随机命名的库，需使用专用测试实例及其建库权限。凭据使用项目测试夹具支持的 `MYSQL_ROOT_PASSWORD`。在仓库根目录、JDK 21 环境执行以下命令。
+先按[运行手册](../runbook.md#验证和演示)准备 JDK 21 和隔离测试环境。测试夹具从根目录 `.env` 读取 `MYSQL_TEST_USER` 与 `MYSQL_TEST_PASSWORD`，只在授权前缀下创建和清理随机库。在仓库根目录的 PowerShell 中复查，以下使用默认 MySQL 端口。
 
 ```powershell
-mvn -o -f backend/pom.xml '-Dtest=HomePostSearchHttpIT,HomeSearchTermsTest,HomeSearchPagingTest' '-Dtest.mysql.host=127.0.0.1' '-Dtest.mysql.port=13306' '-DargLine=-XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' test
+mvn.cmd -f backend/pom.xml '-Dtest=HomePostSearchHttpIT,HomeSearchTermsTest,HomeSearchPagingTest' '-Dtest.mysql.host=127.0.0.1' '-Dtest.mysql.port=13306' '-DargLine=-XX:ActiveProcessorCount=4 -Dfile.encoding=UTF-8' test
 ```
 
 输出在 `backend/target/home-search-comparison/`。回退到前一版全文查询时，保留 `HOME_SEARCH_FULLTEXT_ENABLED=true`，设置 `HOME_SEARCH_OPTIMIZED_ENABLED=false` 并重启对应实例。关闭全文开关会回退到整串模糊匹配。

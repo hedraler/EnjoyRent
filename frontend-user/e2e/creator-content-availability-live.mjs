@@ -52,7 +52,7 @@ try {
       .locator('.cm-cover img')
       .evaluateAll((images) => Promise.all(images.map((image) => image.decode())))
     await page.screenshot({
-      path: resolve('.local', `creator-content-availability-${viewport.width}.png`),
+      path: resolve('.local/it-browser', `creator-content-availability-${viewport.width}.png`),
       animations: 'disabled',
     })
   }

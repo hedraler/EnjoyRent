@@ -9,7 +9,8 @@ export interface BusinessNotice {
   id: number
   title: string
   intro: string
-  kind: 'BOOKING' | 'INTENT' | 'CONTRACT' | 'RENT_BILL' | 'WORKSPACE'
+  kind: 'BOOKING' | 'INTENT' | 'CONTRACT' | 'RENT_BILL' | 'WORKSPACE' | 'CASE'
+  caseId?: number | null
   workspace: string | null
   createdAt: string
   readAt: string | null

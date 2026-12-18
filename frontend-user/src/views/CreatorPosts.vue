@@ -61,7 +61,7 @@ async function hide() {
     <header class="cw-page-heading">
       <div>
         <h1>内容管理</h1>
-        <p>每一篇真实分享，都值得认真经营。</p>
+        <p>查看帖子互动、发布状态和房源授权。</p>
       </div>
       <RouterLink to="/creator/publish" class="cm-button primary"
         ><OutlineIcon name="plus" :size="16" />发布推广帖</RouterLink
@@ -160,10 +160,10 @@ async function hide() {
                   </div>
                 </div>
               </td>
-              <td>
+              <td data-label="关联房源" class="cm-related">
                 <template v-if="item.property">
-                  <p class="cm-cell-title" :title="item.property.title">
-                    {{ item.property.title }} · {{ item.property.unitName }}
+                  <p class="cm-cell-title" :title="`${item.property.title} · ${item.property.unitName}`">
+                    {{ item.property.title }} <span class="cm-unit-name">·&nbsp;{{ item.property.unitName }}</span>
                   </p>
                   <div class="cm-property-states">
                     <span v-if="item.property.available === false" class="cm-unit-status">
@@ -184,11 +184,11 @@ async function hide() {
                 </template>
                 <span v-else class="cm-muted">普通生活分享</span>
               </td>
-              <td class="cm-date">
+              <td data-label="发布时间" class="cm-date">
                 {{ dateOnly(item.post.createdAt)
                 }}<span class="cm-cell-sub">{{ clockOnly(item.post.createdAt) }}</span>
               </td>
-              <td>
+              <td data-label="发布状态">
                 <span class="cm-status" :class="statusTone(item.post.status)">{{
                   statusLabel(item.post.status)
                 }}</span>

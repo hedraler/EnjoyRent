@@ -113,36 +113,4 @@
   .coupon-stats {
     gap: 4px;
   }
-  .owner-app:has(.coupon-page) {
-    --rail: 0px;
-    padding-top: 0;
-  }
-  .owner-app:has(.coupon-page) .ow-topbar {
-    position: static;
-    flex-wrap: wrap;
-    height: auto;
-    padding: 10px 12px;
-  }
-  .owner-app:has(.coupon-page) .ow-rail {
-    position: static;
-    width: 100%;
-    padding: 6px 12px;
-    border: 0;
-  }
-  .owner-app:has(.coupon-page) .ow-rail nav {
-    display: flex;
-    overflow-x: auto;
-  }
-  .owner-app:has(.coupon-page) .ow-rail nav a {
-    flex: none;
-    margin: 0;
-    padding: 0 8px;
-  }
-  .owner-app:has(.coupon-page) :is(.ow-rail-foot, .ow-publish) {
-    display: none;
-  }
-  .owner-app:has(.coupon-page) .ow-canvas {
-    padding: 12px;
-    margin: 0;
-  }
 }

@@ -8,6 +8,8 @@ import com.enjoyrent.common.security.BusinessActor;
 import com.enjoyrent.infrastructure.file.service.FileReferenceValidator;
 import com.enjoyrent.promotion.PromotionMapperTestConfiguration;
 import com.enjoyrent.promotion.dto.PostCommentContracts.*;
+import com.enjoyrent.promotion.dto.PromotionContracts.Post;
+import com.enjoyrent.wallet.QueryBudget;
 import com.enjoyrent.wallet.WalletTestDatabase;
 
 import org.junit.jupiter.api.*;
@@ -47,6 +49,106 @@ class PostCommentPersistenceIT {
         other = user();
         postId = post(author.userId());
         otherPost = post(other.userId());
+    }
+
+    /** 同页混合普通帖和共享授权的推广帖，对照单篇详情，检验不同页长的实际查询次数与原有顺序。 */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 8})
+    void publicListsBatchCardsAndPreserveDetail(int size) {
+        String marker = UUID.randomUUID().toString();
+        long cooperation = activeCooperation();
+        jdbc.update("UPDATE community_post SET status='HIDDEN', title=? WHERE id=?", marker, postId);
+        List<Post> expected = new ArrayList<>();
+        for (int index = 0; index < 8; index++) {
+            long id = post(author.userId());
+            if (index % 2 == 0) {
+                jdbc.update("UPDATE community_post SET body=? WHERE id=?", "正文命中" + marker, id);
+                jdbc.update("INSERT INTO post_region(post_id, province, city, district) VALUES(?, '浙江省', '杭州市', ?)",
+                        id, "地区" + index);
+            } else {
+                jdbc.update("UPDATE community_post SET title=?, cooperation_id=? WHERE id=?",
+                        "标题命中" + marker, cooperation, id);
+            }
+            expected.addFirst(posts.detail(id));
+        }
+        assertThat(expected.getFirst().cardActive()).isTrue();
+        assertThat(expected.getFirst().photoFileIds()).containsExactly(772L);
+        var firstPage = expected.subList(0, size);
+        Assertions.assertAll(
+                () -> {
+                    var page = QueryBudget.read(jdbc, transactions, 3, () -> posts.browse(marker, 1, size));
+                    assertThat(page.total()).isEqualTo(8);
+                    assertThat(page.items()).isEqualTo(firstPage);
+                },
+                () -> {
+                    var page = QueryBudget.read(jdbc, transactions, 3, () -> posts.myPosts(author, 1, size));
+                    assertThat(page.total()).isEqualTo(9);
+                    assertThat(page.items()).isEqualTo(firstPage);
+                },
+                () -> {
+                    var page = QueryBudget.read(jdbc, transactions, 4,
+                            () -> service.posts(author.userId(), 1, size));
+                    assertThat(page.total()).isEqualTo(8);
+                    assertThat(page.items()).isEqualTo(firstPage);
+                });
+        assertThat(posts.myPosts(author, 2, 8).items()).containsExactly(posts.ownDetail(postId, author));
+        assertThat(posts.browse(marker, 2, 3).items()).isEqualTo(expected.subList(3, 6));
+        assertThat(service.posts(author.userId(), 2, 3).items()).isEqualTo(expected.subList(3, 6));
+        status(404, () -> posts.detail(postId));
+    }
+
+    /** 普通帖、缺失地区的早期内容和空页不查推广资料，管理员身份不扩大本人列表，停用作者主页仍不可访问。 */
+    @Test
+    void publicListsScopeOrdinaryPostsAndEmptyPages() {
+        String marker = "共同正文" + UUID.randomUUID();
+        jdbc.update("UPDATE community_post SET body=? WHERE id IN (?,?)", marker, postId, otherPost);
+        var own = posts.detail(postId);
+        var foreign = posts.detail(otherPost);
+        var elevated = new BusinessActor(author.userId(), Set.of("ROLE_TENANT", "ROLE_ADMIN"));
+        var visible = QueryBudget.read(jdbc, transactions, 2, () -> posts.browse(marker, 1, 8));
+        assertThat(visible.items()).containsExactly(foreign, own);
+        assertThat(visible.total()).isEqualTo(2);
+        var mine = QueryBudget.read(jdbc, transactions, 2, () -> posts.myPosts(elevated, 1, 8));
+        assertThat(mine.items()).containsExactly(own);
+        assertThat(mine.total()).isOne();
+        var profile = QueryBudget.read(jdbc, transactions, 3, () -> service.posts(author.userId(), 1, 8));
+        assertThat(profile.items()).containsExactly(own);
+        assertThat(profile.total()).isOne();
+        var empty = QueryBudget.read(jdbc, transactions, 2, () -> posts.browse(marker, 2, 8));
+        assertThat(empty.items()).isEmpty();
+        assertThat(empty.total()).isEqualTo(2);
+        status(400, () -> posts.browse("长".repeat(101), 1, 8));
+        jdbc.update("UPDATE app_user SET enabled=FALSE WHERE id=?", author.userId());
+        status(404, () -> service.posts(author.userId(), 1, 8));
+        status(400, () -> service.posts(author.userId(), 0, 8));
+    }
+
+    /** 在临时库准备可推广的单元、公开版本和授权，房源图片编号仅用于校验列表回退。 */
+    private long activeCooperation() {
+        String key = UUID.randomUUID().toString().replace("-", "") + "0".repeat(32);
+        jdbc.update("INSERT INTO verified_owner(identity_hash, legal_name) VALUES(?, '测试产权人')", key);
+        jdbc.update("""
+                INSERT INTO rental_property(owner_user_id, verified_owner_id, rental_mode, address_key, status, published)
+                SELECT ?, id, 'ROOM', ?, 'APPROVED', TRUE FROM verified_owner WHERE identity_hash=?
+                """, other.userId(), key, key);
+        jdbc.update("""
+                INSERT INTO rental_unit(property_id, unit_code)
+                SELECT id, 'ROOM_A' FROM rental_property WHERE address_key=?
+                """, key);
+        jdbc.update("""
+                INSERT INTO property_revision(property_id, revision_number, snapshot_json)
+                SELECT p.id, 1, JSON_OBJECT(
+                    'input', JSON_OBJECT('title','公开房源','city','杭州市','photoFileIds',JSON_ARRAY(772)),
+                    'units', JSON_ARRAY(JSON_OBJECT('id',u.id,'name','主卧','area',19.5,'monthlyRentFen',210000)))
+                FROM rental_property p JOIN rental_unit u ON u.property_id=p.id WHERE p.address_key=?
+                """, key);
+        jdbc.update("""
+                INSERT INTO cooperation(unit_id, owner_user_id, creator_user_id, arrival_fen, deal_fen,
+                                        rules_version, expires_at, request_id, status, accepted_at)
+                SELECT u.id, p.owner_user_id, ?, 2000, 0, ?, UTC_TIMESTAMP(3)+INTERVAL 5 DAY, ?, 'ACTIVE', UTC_TIMESTAMP(3)
+                FROM rental_property p JOIN rental_unit u ON u.property_id=p.id WHERE p.address_key=?
+                """, author.userId(), CooperationService.RULES, UUID.randomUUID().toString(), key);
+        return jdbc.queryForObject("SELECT id FROM cooperation WHERE creator_user_id=?", Long.class, author.userId());
     }
 
     /** 同一UUID重试只保存一次，改正文或回复目标被拒绝；回复不能跨帖或指向删除内容。 */

@@ -1,6 +1,7 @@
 package com.enjoyrent.owner.dto;
 
 import com.enjoyrent.owner.model.ReviewEvent;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import jakarta.validation.constraints.*;
 import java.time.Instant;
 import java.util.List;
@@ -28,11 +29,11 @@ public final class OwnerContracts {
     /** 产权审核决定，审核人按权利人姓名、单独所有、证号和坐落逐项人工核验。 */
     public record HousingReview(@NotNull Boolean approve, @NotBlank @Size(max=500) String reason) { }
 
-    /** 产权申请私有视图，首套带所属身份申请编号，发布后带对应房源编号。 */
+    /** 产权申请私有视图，首套带所属身份申请编号，发布后带对应房源编号。仅审核队列返回本次查看人的回避标志。 */
     public record HousingView(long id, long applicantUserId, Long identityApplicationId, String legalName,
                               List<Long> certificateFileIds, String certificateNumber, String propertyLocation,
                               String status, String reviewReason, Instant createdAt, Instant reviewedAt,
-                              Long rentalPropertyId) { }
+                              Long rentalPropertyId, @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewBlocked) { }
 
     /** 管理员审核数据，承载决定与原因；通过时临时提交证件号码用于同人身份识别，不落库或回显。 */
     public record Review(@NotNull Boolean approve, @NotBlank @Size(max=500) String reason,

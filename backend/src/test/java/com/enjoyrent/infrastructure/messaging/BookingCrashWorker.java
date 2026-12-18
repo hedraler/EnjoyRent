@@ -27,15 +27,18 @@ public final class BookingCrashWorker {
     public static void main(String[] args) throws Exception {
         var input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         String url = input.readLine();
+        String user = input.readLine();
         String password = input.readLine();
         String topic = input.readLine();
         if (!Boolean.getBoolean("enjoyrent.phase1.crashWorker")
-                || !url.matches("jdbc:mysql://127[.]0[.]0[.]1:13306/enjoy_rent_wallet_test_[0-9a-f]{32}[?].+")
+                || !url.matches("jdbc:mysql://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/enjoy_rent_wallet_test_[0-9a-f]{32}[?].+")
+                || !user.matches("enjoy_rent_test[a-z0-9_]{0,17}")
+                || password.isBlank()
                 || !topic.matches("enjoy-rent-accept-[0-9a-f]{16}")) {
             throw new IllegalStateException("故障注入只允许使用本次随机测试库及主题");
         }
         var task = new BookingOutbox.Task(Long.parseLong(input.readLine()), Long.valueOf(input.readLine()));
-        var source = new DriverManagerDataSource(url, "root", password);
+        var source = new DriverManagerDataSource(url, user, password);
         var jdbc = new JdbcTemplate(source);
         var store = new BookingOutbox(jdbc) {
             /** 正式发送已返回 SEND_OK，此时终止独立 JVM，不运行任何回写或退出钩子。 */

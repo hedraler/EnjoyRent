@@ -2,7 +2,7 @@
 
 文件上传与授权读取接口另见[文件模块说明](files.md)，认证仍沿用本文的Authorization Bearer方案。
 
-当前方案更新日期：2026-11-12。基础地址：`http://127.0.0.1:8088`。
+双凭证方案于 2026-11-12 确认。2026-12-16 更新本机启动和会话复验。开发基础地址为 `http://127.0.0.1:8088`，隔离浏览器联调用 18088。两者使用独立签发者、受众和 Redis 会话空间。
 
 ## 认证约定
 
@@ -106,7 +106,9 @@ Content-Type: application/json
 }
 ```
 
-退出响应：`{"code":0,"message":"成功","data":null}`。客户端随后删除localStorage中的两个Token。已失效的凭证可重复退出，缺少请求体或空凭证返回400。
+退出成功时返回 `{"code":0,"message":"成功","data":null}`。客户端核对退出对象仍为本页的登录后，才删除 localStorage 中的两个凭证。已失效的凭证可重复退出，缺少请求体或空凭证返回 400。
+
+同一个账号也可能有不同的登录。刷新凭证由登录标识、点号及随机部分组成，正常轮换只换随机部分。前端退出时核对页面、点击瞬间和获取跨标签锁后的账号及登录标识。若只是轮换，使用新凭证退出。若已经重新登录，旧动作停止并提示「登录状态已变化」。请求发出后再发生登录变化时，迟到回执也不会清理新登录或触发退出导航。前端的检查只用于避免旧操作误用新会话，认证与撤销由服务端执行。
 
 每次登录产生独立的登录记录。退出只撤销所提交刷新凭证对应的登录，不自动撤销其他设备登录。重新登录前需要撤销旧登录时，客户端先调用退出接口。全部设备退出、账号找回和修改密码不在本次实现范围内。
 
@@ -136,7 +138,7 @@ Apifox无需保留Cookie：直接登录，复制返回的Access Token访问`/api
 | 403 | 40301 | 当前角色无权操作 |
 | 409 | 40901 | 用户名已存在 |
 | 429 | 42901 | 登录限流：每连接地址每分钟60次，同地址同账号每分钟10次 |
-| 503 | 50301 | MySQL或Redis暂不可用，不会降级为放行 |
+| 503 | 50301 | MySQL、Redis 或本应用主节点许可不可用时，登录需等待恢复 |
 
 刷新和退出的`refreshToken`必填，最大256字符。凭证请求和响应DTO的`toString()`均隐藏Token。
 
@@ -144,31 +146,35 @@ Apifox无需保留Cookie：直接登录，复制返回的Access Token访问`/api
 
 ## 密钥与启动
 
-本机密钥在`.local/keys/jwt-private.pem`和`jwt-public.pem`，已被Git忽略。应用启动时不会重新生成。
+本机密钥在 `.local/keys/jwt-private.pem` 和同目录 `jwt-public.pem`，已被 Git 忽略。Java 应用只读取密钥。Windows 默认启动脚本在两份文件都不存在、目录为默认目录且产权身份检查通过时调用密钥生成工具。若只缺一个文件，脚本会中止，请恢复原配对文件。
 
-新环境从项目根使用JDK21执行一次：
+初次配置可从项目根目录运行一键脚本。仅在全新环境确实需要单独建密钥时，使用 JDK 21 运行 `java infra/scripts/GenerateJwtKeys.java`。工具不会覆盖已有文件。
 
 ```powershell
-java infra/scripts/GenerateJwtKeys.java
+.\infra\scripts\Start-Dev.ps1 -WithTestBackend
+.\infra\scripts\Check-Infra.ps1 -IncludeApplications -WithTestBackend
 ```
 
-脚本不覆盖已有密钥。生产独立生成并安全挂载密钥，不复用开发密钥。
-
-本地继续在IDEA运行`EnjoyRentApplication`，提供原有MySQL环境变量。支持工作目录为项目根或backend。
+日常运行见[Windows 部署指南](Windows本地开发环境部署指南.md)。IDE 启动还需要配置业务账号、主节点许可、产权身份密钥、文件目录和消息参数，避免与脚本启动的实例占用同一端口。生产独立生成并挂载密钥，不复用开发密钥。
 
 生产启用`prod`，提供`JWT_KEY_DIRECTORY`（建议绝对路径）、`JWT_KEY_ID`、`JWT_ISSUER`、`JWT_AUDIENCE`及数据库凭据，入口使用HTTPS。原`secure-cookies`属性已删除。
 
-当前验证一组RSA密钥；跨版本重叠密钥轮换需后续增加多公钥验证。Redis属于认证必要依赖，登录记录丢失会要求重新登录；本次不宣称已具备Redis高可用或自动故障切换。
+当前应用验证一组 RSA 密钥。重叠轮换需另行增加多公钥验证。Redis 是认证的必要依赖。已在本机隔离拓扑验证 Sentinel 自动选主、旧许可拒绝、客户端重连及显式签发。主节点切换后应用会等待授权，恢复代变更时旧登录失效。健康组须同时满足 `db`、`redis`、`cachePermit` 为 UP。详见[故障复验与恢复](Docker中间件部署与维护.md#redis-选主与许可)。单机演练不能证明跨机器容灾。
 
 ## 验证方式
 
 ```powershell
-mvn -f backend/pom.xml test
-mvn -f backend/pom.xml "-Dtest=AuthLiveIT,RedisLoginSessionStoreIT" test
+. .\infra\scripts\Common.ps1
+Use-DevJava
+mvn.cmd -B -ntp -f backend/pom.xml test
+mvn.cmd -B -ntp -f backend/pom.xml "-Dtest=AuthLiveIT,RedisLoginSessionStoreIT" test
+node.exe frontend-user/e2e/windows-session-live.mjs
 ```
 
 默认测试使用真实RSA签名与MVC安全链，数据库和登录存储在Web测试中使用隔离替身。覆盖双Token JSON返回、无Cookie/CSRF登录、必填请求体校验、错误凭证来源拒绝、刷新轮换与重放、退出失效、账号权限及基础设施故障。
 
 显式集成测试使用无Cookie管理器的真实HTTP客户端、本机MySQL和Redis。读取本地`.env`中的MySQL变量仅用于进程内连接，不输出凭据；随机测试账号和独立Redis命名空间在结束后清理。
 
-2026-11-12最终执行15项默认测试与5项真实HTTP/MySQL/Redis集成测试，共20项全部通过，可执行JAR打包成功。密码升级、真实生产部署、容量测试和整个账号安全体系仍是后续工作。
+双标签脚本需要 Edge、两个前端依赖和 18088 演示应用，依次使用 5273、5274。先核对退出后的旧登录为 401，再核对另一标签的新登录为 200。另一次让退出等待 Web Lock，等同一账号重新登录后释放锁，核对退出请求为零，两个有效登录仍为 200，最后主动退出本次所有会话并逐个核对 401。详细步骤见[项目演示](项目演示操作指南.md#同一浏览器的两个标签)。
+
+2026-11-12 阶段性验证中 15 项普通测试和 5 项真实 HTTP、MySQL、Redis 测试通过。当前各轮统计见[完整测试验收报告](完整测试验收报告.md)。生产部署与容量验收另行安排。

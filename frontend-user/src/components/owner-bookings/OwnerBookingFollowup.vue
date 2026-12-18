@@ -149,7 +149,8 @@ function canApply(action: Action) {
   if (i) {
     if (action === 'confirm')
       return i.status === 'DRAFT' && !i.contractId && !i.ownerConfirmed && Date.parse(i.deadline) > Date.now()
-    return action === 'cancel' ? i.status === 'DRAFT' : ['DRAFT', 'REVIEW'].includes(i.status)
+    if (action === 'cancel') return i.status === 'DRAFT'
+    return i.status === 'REVIEW' || (i.status === 'DRAFT' && Date.parse(i.deadline) > Date.now())
   }
   return action === 'dispute' && reward.value?.status === 'WAITING'
 }
@@ -530,6 +531,9 @@ async function submit() {
               {{ intent ? '提出争议' : '提出异议，冻结结算' }}
             </button>
             <RouterLink v-if="!isIntent" :to="bookingLink(selected.bookingId)">查看到场预约</RouterLink>
+            <RouterLink :to="{ path: '/reports', query: { subjectType: isIntent ? 'INTENT' : 'REWARD', subjectId: selected.id } }">
+              提交投诉
+            </RouterLink>
             <RouterLink
               v-if="!linked && reward?.intentId"
               :to="{ path: '/owner/bookings', query: { tab: 'intents', id: reward.intentId } }"

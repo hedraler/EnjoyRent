@@ -169,6 +169,28 @@ async function fixture(page: Page, { login = true, failList = false, failLike = 
   return { calls, socket }
 }
 
+test('主页切换手机与桌面宽度后重排列数，保留帖子且不触发布局观察循环', async ({ page }) => {
+  await fixture(page, { login: false })
+  await page.addInitScript(() => {
+    window.addEventListener('error', event => {
+      if (event.message?.includes('ResizeObserver')) document.documentElement.dataset.resizeError = event.message
+    })
+  })
+  await page.goto('/users/9')
+  const posts = page.locator('.profile-post-card')
+  await expect(posts).toHaveCount(titles.length)
+  const columns = page.locator('.profile-post-column')
+  const desktopCount = await columns.count()
+  expect(desktopCount).toBeGreaterThan(1)
+  for (const width of [390, 1440, 320, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(columns).toHaveCount(width === 1440 ? desktopCount : 1)
+    await expect(posts).toHaveCount(titles.length)
+    await page.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    expect(await page.locator('html').getAttribute('data-resize-error')).toBeNull()
+  }
+})
+
 test('他人主页展示公开资料、真实关注数及瀑布流，打开帖子沿用详情弹窗', async ({ page }) => {
   await fixture(page)
   await page.goto('/users/9')
@@ -183,7 +205,7 @@ test('他人主页展示公开资料、真实关注数及瀑布流，打开帖�
   expect((await page.locator('.discovery-sidebar').boundingBox())!.y).toBe(rail!.y)
   await expect(page.getByRole('search')).toHaveCount(0)
   await page.locator('.workspace-main').evaluate((el) => (el.scrollTop = 0))
-  await page.screenshot({ path: '../.local/user-home-other.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('user-home-other.png'), animations: 'disabled' })
   await page.getByRole('button', { name: `阅读帖子：${titles[0]}`, exact: true }).click()
   await expect(page.getByRole('dialog', { name: '帖子详情', exact: true })).toBeVisible()
 })
@@ -197,7 +219,7 @@ test('本人主页遮罩隐藏互动按钮，独有点赞栏目可取消点赞�
   await expect(page.getByLabel('更多主页操作')).toHaveCount(0)
   await expect(page.locator('.user-home-actions button')).toHaveCount(0)
   await expect(page.getByText('已下架 · 仅自己可见', { exact: true })).toBeVisible()
-  await page.screenshot({ path: '../.local/user-home-self.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('user-home-self.png'), animations: 'disabled' })
   await page.getByRole('tab', { name: '点赞', exact: true }).click()
   await expect(page.locator('.profile-post-card')).toHaveCount(4)
   const positions = await page.locator('.profile-post-cover').evaluateAll((elements) =>
@@ -208,7 +230,7 @@ test('本人主页遮罩隐藏互动按钮，独有点赞栏目可取消点赞�
   )
   expect(new Set(positions.map((position) => position.x)).size).toBe(4)
   expect(new Set(positions.map((position) => position.y)).size).toBe(1)
-  await page.screenshot({ path: '../.local/user-home-likes.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('user-home-likes.png'), animations: 'disabled' })
   await page.getByRole('button', { name: `取消点赞帖子：${titles[0]}`, exact: true }).click()
   await expect(page.getByRole('alert')).toContainText('服务暂不可用')
   await expect(page.locator('.profile-post-card')).toHaveCount(4)

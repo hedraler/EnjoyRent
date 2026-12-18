@@ -62,6 +62,25 @@
   gap: 19px;
   min-width: 0;
 }
+.find-mast .find-agent {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  border-radius: 22px;
+  padding: 9px 18px;
+  background: var(--theme-action, #147d73);
+  color: var(--theme-on-action, #fff);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.find-mast .find-agent:hover { background: var(--theme-action-hover, #0c665e); }
+@media (max-width: 600px) {
+  .find-mast .find-agent { font-size: 14px; gap: 4px; padding: 8px 12px; }
+  .find-mast .find-mast-left { gap: 10px; }
+  .find-mast .find-city { padding-left: 9px; }
+}
 .find-mast h1 {
   flex: none;
   margin: 0;
@@ -262,6 +281,22 @@
 .find-count {
   flex: none;
   margin-left: auto;
+}
+.find-sort {
+  flex: none;
+  width: auto;
+  min-height: 36px;
+  padding: 5px 8px;
+  color: var(--theme-accent, #105f58);
+  border-color: var(--theme-border, #d4e2de);
+  background-color: var(--theme-surface, white);
+  font-size: 13px;
+}
+.find-rent-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--theme-danger, #ae332d);
+  font-size: 13px;
 }
 .find-grid {
   display: grid;

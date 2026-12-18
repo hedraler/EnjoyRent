@@ -11,6 +11,8 @@ export interface RentBill {
   creditFen: number
   paidFen: number
   paymentId: number | null
+  couponId: number | null
+  couponDiscountFen: number
 }
 export interface LeaseContract {
   id: number
@@ -42,20 +44,6 @@ export function inclusiveEnd(end: string) {
   const date = new Date(`${end}T00:00:00Z`)
   date.setUTCDate(date.getUTCDate() - 1)
   return date.toISOString().slice(0, 10)
-}
-/** 按最早未付账单和合同阶段决定是否展示主动支付，实际金额仍由服务器决定。 */
-export function canPayBill(
-  contract: LeaseContract,
-  bill: RentBill,
-  userId: number,
-  enabled: boolean,
-  now = Date.now(),
-) {
-  if (!enabled || contract.tenantUserId !== userId || bill.status !== 'PENDING') return false
-  if (contract.bills.some((prior) => prior.periodNo < bill.periodNo && prior.status !== 'PAID')) return false
-  return bill.periodNo === 1
-    ? contract.status === 'SIGNED' && new Date(contract.deadline).getTime() > now
-    : ['ACTIVE', 'ENDED'].includes(contract.status)
 }
 export const contractState = (value: string) =>
   ({

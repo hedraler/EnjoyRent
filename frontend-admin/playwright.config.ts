@@ -3,7 +3,7 @@ export default defineConfig({
   testDir: './e2e',
   fullyParallel: false,
   workers: 1,
-  outputDir: '../.local/frontend-admin-browser-results',
+  outputDir: '../.local/frontend-admin-browser-results/' + new Date().toISOString().replace(/[:.]/g, '-'),
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:4174',

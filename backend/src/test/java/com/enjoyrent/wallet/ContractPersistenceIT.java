@@ -113,6 +113,48 @@ class ContractPersistenceIT {
         status(409,()->rents.pay(signed.bills().get(1).id(),new Pay(UUID.randomUUID()),tenant));
     }
 
+    /** 单方已提交线下凭证后，不能通过新邀请覆盖线下签约及首租的确认语义。 */
+    @Test void offlineConfirmationCannotTurnIntoAnOnlineSignature() {
+        var visit = arrived(false);
+        var draft = leases.create(visit.id(), new Action(visit.version(), "约定线下签约"), owner);
+        long proof = insert("""
+                INSERT INTO file_object(uploader_user_id,storage_key,original_filename,media_type,size_bytes,
+                    visibility,purpose,status,sha256) VALUES(?,?,'lease.png','image/png',1,'PRIVATE','LEASE_EVIDENCE','READY',?)
+                """, tenant.userId(), "private/" + UUID.randomUUID() + ".png", "0".repeat(64));
+        var confirmed = leases.confirm(draft.id(), new Confirm(draft.version(), true, true, List.of(proof)), tenant);
+        status(409, () -> invite(visit, 3, 1, 100000));
+        assertThat(leases.detail(draft.id(), tenant)).isEqualTo(confirmed);
+        assertThat(count("SELECT COUNT(*) FROM lease_contract WHERE intent_id=?", draft.id())).isZero();
+        leases.cancel(draft.id(), new Action(confirmed.version(), "经双方核对另行发起新合同"), tenant);
+        assertThat(invite(visit, 3, 1, 100000).status()).isEqualTo("PENDING_SIGNATURE");
+    }
+
+    /** 后台补查尚未触发时，逾期意向也不能发出一份已经失效的合同。 */
+    @Test void expiredDraftCannotIssueAContractBeforeDeadlineScan() {
+        var visit = arrived(false);
+        var draft = leases.create(visit.id(), new Action(visit.version(), "待双方核对"), owner);
+        jdbc.update("UPDATE lease_intent SET deadline=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=?", draft.id());
+        status(409, () -> invite(visit, 3, 1, 100000));
+        assertThat(count("SELECT COUNT(*) FROM lease_contract WHERE intent_id=?", draft.id())).isZero();
+        leases.expire(draft.id());
+        var valid = invite(visit, 3, 1, 100000);
+        assertThat(valid.intentId()).isNotEqualTo(draft.id());
+        assertThat(invite(visit, 3, 1, 100000).id()).isEqualTo(valid.id());
+    }
+
+    /** 一笔成交奖励只能对应一次有效到场，合同到期后重用原订单时在生成账单前返回冲突。 */
+    @Test void endedPromotedContractCannotBillTwiceForOneArrival() {
+        var visit = arrived(true);
+        var signed = sign(invite(visit, 1, 1, 100000));
+        var active = rents.pay(signed.bills().getFirst().id(), new Pay(UUID.randomUUID()), tenant);
+        leases.end(active.intentId(), new Action(leases.detail(active.intentId(), owner).version(), "经双方申请核准解约"),
+                user("ADMIN"));
+        status(409, () -> invite(visit, 1, 1, 100000));
+        assertThat(count("SELECT COUNT(*) FROM lease_intent WHERE booking_id=?", visit.id())).isOne();
+        assertThat(count("SELECT COUNT(*) FROM reward_claim WHERE booking_id=? AND kind='DEAL_REWARD'", visit.id())).isOne();
+        assertThat(count("SELECT COUNT(*) FROM rent_bill WHERE contract_id=?", active.id())).isOne();
+    }
+
     /** 线上合同不能走旧版上传凭证路径伪造成交。 */
     @Test void legacyConfirmationCannotBypassOnlineRent(){
         Contract contract=invite(arrived(false),3,1,100000);
@@ -404,6 +446,39 @@ class ContractPersistenceIT {
         assertThat(receipt.paidFen()).isEqualTo(275000);
         assertThat(count("SELECT COUNT(*) FROM rent_payment WHERE coupon_id=?",valid)).isOne();
         status(409,()->rents.pay(signed.bills().getLast().id(),new Pay(UUID.randomUUID(),false,valid,280000L),tenant));
+    }
+
+    /** 一页两份合同、不同分期和付款状态。账单必须与单份详情一致，查询次数不能随合同数量增长。 */
+    @Test void contractPagesLoadOrderedBillsPaymentsAndCreditsInThreeSelects() {
+        var signed=sign(invite(arrived(false),3,1,300000));
+        unit=insert("INSERT INTO rental_unit(property_id,unit_code) VALUES(?,'SECOND')",property);
+        jdbc.update("UPDATE property_revision SET snapshot_json=JSON_ARRAY_APPEND(snapshot_json,'$.units',JSON_OBJECT('id',?)) WHERE property_id=?",unit,property);
+        var pending=invite(arrived(false),4,3,125000);
+        long coupon=ticket(owner,tenant,300000,20000,2);
+        var paid=rents.pay(signed.bills().getFirst().id(),new Pay(UUID.randomUUID(),true,coupon,275000L),tenant);
+        var actor=user("ADMIN");
+        var all=QueryBudget.read(jdbc,transactions,3,()->contracts.list(tenant,1,50));
+        assertThat(all.total()).isEqualTo(2);
+        assertThat(all.items()).containsExactly(pending,paid);
+        assertThat(all.items().getFirst().availableCreditFen()).isEqualTo(5000);
+        assertThat(all.items().getFirst().bills()).extracting(Bill::amountFen).containsExactly(375000L,125000L);
+        assertThat(all.items().getLast().availableCreditFen()).isZero();
+        assertThat(all.items().getLast().bills()).extracting(Bill::periodNo).containsExactly(1,2,3);
+        var receipt=all.items().getLast().bills().getFirst();
+        assertThat(receipt.paymentId()).isPositive();
+        assertThat(receipt.couponId()).isEqualTo(coupon);
+        assertThat(receipt.creditFen()).isEqualTo(5000);
+        assertThat(receipt.couponDiscountFen()).isEqualTo(20000);
+        assertThat(receipt.paidFen()).isEqualTo(275000);
+        assertThat(QueryBudget.read(jdbc,transactions,3,()->contracts.personalList(owner,"owner",1,50))).isEqualTo(all);
+        assertThat(QueryBudget.read(jdbc,transactions,3,()->contracts.personalList(tenant,"tenant",2,1)).items()).containsExactly(paid);
+        var one=QueryBudget.read(jdbc,transactions,3,()->contracts.reviewQueue(actor,pending.id(),"PENDING_SIGNATURE",1,50));
+        assertThat(one.total()).isOne();
+        assertThat(one.items()).containsExactly(pending);
+        assertThat(QueryBudget.read(jdbc,transactions,2,()->contracts.reviewQueue(actor,pending.id(),"ACTIVE",1,50)).total()).isZero();
+        assertThat(QueryBudget.read(jdbc,transactions,2,()->contracts.list(other,1,50)).items()).isEmpty();
+        status(403,()->contracts.reviewQueue(tenant,pending.id(),"PENDING_SIGNATURE",1,50));
+        status(400,()->contracts.reviewQueue(actor,pending.id(),"UNKNOWN",1,50));
     }
 
     /** 两张不同首期同时提交同一张券，只有实际取得券的一笔能扣款。 */

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { mockConversationSocket } from './conversation-fixture'
-import type { BusinessNotice, Letter } from '../src/business-notices'
+import type { BusinessNotice, Letter, NoticeHome } from '../src/business-notices'
 import type { Booking } from '../src/journey'
 import type { LeaseContract, RentBill } from '../src/contracts'
 
@@ -10,7 +10,7 @@ const tenant = { id: 42, username: '林舟', roles: ['TENANT', 'OWNER', 'CREATOR
 const photos = ['living-room', 'interior', 'bedroom'].map((name) =>
   readFileSync(`../docs/designs/creator-workspace-assets/${name}.jpg`),
 )
-async function fixture(page: Page, enabled = true) {
+async function fixture(page: Page, enabled = true, homeFields: Partial<NoticeHome> = {}) {
   const socket = await mockConversationSocket(page, tenant.id)
   await page.clock.install({ time: new Date(clock) })
   await page.addInitScript(
@@ -160,6 +160,7 @@ async function fixture(page: Page, enabled = true) {
         community: id === 4 ? '小河' : '文新',
         photoId: id === 4 ? 12 : id === 5 ? 13 : 11,
         owner: '周女士',
+        ...homeFields,
       }
       const body =
         id === 1
@@ -228,7 +229,7 @@ test('预约按钮定位本单，明确确认后支付，返回旧通知可查�
   const dialog = page.getByRole('dialog')
   const go = dialog.getByRole('link', { name: '去支付预约款 ¥50.00' })
   await expect(go).toHaveAttribute('href', '/service/notices/1/booking/62081')
-  await page.screenshot({ path: '../.local/business-notice-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('business-notice-implemented.png') })
   await go.click()
   await expect(page.getByRole('heading', { name: '支付预约款' })).toBeVisible()
   expect(f.writes.filter((w) => w.path.endsWith('/pay'))).toHaveLength(0)
@@ -260,7 +261,7 @@ test('勾选后签署，首期账单展示抵扣，支付后原信跳已生效�
   await page.getByRole('link', { name: '去支付首期租金' }).click()
   await expect(page).toHaveURL(/\/4\/bill\/7421$/)
   await expect(page.getByText('−¥50.00')).toBeVisible()
-  await page.screenshot({ path: '../.local/business-first-rent-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('business-first-rent-implemented.png') })
   await page.getByRole('button', { name: '确认模拟支付 ¥2,750.00' }).click()
   await expect(page.getByRole('heading', { name: '账单已缴清' })).toBeVisible()
   expect(f.writes.find((w) => w.path.endsWith('/7421/pay'))?.body).toEqual({
@@ -331,6 +332,95 @@ test('工作台仅有暗提示，支持未读筛选、键盘关闭与焦点返�
   await expect(page.getByRole('heading', { name: '未读通知已读完' })).toBeVisible()
   await expect(page.getByRole('switch', { name: '只看未读' })).toBeFocused()
 })
+for (const width of [320, 390]) {
+  test(`窄屏业务详情的标题、编号和订单链接完整可见 ${width}`, async ({ page }) => {
+    const f = await fixture(page)
+    f.booking.status = 'CANCELLED'
+    await page.setViewportSize({ width, height: 844 })
+    for (const [record, title, id] of [
+      ['1/booking/62081', '查看预约记录', '62081'],
+      ['4/contract/5342', '签署租赁合同', '5342'],
+      ['5/bill/7396', '缴纳本期租金', '7396'],
+    ]) {
+      await page.goto('/service/notices/' + record)
+      const head = page.locator('.bn-record-head')
+      await expect(head.getByRole('heading', { level: 1 })).toHaveText(title)
+      await expect(head.locator('strong')).toHaveText('#' + id)
+      await expect(head.getByRole('link', { name: '在我的订单中查看' })).toBeInViewport()
+      const layout = await head.evaluate((header) => {
+        const title = header.querySelector('h1')!
+        const rect = title.getBoundingClientRect()
+        const folio = header.querySelector('.bn-folio')!.getBoundingClientRect()
+        return {
+          oneLine: rect.height <= parseFloat(getComputedStyle(title).lineHeight) + 1,
+          stacked: folio.top >= rect.bottom,
+          clipped: Array.from(header.querySelectorAll('span, strong, h1, a')).some(
+            (element) =>
+              element.scrollWidth > element.clientWidth + 1 ||
+              element.getBoundingClientRect().right > innerWidth + 1,
+          ),
+        }
+      })
+      expect(layout).toEqual({ oneLine: true, stacked: true, clipped: false })
+      const unit = page.locator('.bn-property strong > span')
+      expect(await unit.evaluate((el) => el.getClientRects().length)).toBe(1)
+      expect(
+        await unit.evaluate(
+          (el) => el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1,
+        ),
+      ).toBe(true)
+      await page.screenshot({ path: test.info().outputPath('notice-' + id + '-' + width + '.png') })
+    }
+  })
+}
+
+test('预约通知展示满长房源标题和房间名，带图和缺图均不裁切', async ({ page }) => {
+  const title = '沿河两居步行可至地铁站'.repeat(8).slice(0, 80)
+  const unit = 'Room'.repeat(10)
+  const home: Partial<NoticeHome> = { title, unit, photoId: 11 }
+  await fixture(page, true, home)
+  for (const photo of [11, null]) {
+    home.photoId = photo
+    await page.goto('/service/notices/1/booking/62081')
+    const card = page.locator('.bn-property')
+    await expect(card.locator('strong')).toContainText(title)
+    await expect(card.locator('strong')).toContainText(unit)
+    await expect(card.locator('img')).toHaveCount(photo ? 1 : 0)
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      const visible = await card.evaluate((el) => {
+        const frame = el.getBoundingClientRect()
+        return ['figcaption', 'strong', 'small'].every((selector) => {
+          const child = el.querySelector(selector)!
+          const item = child.getBoundingClientRect()
+          return (
+            item.top >= frame.top - 1 &&
+            item.bottom <= frame.bottom + 1 &&
+            item.left >= frame.left - 1 &&
+            item.right <= frame.right + 1 &&
+            child.scrollWidth <= child.clientWidth + 1 &&
+            child.scrollHeight <= child.clientHeight + 1
+          )
+        })
+      })
+      expect(visible, '房源文字需要完整显示，宽度 ' + width).toBe(true)
+      const firstLine = await card.locator('strong > span').evaluate((label) => {
+        const start = document.createRange()
+        const name = label.lastChild!
+        start.setStart(label.firstChild!, 0)
+        start.setEnd(name, name.textContent!.indexOf('R') + 1)
+        return start.getBoundingClientRect().height <= parseFloat(getComputedStyle(label).lineHeight) + 1
+      })
+      expect(firstLine, '分隔点应和房间名首字同行，宽度 ' + width).toBe(true)
+      if (width === 320) {
+        await card.screenshot({
+          path: test.info().outputPath(photo ? 'property-cover.png' : 'property-plain.png'),
+        })
+      }
+    }
+  }
+})
+
 test('付款超时及模拟支付关闭时只读，跨单链接无操作入口', async ({ page }) => {
   const f = await fixture(page, false)
   await page.setViewportSize({ width: 1024, height: 800 })
@@ -362,5 +452,73 @@ test('房东私信到达时租客收件箱原地更新，只给工作台入口',
   await expect.poll(() => writes.map(w => w.path)).toContain('/api/notifications/6/read')
   expect(details).toEqual([])
   expect(writes.some(w => w.path.startsWith('/api/me/conversations/'))).toBe(false)
-  await page.screenshot({ path: '../.local/phase4-owner-message-hint.png' })
+  await page.screenshot({ path: test.info().outputPath('phase4-owner-message-hint.png') })
 })
+
+for (const count of [3, 12345]) {
+  test(`业务通知页头不拆分标题、未读数与开关 ${count}`, async ({ page }) => {
+    const { rows, writes } = await fixture(page)
+    if (count > rows.length) {
+      await page.route(/\/api\/me\/business-notices\?/, (route) => {
+        const only = new URL(route.request().url()).searchParams.get('onlyUnread') === 'true'
+        const items = only ? rows.filter((row) => !row.readAt) : rows
+        return route.fulfill({
+          json: {
+            code: 0,
+            data: { items, page: 1, size: 10, total: count + (only ? 0 : 2), unreadTotal: count },
+          },
+        })
+      })
+    }
+    await page.goto('/service')
+    const header = page.locator('.bn-head')
+    const toggle = header.getByRole('switch', { name: '只看未读' })
+    await expect(header.getByRole('heading', { level: 1 })).toHaveText('业务通知')
+    await expect(header.getByText(`${count} 条未读`)).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [320, 359, 360, 375, 390, 480, 560, 561, 768, 901, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      const result = await header.evaluate((el) => {
+        const heading = el.querySelector('h1')!
+        const unread = el.querySelector('span')!
+        const button = el.querySelector('button')!
+        const track = button.querySelector('i')!.getBoundingClientRect()
+        const labels = [heading, unread, button]
+        return {
+          lines: labels.map((label) => {
+            const range = document.createRange()
+            range.selectNodeContents(label.lastChild!)
+            return [...range.getClientRects()].filter((r) => r.width > 0).length
+          }),
+          cropped:
+            el.scrollWidth > el.clientWidth + 1 ||
+            labels.some(
+              (node) =>
+                node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().right > innerWidth,
+            ),
+          collision: [heading, unread].some(
+            (node) => node.getBoundingClientRect().right > button.getBoundingClientRect().left,
+          ),
+          switchIntact: track.width >= 32 && track.height >= 19 && button.clientHeight >= 40,
+        }
+      })
+      if (width === 320 || width === 390) {
+        await page.screenshot({ path: test.info().outputPath('inbox-' + width + '.png') })
+      }
+      expect(result, width + 'px 通知页头').toEqual({
+        lines: [1, 1, 1],
+        cropped: false,
+        collision: false,
+        switchIntact: true,
+      })
+    }
+    await page.setViewportSize({ width: 320, height: 740 })
+    await toggle.press('Space')
+    await expect(toggle).toBeChecked()
+    await expect(page.getByText('收到租赁合同签署邀请')).toHaveCount(0)
+    await toggle.click()
+    await expect(toggle).not.toBeChecked()
+    await expect(page.getByText('收到租赁合同签署邀请')).toBeVisible()
+    expect(writes).toHaveLength(0)
+  })
+}

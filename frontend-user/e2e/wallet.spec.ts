@@ -157,10 +157,10 @@ test('本人余额、分录和业务预留在电脑端均可阅读', async ({ pa
   await page.getByRole('button', { name: '业务预留', exact: true }).click()
   await expect(page.getByText('booking_fixture', { exact: false }).first()).toBeVisible()
   await expect(page.getByRole('button', { name: '冻结资金', exact: true })).toHaveCount(0)
-  await page.screenshot({ path: '../.local/wallet-desktop.png', fullPage: true })
+  await page.screenshot({ path: test.info().outputPath('wallet-desktop.png'), fullPage: true })
   await page.setViewportSize({ width: 1280, height: 800 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ path: '../.local/wallet-desktop-1280.png', fullPage: true })
+  await page.screenshot({ path: test.info().outputPath('wallet-desktop-1280.png'), fullPage: true })
 })
 test('模拟充值只提交服务器套餐和操作UUID，成功后需显式开始下一次', async ({ page }) => {
   const state = await fixture(page)
@@ -212,4 +212,133 @@ test('切换账号后清空前一个账号的资金展示', async ({ page }) => 
   }, tokens(tenant))
   await expect(page.getByText('暂无流水。资金发生变化后，会在这里留下记录。')).toBeVisible()
   await expect(page.getByText('booking_fixture')).toHaveCount(0)
+})
+
+test('退出回执晚于租客在另一标签的登录，保留租客钱包页面', async ({ page, context }) => {
+  await fixture(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let sent = 0
+  await page.route('**/api/auth/logout', async (route) => {
+    sent++
+    expect(route.request().postDataJSON()).toEqual({ refreshToken: tokens(owner).refreshToken })
+    await gate
+    await route.fulfill({ json: { code: 0, message: '成功', data: null } })
+  })
+  await page.goto('/wallet')
+  await expect(page.getByRole('button', { name: '模拟充值', exact: true })).toBeVisible()
+  const sibling = await context.newPage()
+  await sibling.goto('/login')
+  try {
+    await page.getByRole('button', { name: '更多', exact: true }).hover()
+    await page.getByRole('button', { name: '退出登录', exact: true }).click()
+    await expect.poll(() => sent).toBe(1)
+    await sibling.evaluate((value) => localStorage.setItem('enjoy-rent.tokens', JSON.stringify(value)), tokens(tenant))
+    await expect(page.getByText('暂无流水。资金发生变化后，会在这里留下记录。')).toBeVisible()
+  } finally {
+    release()
+  }
+  await expect(page.locator('.global-alert')).toContainText('登录状态已变化')
+  await expect(page).toHaveURL('/wallet')
+  await expect(page.getByRole('button', { name: '模拟充值', exact: true })).toHaveCount(0)
+  expect(await sibling.evaluate(() => JSON.parse(localStorage.getItem('enjoy-rent.tokens')!).user.id)).toBe(tenant.id)
+  expect(sent).toBe(1)
+})
+
+test('获取充值锁前切换到另一房东，旧页面不得用新账号充值', async ({ page }) => {
+  const state = await fixture(page)
+  await page.goto('/wallet')
+  const lock = 'enjoy-rent-wallet-topup-42'
+  await page.evaluate(
+    (key) =>
+      new Promise<void>((acquired) => {
+        void navigator.locks.request(
+          key,
+          () =>
+            new Promise<void>((release) => {
+              window.addEventListener('release-topup-lock', () => release(), { once: true })
+              acquired()
+            }),
+        )
+      }),
+    lock,
+  )
+  await page.getByRole('button', { name: '模拟充值', exact: true }).click()
+  await expect
+    .poll(() =>
+      page.evaluate(
+        async (key) => (await navigator.locks.query()).pending?.some((item) => item.name === key),
+        lock,
+      ),
+    )
+    .toBe(true)
+  await page.evaluate(
+    (value) => {
+      localStorage.setItem('enjoy-rent.tokens', JSON.stringify(value))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'enjoy-rent.tokens' }))
+    },
+    tokens({ ...owner, id: 99, username: 'new_owner' }),
+  )
+  await expect(page.getByText('暂无流水。资金发生变化后，会在这里留下记录。')).toBeVisible()
+  await page.evaluate(async (key) => {
+    window.dispatchEvent(new Event('release-topup-lock'))
+    await navigator.locks.request(key, () => undefined)
+  }, lock)
+  await expect(page.getByRole('button', { name: '模拟充值', exact: true })).toBeVisible()
+  expect(state.posts()).toBe(0)
+  expect(
+    await page.evaluate(() =>
+      Object.keys(localStorage).filter((name) => name.startsWith('enjoy-rent.wallet-topup.')),
+    ),
+  ).toEqual([])
+})
+
+test('充值已经发出后切换用户，旧回执不清空本人待确认记录', async ({ page }) => {
+  await fixture(page)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const path = '**/api/demo/wallet/top-ups'
+  await page.route(path, async (route) => {
+    await gate
+    await route.fallback()
+  })
+  await page.goto('/wallet')
+  const posted = page.waitForRequest(path)
+  await page.getByRole('button', { name: '模拟充值', exact: true }).click()
+  const id = (await posted).postDataJSON().requestId
+  await page.evaluate((value) => {
+    localStorage.setItem('enjoy-rent.tokens', JSON.stringify(value))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'enjoy-rent.tokens' }))
+  }, tokens(tenant))
+  await expect(page.getByText('暂无流水。资金发生变化后，会在这里留下记录。')).toBeVisible()
+  const response = page.waitForResponse(path)
+  release()
+  await (await response).finished()
+  await expect(page.getByText('模拟充值已确认')).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('button', { name: '确认充值结果' })).toBeVisible()
+  expect(
+    await page.evaluate(() => JSON.parse(localStorage.getItem('enjoy-rent.wallet-topup.42')!).requestId),
+  ).toBe(id)
+  await page.getByRole('button', { name: '确认充值结果' }).click()
+  await expect(page.getByRole('heading', { name: '模拟充值已确认' })).toBeVisible()
+})
+
+test('回执业务编号不同，不能确认到账或移除待确认记录', async ({ page }) => {
+  await fixture(page)
+  await page.route('**/api/demo/wallet/top-ups', (route) =>
+    route.fulfill({
+      json: { code: 0, data: { id: 55, kind: 'SIMULATED_TOP_UP', businessKey: 'other-request' } },
+    }),
+  )
+  await page.goto('/wallet')
+  await page.getByRole('button', { name: '模拟充值', exact: true }).click()
+  await expect(page.getByRole('alert')).toContainText('充值回执与本次操作不符')
+  await expect(page.getByRole('button', { name: '确认充值结果' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '模拟充值已确认' })).toHaveCount(0)
+  expect(await page.evaluate(() => localStorage.getItem('enjoy-rent.wallet-topup.42'))).not.toBeNull()
 })

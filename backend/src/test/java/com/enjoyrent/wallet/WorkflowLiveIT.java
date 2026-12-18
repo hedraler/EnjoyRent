@@ -47,10 +47,9 @@ class WorkflowLiveIT {
     @Autowired Clock bookingPaymentClock;
 
     /** 绑定随机隔离资源，关闭数据库补查以证明付款超时确实由Broker消费触发。 */
-    @DynamicPropertySource static void environment(DynamicPropertyRegistry registry){
+    @DynamicPropertySource static void environment(DynamicPropertyRegistry registry) throws Exception {
         String topic=System.getenv("WORKFLOW_TEST_TOPIC");if(topic==null || !topic.matches("enjoy-rent-accept-[a-f0-9]{16}"))throw new IllegalStateException("真实验收必须先显式创建本次独立DELAY主题");
-        registry.add("app.auth.redis-namespace",()->NAMESPACE);registry.add("server.address",()->"127.0.0.1");registry.add("spring.datasource.password",()->"unused-isolated-source");
-        registry.add("app.business-cache.redis-prefix", () -> NAMESPACE + ":biz:");
+        com.enjoyrent.identity.IsolatedHttpEnvironment.configure(registry,FILES,NAMESPACE);
         registry.add("app.cache.property-bloom.maintenance-enabled", () -> false);
         registry.add("app.cache.property-bloom.enabled", () -> false);
         registry.add("app.booking.jobs-enabled",()->"false");registry.add("app.booking.mq-enabled",()->"true");registry.add("app.booking.topic",()->topic);registry.add("app.booking.group-prefix",()->topic);
@@ -60,8 +59,7 @@ class WorkflowLiveIT {
         registry.add("app.booking.notice-consumer-enabled", () -> "true");
         registry.add("app.booking.async-accept-notice-enabled", () -> "true");
         registry.add("spring.data.redis.host", () -> System.getProperty("test.redis.host","127.0.0.1"));
-        registry.add("spring.data.redis.port", () -> 16379);
-        registry.add("app.files.storage-root",()->FILES.toString());
+        registry.add("spring.data.redis.port", () -> Integer.getInteger("test.redis.port",16379));
     }
 
     /** 使用真实请求完成独立奖励闭环，并验证Broker关单、已付款保护和重复消息幂等。 */

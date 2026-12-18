@@ -46,6 +46,14 @@ public interface OwnerApplicationMapper extends BaseMapper<OwnerApplication> {
     @Select("SELECT verified_owner_id FROM owner_profile WHERE user_id=#{userId}")
     Long verifiedOwner(long userId);
 
+    /** 首套双审完成时，核对两位审核人此刻是否已关联申请人的核实身份。 */
+    @Select("""
+            SELECT COUNT(*) FROM owner_profile
+            WHERE verified_owner_id=#{ownerId} AND user_id IN (#{identityReviewer},#{housingReviewer})
+            """)
+    int relatedReviewers(@Param("ownerId") long ownerId, @Param("identityReviewer") long identityReviewer,
+                         @Param("housingReviewer") long housingReviewer);
+
     /** 为审核通过的账号建立身份关联。 */
     @Insert("INSERT INTO owner_profile(user_id,verified_owner_id) VALUES(#{userId},#{ownerId})")
     int link(@Param("userId") long userId, @Param("ownerId") long ownerId);

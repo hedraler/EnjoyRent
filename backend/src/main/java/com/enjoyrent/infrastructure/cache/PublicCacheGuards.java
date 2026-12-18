@@ -4,14 +4,17 @@ import jakarta.annotation.PreDestroy;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.redisson.api.RLock;
+import org.redisson.api.RFuture;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.RedisException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.env.Environment;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -37,7 +40,7 @@ import java.time.Duration;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 
-/** Public cold-read protection. No per-ID Redis state is created for random, unconfigured IDs. */
+/** 限制公开查询在缓存未命中时的访问频率，并协调多个节点重建热点房源。随机请求的未配置编号不会逐个在 Redis 中创建保护状态。 */
 @Component
 final class PublicCacheGuards {
     private static final Logger log = LoggerFactory.getLogger(PublicCacheGuards.class);
@@ -55,11 +58,13 @@ final class PublicCacheGuards {
     private final boolean rateLimit;
     private final String prefix;
     private final boolean sentinel;
+    private LockReplicaAck replicaAck;
     private final AtomicLong owners = new AtomicLong();
     private final Cache<Long, LongAdder> demand = Caffeine.newBuilder().maximumSize(4096)
             .expireAfterWrite(Duration.ofMinutes(1)).build();
     private final ExecutorService polls = Executors.newVirtualThreadPerTaskExecutor();
 
+    /** 设置预置热点、限流开关与业务键前缀，并根据主组配置判断是否使用哨兵。 */
     PublicCacheGuards(StringRedisTemplate redis, ObjectProvider<RedissonClient> clients,
                       @Value("${app.business-cache.hot-ids:}") Set<Long> hotIds,
                       @Value("${app.business-cache.public-miss-limit-enabled:true}") boolean rateLimit,
@@ -73,15 +78,33 @@ final class PublicCacheGuards {
         this.sentinel = !master.isBlank();
     }
 
-    /** Sentinel lock setup negotiates replication support on the first operation. Do that before readiness. */
+    /** 仅当非生产环境使用哨兵且显式开启开关时，才为锁操作安装副本进度检查。 */
+    @Autowired
+    void configureReplicaAck(Environment environment,
+                             @Value("${app.business-cache.replica-ack-enabled:false}") boolean enabled) {
+        if (enabled && sentinel && environment.matchesProfiles("!prod"))
+            replicaAck = new LockReplicaAck(clients::getObject, prefix);
+    }
+
+    /** 按配置跟踪尚未完成的锁操作，保留原始异步对象和结果。 */
+    private <T> RFuture<T> track(RFuture<T> original) {
+        return replicaAck == null ? original : replicaAck.watch(original);
+    }
+
+    /** 返回本实例发起的副本进度确认批次数，未启用时返回零。 */
+    long ackBatches() { return replicaAck == null ? 0 : replicaAck.batches(); }
+    /** 返回本实例的副本进度确认失败次数，未启用时返回零。 */
+    long ackFailures() { return replicaAck == null ? 0 : replicaAck.failures(); }
+
+    /** 在应用就绪阶段用一次性键提前完成哨兵锁的复制能力协商。即使超过预热等待时间，迟到的锁仍按原持有者释放。 */
     @EventListener(ApplicationReadyEvent.class)
     void prepareLockClient() {
         if (!sentinel) return;
         String key = prefix + "load-lock:startup:" + UUID.randomUUID();
         long owner = owners.decrementAndGet();
         var setup = CompletableFuture.supplyAsync(() -> clients.getObject().getLock(key), polls)
-                .thenCompose(lock -> lock.tryLockAsync(0, 8, TimeUnit.SECONDS, owner)
-                        .thenCompose(acquired -> acquired ? lock.unlockAsync(owner) : CompletableFuture.completedFuture(null)));
+                .thenCompose(lock -> track(lock.tryLockAsync(0, 8, TimeUnit.SECONDS, owner))
+                        .thenCompose(acquired -> acquired ? track(lock.unlockAsync(owner)) : CompletableFuture.completedFuture(null)));
         try {
             setup.get(1500, TimeUnit.MILLISECONDS);
         } catch (InterruptedException interrupted) {
@@ -92,13 +115,16 @@ final class PublicCacheGuards {
         }
     }
 
+    /** 在容量和有效期均受限的本地计数器中记录已上架房源的读取需求。 */
     void recordPublishedRead(long id) { demand.get(id, ignored -> new LongAdder()).increment(); }
 
+    /** 识别预置热点和当前统计窗口内已读取至少八次的房源。 */
     boolean hot(long id) {
         var reads = demand.getIfPresent(id);
         return hotIds.contains(id) || (reads != null && reads.sum() >= 8);
     }
 
+    /** 按公开路由和账号或来源地址计数，同一请求只计一次。Redis 不可用时仍由本机并发上限保护主库。 */
     void checkRate() {
         if (!rateLimit || !(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attrs)) return;
         var request = attrs.getRequest();
@@ -118,6 +144,7 @@ final class PublicCacheGuards {
         }
     }
 
+    /** 对调用方标识取 SHA-256 摘要，避免在限流键中直接保存账号或地址。 */
     private static String digest(String value) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
@@ -125,7 +152,7 @@ final class PublicCacheGuards {
         } catch (NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
     }
 
-    /** Poll only Redis in the worker; DB access and installing a value always stay on the owning request. */
+    /** 在同一等待期限内争取热点锁或复用其他节点填充的结果。后台任务只轮询 Redis，回源和安装缓存值留给原请求执行。 */
     <E,T> T rebuild(String lockKey, Supplier<E> probe, java.util.function.Function<E,T> accept,
                     Supplier<T> held, Consumer<String> metric) {
         var lock = clients.getObject().getLock(lockKey);
@@ -133,7 +160,7 @@ final class PublicCacheGuards {
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(200);
         try {
             for (;;) {
-                var acquisition = lock.tryLockAsync(0, 8, TimeUnit.SECONDS, owner);
+                var acquisition = track(lock.tryLockAsync(0, 8, TimeUnit.SECONDS, owner));
                 boolean acquired;
                 try {
                     acquired = await(acquisition, deadline);
@@ -143,7 +170,7 @@ final class PublicCacheGuards {
                     acquisition.whenComplete((success, failure) -> {
                         if (Boolean.TRUE.equals(success)) {
                             metric.accept("lateHotLeases");
-                            lock.unlockAsync(owner);
+                            track(lock.unlockAsync(owner));
                         }
                     });
                     throw late;
@@ -175,6 +202,7 @@ final class PublicCacheGuards {
         }
     }
 
+    /** 仅等待距离统一截止时间剩余的时长，并向调用方传递异步操作中的运行时异常。 */
     private static <T> T await(Future<T> future, long deadline) throws TimeoutException, InterruptedException {
         long remaining = deadline - System.nanoTime();
         if (remaining <= 0) throw new TimeoutException();
@@ -185,17 +213,23 @@ final class PublicCacheGuards {
         }
     }
 
-    private static void release(RLock lock, long owner, Consumer<String> metric) {
-        try { lock.unlockAsync(owner).toCompletableFuture().join(); }
+    /** 按本次逻辑持有者释放锁，记录超出租约或释放失败的次数。 */
+    private void release(RLock lock, long owner, Consumer<String> metric) {
+        try { track(lock.unlockAsync(owner)).toCompletableFuture().join(); }
         catch (RuntimeException failure) {
             metric.accept("lockReleaseFailures");
             log.warn("热点重建锁已到期或释放失败 key={}", lock.getName(), failure);
         }
     }
 
+    /** 将热点等待超时或中断映射为提示重试的 HTTP 503 响应。 */
     private static ResponseStatusException busy() {
         return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "该房源正在更新，请重试");
     }
 
-    @PreDestroy void close() { polls.shutdownNow(); }
+    /** 应用退出时停止副本进度检查，取消后台轮询任务。 */
+    @PreDestroy void close() {
+        if (replicaAck != null) replicaAck.close();
+        polls.shutdownNow();
+    }
 }

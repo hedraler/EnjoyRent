@@ -5,6 +5,7 @@ import { request, user } from '../api'
 import { unread } from '../unread'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import ThemeSwitch from '../components/ThemeSwitch.vue'
+import WorkspaceRail from '../components/WorkspaceRail.vue'
 const name = ref(user.value?.username || '')
 const route = useRoute()
 const cooperationActive = computed(() => ['/creator/cooperations', '/creator/discover'].includes(route.path))
@@ -14,6 +15,9 @@ let collapseTimer: ReturnType<typeof setTimeout> | undefined
 function expandCooperations() {
   clearTimeout(collapseTimer)
   cooperationOpen.value = true
+}
+function expandDesktop() {
+  if (!cooperationGroup.value?.closest('dialog')) expandCooperations()
 }
 function collapseCooperations() {
   clearTimeout(collapseTimer)
@@ -98,7 +102,7 @@ onBeforeUnmount(() => {
         /></RouterLink>
       </div>
     </header>
-    <aside class="cw-sidebar" aria-label="创作者侧栏">
+    <WorkspaceRail class="cw-sidebar" label="创作者侧栏">
       <RouterLink class="cw-publish" to="/creator/publish"
         ><OutlineIcon name="plus" class="cw-icon" />发布推广帖</RouterLink
       >
@@ -112,9 +116,9 @@ onBeforeUnmount(() => {
               }
             "
             class="cw-nav-group"
-            @pointerenter="expandCooperations"
-            @pointerleave="collapseCooperations"
-            @focusin="expandCooperations"
+            @pointerenter="$event.pointerType === 'mouse' && expandDesktop()"
+            @pointerleave="$event.pointerType === 'mouse' && collapseCooperations()"
+            @focusin="expandDesktop"
             @focusout="collapseCooperations"
           >
             <button
@@ -149,7 +153,7 @@ onBeforeUnmount(() => {
         >
         <p class="cw-sidebar-foot">享租客 · 创作者服务</p>
       </div>
-    </aside>
+    </WorkspaceRail>
     <main id="main" class="cw-main">
       <div>
         <RouterView :key="$route.fullPath" />

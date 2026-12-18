@@ -6,21 +6,24 @@ import OutlineIcon from './OutlineIcon.vue'
 import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps<{ propertyId: number }>()
+const emit = defineEmits<{ settled: [] }>()
 const owner = ref<PublicAuthor | null>(null)
 const displayName = computed(() => owner.value?.displayName?.trim() || owner.value?.username?.trim() || '')
 
 watch(
   () => props.propertyId,
   async (id, _, onCleanup) => {
-    let current = true
-    onCleanup(() => { current = false })
+    const controller = new AbortController()
+    onCleanup(() => controller.abort())
     owner.value = null
     try {
-      const data = await request<PropertySocial>(`/api/properties/${id}/social`, {}, false)
-      if (current && data?.owner && Number.isSafeInteger(data.owner.userId) && data.owner.userId > 0)
+      const data = await request<PropertySocial>(`/api/properties/${id}/social`, { signal: controller.signal }, false)
+      if (!controller.signal.aborted && data?.owner && Number.isSafeInteger(data.owner.userId) && data.owner.userId > 0)
         owner.value = data.owner
     } catch {
       // 公开资料不可用时仍可通过当前房源发起咨询。
+    } finally {
+      if (!controller.signal.aborted) emit('settled')
     }
   },
   { immediate: true },

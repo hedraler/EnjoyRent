@@ -54,9 +54,9 @@
 
 已有通知库启用异步动作前执行一次 [来源事件键迁移](../infra/sql/migrate_social_notification_source.sql) 和 [三期通用 Outbox 迁移](../infra/sql/migrate_phase3_outbox.sql)。历史通知的来源键保留 NULL。新安装的 [互动表](../infra/sql/create_social_notification_tables.sql) 已包含来源键。
 
-### 2026-12-03 虚拟机验收
+### 2026-12-03 历史验收
 
-两个独立的 Spring HTTP 实例在同一个测试 JVM 中运行。每个实例拥有自己的端口、Caffeine、Redis 连接及 Pub/Sub 订阅。三个中间件均在 `192.168.100.90`。只有 A 注册统计失效组，只有 B 注册互动通知组。测试用闩锁暂停 B 的通知处理，持续通过 HTTP 向 A 写入。两组均通过真实 RocketMQ 投递。[双实例测试](../backend/src/test/java/com/enjoyrent/infrastructure/cache/SocialEventsHttpIT.java)
+两个独立的 Spring HTTP 实例在同一个测试 JVM 中运行。每个实例拥有自己的端口、Caffeine、Redis 连接及 Pub/Sub 订阅。当时的三个中间件均运行在同一台独立测试主机。只有 A 注册统计失效组，只有 B 注册互动通知组。测试用闩锁暂停 B 的通知处理，持续通过 HTTP 向 A 写入。两组均通过真实 RocketMQ 投递。[双实例测试](../backend/src/test/java/com/enjoyrent/infrastructure/cache/SocialEventsHttpIT.java)
 
 | 场景 | 结果 |
 | --- | --- |
@@ -69,13 +69,15 @@
 
 专项产生 14 条 SOCIAL 源事件、12 条互动通知，12 条均有关联来源。两组的随机主题路由及消费偏移清理后为 0，使用过的两座随机数据库均已删除。双节点用例 1/1 通过，用时 30.78 秒，原事务和二期缓存回归 10/10 通过，用时 26.09 秒。联合 Maven 结果为 11 项通过，0 项失败、错误或跳过。工作区日志为 `.local/social-phase3-final.log`。
 
-在仓库根目录使用 JDK 21 和已配置的测试数据库凭据复现。以下用例会创建并回收独立的临时资源。
+按照[运行手册](runbook.md#验证和演示)准备 JDK 21 和本机隔离测试环境，在仓库根目录用 PowerShell 复查。以下用例会创建并回收独立的临时资源。
 
 ```powershell
-mvn -o -f backend/pom.xml '-Dtest=PropertyPostPersistenceIT,SocialEventsHttpIT' '-Dtest.mysql.host=192.168.100.90' '-Dtest.redis.host=192.168.100.90' '-Dspring.data.redis.host=192.168.100.90' '-Dproperty.it.namesrv=192.168.100.90:9876' '-Dproperty.it.broker=192.168.100.90:10911' '-DargLine=-XX:ActiveProcessorCount=4' test
+mvn.cmd -f backend/pom.xml '-Dtest=PropertyPostPersistenceIT,SocialEventsHttpIT' '-DargLine=-XX:ActiveProcessorCount=4' test
 ```
 
 ## 数据安装
+
+下文仅记录早期增量的安装条件。当前本机环境通过[数据库初始化与恢复指南](数据库初始化与恢复指南.md)中的脚本建库和核验，无需手工运行旧版安装工具。
 
 `infra/sql/create_social_notification_tables.sql` 新建 `user_follow`、`property_comment_reply`、`social_notification`，不改写原表。依赖已安装的房源互动、房源版本、账号及公开资料表。
 

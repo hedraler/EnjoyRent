@@ -86,7 +86,7 @@ public class CooperationService {
         return view(require(record.getId()));
     }
 
-    /** 房东接受或拒绝原报价，锁后重新检查状态并阻止自我合作。 */
+    /** 接受报价前复核创作者账号、产权关系和有效期。房东仍可拒绝已停用账号的待处理报价。 */
     public Cooperation decide(long id, Decision input, BusinessActor actor) {
         actor.require("OWNER");
         CooperationRecord found = require(id);
@@ -100,6 +100,9 @@ public class CooperationService {
         }
         if (input.approve()) {
             context.available(unit);
+            if (mapper.lockEnabledCreator(record.getCreatorUserId()) == null) {
+                throw conflict("创作者账号已停用，暂不能接受合作");
+            }
             if (context.self(unit, record.getCreatorUserId())
                     || expired(record.getExpiresAt(), Instant.now())) {
                 throw conflict("合作已失效或属于自我推广");
@@ -191,11 +194,7 @@ public class CooperationService {
     Cooperation view(CooperationRecord record) {
         long arrival = record.getArrivalFen();
         long deal = record.getDealFen();
-        String status = record.getStatus();
-        if (Set.of("ACTIVE", "PENDING").contains(status)
-                && expired(record.getExpiresAt(), Instant.now())) {
-            status = "EXPIRED";
-        }
+        String status = PromotionContextService.authorizationStatus(record.getStatus(), record.getExpiresAt());
         return new Cooperation(
                 record.getId(),
                 record.getUnitId(),

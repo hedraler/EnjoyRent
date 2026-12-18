@@ -86,12 +86,17 @@ export function savePending(userId: number, request: PendingTopUp) {
   }
 }
 /** 使用跨标签页锁创建或复用待确认请求，先持久化UUID再允许发送资金操作。 */
-export async function beginTopUp(userId: number, packageCode: string): Promise<PendingTopUp> {
+export async function beginTopUp(
+  userId: number,
+  packageCode: string,
+  isCurrent?: () => boolean,
+): Promise<PendingTopUp> {
   if (!Number.isSafeInteger(userId) || userId <= 0 || !['SMALL', 'MEDIUM', 'LARGE'].includes(packageCode))
     throw new Error('充值操作不合法')
   if (typeof navigator === 'undefined' || !navigator.locks)
     throw new Error('当前浏览器不支持安全充值操作，请使用支持Web Locks的浏览器')
   return navigator.locks.request(`enjoy-rent-wallet-topup-${userId}`, () => {
+    if (isCurrent && !isCurrent()) throw new Error('登录状态已变化，请重新核对账户')
     const prior = readPending(userId)
     if (prior) return prior
     const operation = { packageCode, requestId: crypto.randomUUID() }

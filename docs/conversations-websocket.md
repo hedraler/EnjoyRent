@@ -2,7 +2,7 @@
 
 ## 当前会话与工作区
 
-截至 2026-12-03，会话由两端的账号和聊天身份共同确定。`TENANT` 和 `CREATOR` 共用 `PERSONAL`，房东使用 `OWNER`。数据库将账号由小到大排序，身份随其所属账号一起排序。`UNIQUE(user_low,low_scope,user_high,high_scope)` 处理并发发起。[会话结构方案](聊天会话结构调整方案.md)
+截至 2026-12-03，会话由两端的账号和聊天身份共同确定。`TENANT` 和 `CREATOR` 共用 `PERSONAL`，房东使用 `OWNER`。数据库将账号由小到大排序，身份随其所属账号一起排序。`UNIQUE(user_low,low_scope,user_high,high_scope)` 处理并发发起。约束演变可查[会话身份增量](../infra/sql/migrate_conversation_scopes.sql)，当前建库按[初始化指南](数据库初始化与恢复指南.md)执行。
 
 | 入口 | 发起方与对方 | 打开后的来源 |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ HTTP 请求通过 `X-Chat-Workspace` 传 `TENANT`、`CREATOR`、`OWNER` 或 `PER
 | `GET /api/conversations`、`GET /api/conversations/{id}` | 返回本工作区列表或深链详情。详情包含 `contexts`。 |
 | `GET /api/conversations/{id}/messages`、`POST /api/conversations/{id}/messages` | 分页查询或提交文字。文字发送仅需 `body`、`requestId`。 |
 | `GET /api/me/unread-counts`、`POST /api/me/conversations/{id}/read` | 消息角标按未读会话计数。四期启用后，包括尚未生成通知的已提交消息。可传 `{"throughMessageId":123}` 标读到本会话该条消息，未传时沿用标读整条会话的行为。 |
-| `GET /api/me/share-recipients`、`POST /api/posts/{id}/shares` | 按本工作区会话选择目标，传 `conversationIds`。见[帖子分享](post-sharing.md)。 |
+| `GET /api/me/share-recipients`、`POST /api/posts/{id}/shares` | 按本工作区会话选择目标，传 `conversationIds`。见[帖子分享](#帖子分享消息2026-11-25)。 |
 
 消息页为 `/messages`、`/creator/messages`、`/owner/messages`，均支持 `?conversation={id}`。房源、帖子和推广合作入口负责找到参与双方，打开时只登记会话来源。进入聊天后直接输入正文即可发送。新留言、分享卡片和附言均不绑定业务来源，卡片继续保存所分享的帖子 ID。迁移前已经明确的来源可在历史消息中查看。草稿及未确认的发送按账号、聊天身份和会话保存在内存中，退出账号后清理。
 
@@ -63,6 +63,13 @@ FROM notification WHERE subject_type='CONVERSATION';
 本轮类型检查、生产构建、22 项前端单元测试、全部 68 项电脑端浏览器测试和 11 项后端相关测试通过。后端覆盖参与人摘要隔离、最近留言排序和既有消息事务；隔离数据库已清理。最终截图已查看，确认纸飞机图标、发送文字、固定标题和输入区；浏览器使用模拟 HTTP/WebSocket，未进行真实后端联调。
 
 ## 连接与权限
+
+### 客户端首次导航和整页恢复
+
+- 路由守卫完成后才按 `PERSONAL`、`OWNER` 或 `CREATOR` 读取未读和发起鉴权。登录页等待目标路由。消息页管理当前会话的连接，其他路由由应用外层订阅，避免直达房东或创作者页面时临时建立个人连接。
+- 单页内离开时关闭原订阅。整页跳转在 `beforeunload` 尝试以 1000 关闭空闲连接，让浏览器有时间收取服务端的关闭帧。已取消的导航、等待发送确认中的连接继续保留到 `pagehide`。如果浏览器取消跳转，没有触发 `pagehide`，5 秒后尝试按原身份重连。该定时器只用于恢复，消息仍由 WebSocket 推送。
+- `pagehide` 取消定时器并停止连接，`pageshow` 恢复前重新核对原账号，重复显示不重复订阅。上一次连接发出的刷新请求迟到时不能覆盖此轮订阅。已卸载的组件不再监听这些事件。页面被强制终止时不能保证执行离开事件，消息以服务端已持久化的记录为准。
+- `frontend-user/e2e/windows-conversation-live.mjs` 在真实浏览器中核对每次导航的连接数、首条鉴权结果和工作区，只保留计数与状态。未读、草稿、历史恢复和跨账号收发另有自动化检查。
 
 浏览器连接同源 `/ws/conversations`，首帧携带 Access Token 和当前工作区。服务端使用 `JwtDecoder` 和 `JwtUserConverter` 检查凭证、撤销状态及当前角色。工作区不可用时关闭码为 4004。登录撤销使用 4003，访问凭证失效使用 4001。Refresh Token 只用于现有 HTTP 刷新接口。
 
@@ -115,7 +122,7 @@ HTTP会话创建、会话列表和分页历史查询继续使用现有API，前�
 
 ## 帖子分享消息（2026-11-25）
 
-`POST /api/posts/{id}/shares` 将帖子卡片与可选附言保存为两条独立消息，整批成功后沿用 `NEW_MESSAGE` 向双方推送。该请求使用HTTP响应确认整批结果，不发送新的WebSocket指令。详见[帖子详情与私信分享](post-sharing.md)。
+`POST /api/posts/{id}/shares` 将帖子卡片与可选附言保存为两条独立消息，整批成功后沿用 `NEW_MESSAGE` 向双方推送。该请求使用 HTTP 响应确认整批结果，不发送新的 WebSocket 指令。请求示例见[接口清单](apifox/导入说明.md#接口清单)，下架后的卡片可见性见[真实社区验收](用户端页面验收.md#真实社区和-websocket)。
 
 历史和实时 `message` 新增 `kind` 与可空 `sharedPost`。原四个字段继续保留，旧文字消息为 `kind=TEXT`、`sharedPost=null`。帖子示例：
 
@@ -142,7 +149,7 @@ HTTP会话创建、会话列表和分页历史查询继续使用现有API，前�
 
 ## 2026-12-03 验收与复现
 
-在项目根目录使用 JDK 21 和已安装的前端依赖。集成测试启动一台 Spring Boot 实例并访问 `192.168.100.90` 的 MySQL 和 Redis。测试读取项目配置，创建随机测试库、Redis 键命名空间和临时账号，结束后清理。先构建前端，真实页面验收会加载该构建。
+表格记录 2026-12-03 在旧测试环境中的结果。按照[运行手册](runbook.md#验证和演示)准备 JDK 21 和本机隔离测试环境，在仓库根目录用 PowerShell 复查。集成测试启动一台 Spring Boot 实例，连接本机 MySQL 和独立测试 Redis。测试创建随机库、Redis 键命名空间和临时账号，结束后清理。真实页面验收会加载前端构建，`test:e2e` 单独覆盖模拟接口场景。
 
 ```powershell
 npm.cmd --prefix frontend-user run build
@@ -156,7 +163,7 @@ $chatTests = @(
   'UserHomeWebTest', 'UserHubWebTest',
   'WorkflowPersistenceIT#conversationsAndNotificationsArePrivate+userHubAndPerspectivesStayPersonal+conversationSummariesArePrivateAndSorted'
 ) -join ','
-mvn -o -f backend/pom.xml "-Dtest=$chatTests" '-Dtest.mysql.host=192.168.100.90' '-Dspring.data.redis.host=192.168.100.90' '-Dspring.data.redis.port=16379' test
+mvn.cmd -f backend/pom.xml "-Dtest=$chatTests" test
 ```
 
 | 实测项 | 核对方法 |

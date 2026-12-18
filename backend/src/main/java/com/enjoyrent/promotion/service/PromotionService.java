@@ -33,9 +33,12 @@ public class PromotionService {
     @Autowired(required=false)
     private PostRankEvents rank;
 
+    /** 出租单元的可推广状态变更时，在业务事务中同步记录排序刷新需求。 */
     @Transactional(propagation=Propagation.MANDATORY)
     public void unitEligibilityChanged(long unitId) {
-        if (rank != null) rank.unitChanged(unitId);
+        if (rank != null) {
+            rank.unitChanged(unitId);
+        }
     }
 
     /** 提交或幂等读取合作报价。 */
@@ -86,6 +89,12 @@ public class PromotionService {
     @Transactional(readOnly = true)
     public Post detail(long id) {
         return posts.detail(id);
+    }
+
+    /** 按登录人分页读取仍对外可见的帖子收藏。 */
+    @Transactional(readOnly = true)
+    public PageResult<Post> favorites(BusinessActor actor, int page, int size) {
+        return posts.favorites(actor, page, size);
     }
 
     /** 分页读取本人发布的全部帖子。 */

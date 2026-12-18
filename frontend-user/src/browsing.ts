@@ -34,7 +34,7 @@ export function hasViewed(kind: Kind, id: number | null | undefined) {
   return !!id && history.value[kind].includes(id)
 }
 /** 仅在详情成功读取后调用；本地立即响应，登录用户另幂等同步服务器。 */
-export async function rememberView(kind: Kind, id: number, account = scope.value) {
+export async function rememberView(kind: Kind, id: number, account = scope.value, after?: Promise<void>) {
   if (account !== scope.value || !Number.isSafeInteger(id) || id <= 0) return
   const next = { ...history.value, [kind]: [...new Set([...history.value[kind], id])].slice(-2000) }
   history.value = next
@@ -45,6 +45,8 @@ export async function rememberView(kind: Kind, id: number, account = scope.value
   }
   if (account !== 'anonymous') {
     try {
+      if (after) await after
+      if (account !== scope.value) return
       await request(`/api/${kind}/${id}/view`, { method: 'PUT' })
     } catch {
       /* 阅读成功不因历史同步失败而中断 */

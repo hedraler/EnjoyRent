@@ -1,7 +1,9 @@
 package com.enjoyrent.booking;
 import com.enjoyrent.booking.controller.BookingController;
+import com.enjoyrent.booking.controller.BookingRescheduleController;
 import com.enjoyrent.booking.controller.BookingDemoController;
 import com.enjoyrent.booking.service.BookingService;
+import com.enjoyrent.booking.service.BookingRescheduleService;
 import com.enjoyrent.booking.service.ContractService;
 import com.enjoyrent.booking.service.LeaseService;
 import com.enjoyrent.booking.service.RewardService;
@@ -34,7 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** 业务全流程的HTTP权限与输入契约测试，验证公开浏览、受保护变更和不可冒充的请求身份。使用MockMvc和服务替身，不启动真实HTTP服务器或访问数据库。 */
-@WebMvcTest(controllers={PromotionController.class,CreatorApplicationController.class,BookingController.class,BookingDemoController.class,SupportController.class,OwnerWorkspaceController.class,WorkflowWebTest.CreatorArea.class})
+@WebMvcTest(controllers={PromotionController.class,CreatorApplicationController.class,BookingController.class,BookingRescheduleController.class,BookingDemoController.class,SupportController.class,OwnerWorkspaceController.class,WorkflowWebTest.CreatorArea.class})
 @Import({SecurityConfig.class,SecurityResponseWriter.class,WorkflowWebTest.CreatorArea.class}) @ActiveProfiles("demo")
 class WorkflowWebTest {
     /** 仅测试上下文注册的创作者接口，验证命名空间规则覆盖未来接口及各HTTP方法。 */
@@ -75,6 +77,7 @@ class WorkflowWebTest {
         verify(posts).publishPromotion(argThat(input->input.photoFileIds().isEmpty() && input.cooperationId()==3L),argThat(actor->actor.userId()==42));
         verify(posts,never()).publish(any(),any());
     }
+    /** 核对公开房间的关联帖接口同时传递房源、出租单元和分页条件。 */
     @Test void publicUnitPostsBindBothIdsAndPagination() throws Exception {
         String path = "/api/properties/9/units/11/posts";
         when(discovery.unitPosts(9, 11, 2, 3)).thenReturn(new PageResult<>(List.of(), 2, 3, 0));
@@ -96,11 +99,77 @@ class WorkflowWebTest {
         verify(discovery).viewProperty(eq(7L),argThat(actor->actor.userId()==42));
     }
     @MockitoBean BookingService bookings;
+    @MockitoBean BookingRescheduleService reschedules;
     @MockitoBean LeaseService leases;
     @MockitoBean RewardService rewards;
     @MockitoBean SupportService support;
     @MockitoBean JwtDecoder decoder;
     @MockitoBean JwtUserConverter converter;
+    /** 拒绝缺失的审批结论和未同意的冲正，并核实所见奖励版本传到业务层。 */
+    @Test void decisionsMustBeExplicitAndReversalRequiresApproval() throws Exception {
+        var admin=jwt().jwt(t->t.subject("42")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"));
+        for(String path:List.of("/api/admin/intents/2/review","/api/admin/rewards/2/review",
+                "/api/admin/rewards/2/reverse","/api/cooperations/2/decision")){
+            mvc.perform(post(path).with(admin).contentType("application/json")
+                    .content("{\"version\":0,\"reason\":\"已核查相关记录和双方提交的材料\"}"))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40001));
+        }
+        mvc.perform(post("/api/admin/rewards/2/reverse").with(admin).contentType("application/json")
+                .content("{\"version\":0,\"reason\":\"暂不冲正本次已完成结算的奖励\",\"approve\":false}"))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(rewards,leases,cooperations);
+        mvc.perform(post("/api/admin/rewards/2/reverse").with(admin).contentType("application/json")
+                .content("{\"version\":82,\"reason\":\"已核查相关记录和双方提交的材料\",\"approve\":true}"))
+                .andExpect(status().isOk());
+        verify(rewards).reverse(eq(2L), eq(new com.enjoyrent.booking.dto.BookingContracts.Decision(
+                82, true, "已核查相关记录和双方提交的材料")), argThat(actor -> actor.userId() == 42));
+    }
+    /** 改约使用认证账号、非负版本和有效时间，忽略提交方伪造的用户编号。 */
+    @Test void rescheduleRequiresLoginPositiveVersionAndCurrentParticipant() throws Exception {
+        var path="/api/bookings/15/reschedule";
+        var body="""
+                {"version":4,"startsAt":"2028-01-02T07:30:00Z","reason":"改到周末看房","userId":989}
+                """;
+        mvc.perform(post(path).contentType("application/json").content(body)).andExpect(status().isUnauthorized());
+        for(String invalid:List.of(body.replace("改到周末看房","  "),body.replace("4,","-1,"),
+                body.replace("\"version\":4,",""),body.replace("2028-01-02T07:30:00Z","未选择"))) {
+            mvc.perform(post(path).with(jwt().jwt(t->t.subject("42"))).contentType("application/json").content(invalid))
+                    .andExpect(status().isBadRequest());
+        }
+        verifyNoInteractions(reschedules);
+        mvc.perform(post(path).with(jwt().jwt(t->t.subject("42"))).contentType("application/json").content(body))
+                .andExpect(status().isOk());
+        verify(reschedules).request(eq(15L),argThat(r->r.version()==4 && r.reason().equals("改到周末看房")),
+                argThat(a->a.userId()==42));
+        for(String decision:List.of("accept","reject","cancel")) {
+            mvc.perform(post(path+"/"+decision).with(jwt().jwt(t->t.subject("42")))
+                    .contentType("application/json").content("{\"version\":5}")).andExpect(status().isOk());
+            verify(reschedules).decide(eq(15L),eq(decision),eq(5L),argThat(a->a.userId()==42));
+        }
+    }
+    /** 本人申诉与预约款按登录账号过滤，结案意见去除首尾空格后仍应满足长度限制。 */
+    @Test void personalCaseAndDepositApisUseAuthenticatedReporterAndValidateStrippedText() throws Exception {
+        for(String path:List.of("/api/me/support-cases","/api/me/support-cases/55","/api/me/deposit-transactions")){
+            mvc.perform(get(path)).andExpect(status().isUnauthorized());
+            mvc.perform(get(path).param("page","2").param("size","5").param("reporterUserId","999")
+                    .with(jwt().jwt(t->t.subject("42")).authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))))
+                    .andExpect(status().isOk());
+        }
+        verify(support).myCases(argThat(actor->actor.userId()==42),eq(2),eq(5));
+        verify(support).myDeposits(argThat(actor->actor.userId()==42),eq(2),eq(5));
+        verify(support).myCase(eq(55L),argThat(actor->actor.userId()==42));
+        mvc.perform(post("/api/support-cases").with(jwt().jwt(t->t.subject("42"))).contentType("application/json")
+                .content("""
+                        {"subjectType":"POST","subjectId":3,"reason":"     过短    ","evidenceFileIds":[]}
+                        """)).andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value(40001));
+        verify(support,never()).report(any(),any());
+    }
+    /** 核实租金排序作为分页查询条件传给找房服务。 */
+    @Test void rentSortReachesDiscoveryBeforePagination() throws Exception {
+        mvc.perform(get("/api/discovery/posts").param("sort","rentAsc").param("page","3").param("size","2"))
+                .andExpect(status().isOk());
+        verify(discovery).find("","","","","",null,null,"rentAsc",3,2,null);
+    }
     /** 提交创作者申请只取当前登录账号，客户端提供的账号字段不能影响归属。 */
     @Test void creatorApplicationUsesCurrentIdentity() throws Exception {
         mvc.perform(post("/api/me/creator-enrollment")).andExpect(status().isUnauthorized());

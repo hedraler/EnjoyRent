@@ -15,6 +15,7 @@ const offers = ref<Offer[]>([]),
 const error = ref(''),
   loading = ref(false)
 let generation = 0
+let listing: AbortController | undefined
 const timers = new Map<number, ReturnType<typeof setTimeout>>()
 const labels: Record<string, string> = {
   AVAILABLE: '领取优惠券',
@@ -29,6 +30,7 @@ const labels: Record<string, string> = {
 }
 function cancel() {
   ++generation
+  listing?.abort()
   for (const t of timers.values()) clearTimeout(t)
   timers.clear()
 }
@@ -53,6 +55,7 @@ async function poll(o: Offer, seq: number, delay = 500) {
 }
 async function load() {
   cancel()
+  listing = new AbortController()
   const seq = generation
   offers.value = []
   busy.value = {}
@@ -60,7 +63,7 @@ async function load() {
   error.value = ''
   loading.value = true
   try {
-    const data = await request<Offer[]>('/api/properties/' + props.propertyId + '/coupons')
+    const data = await request<Offer[]>('/api/properties/' + props.propertyId + '/coupons', { signal: listing.signal })
     if (seq !== generation) return
     offers.value = data
     for (const o of offers.value)

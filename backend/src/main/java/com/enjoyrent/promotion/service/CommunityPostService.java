@@ -9,6 +9,9 @@ import com.enjoyrent.infrastructure.file.service.FileReferenceValidator;
 import com.enjoyrent.promotion.dto.PromotionContracts.*;
 import com.enjoyrent.promotion.mapper.CommunityPostMapper;
 import com.enjoyrent.promotion.model.CommunityPostRecord;
+import com.enjoyrent.promotion.model.PostPageRecord;
+import com.enjoyrent.promotion.model.PostRegionRecord;
+import com.enjoyrent.promotion.model.RentalUnitContext;
 import com.enjoyrent.promotion.ranking.PostRankEvents;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -23,6 +26,7 @@ import tools.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /** 社区内容业务服务，负责帖子发布、隐藏和公开展示。协调图片引用、普通帖地区及动态合作卡片，保留历史内容与权限边界。 */
 @Service
@@ -120,11 +124,15 @@ public class CommunityPostService {
         if (keyword.length() > 100) {
             throw bad("搜索词过长");
         }
-        var items =
-                mapper.browse(keyword, size, (page - 1) * size).stream()
-                        .map(id -> read(id, true))
-                        .toList();
-        return new PageResult<>(items, page, size, mapper.browseCount(keyword));
+        var rows = mapper.browse(keyword, size, (page - 1) * size);
+        return new PageResult<>(publicDetails(rows), page, size, mapper.browseCount(keyword));
+    }
+
+    /** 社区浏览和作者主页按分页顺序组装公开内容，同页合作卡片只读取一次。 */
+    @Transactional(readOnly = true)
+    List<Post> publicDetails(List<PostPageRecord> rows) {
+        loadCards(rows);
+        return rows.stream().map(this::publicDetail).toList();
     }
 
     /** 读取公开帖子详情，隐藏内容不通过公开入口返回。 */
@@ -137,18 +145,71 @@ public class CommunityPostService {
     @Transactional(readOnly = true)
     public Post ownDetail(long id, BusinessActor actor) {
         CommunityPostRecord record = mapper.find(id);
-        if (record == null || record.getAuthorUserId() != actor.userId()) throw missing();
-        return read(id, false);
+        if (record == null || record.getAuthorUserId() != actor.userId()) {
+            throw missing();
+        }
+        return read(record);
+    }
+
+    /** 收藏列表只展示本人收藏且仍然公开的帖子，单独统计全部匹配记录。 */
+    @Transactional(readOnly = true)
+    public PageResult<Post> favorites(BusinessActor actor, int page, int size) {
+        PageResult.validate(page, size);
+        var rows = mapper.favorites(actor.userId(), size, (page - 1) * size);
+        loadCards(rows);
+        var items = rows.stream().map(this::publicDetail).toList();
+        return new PageResult<>(items, page, size, mapper.favoriteCount(actor.userId()));
+    }
+
+    /** 批量装载当前页所需的合作卡片，复核帖子与授权的作者一致，保持原分页顺序。 */
+    @Transactional(readOnly = true)
+    void loadCards(List<? extends PostPageRecord> rows) {
+        var ids = rows.stream().map(CommunityPostRecord::getCooperationId)
+                .filter(Objects::nonNull).distinct().toList();
+        var cards = context.cards(ids);
+        for (var row : rows) {
+            if (row.getCooperationId() != null) {
+                var card = cards.get(row.getCooperationId());
+                if (card == null || card.unit().getCreatorUserId() != row.getAuthorUserId()) {
+                    throw missing();
+                }
+                row.setCard(card);
+            }
+        }
+    }
+
+    /** 从管理页已加载的数据读取本人帖子，包括主动隐藏的历史内容。 */
+    Post ownDetail(PostPageRecord row, BusinessActor actor) {
+        if (row.getAuthorUserId() != actor.userId()) {
+            throw missing();
+        }
+        return pageDetail(row);
+    }
+
+    /** 公开概览和收藏入口均要求当前帖子公开，不通过批量路径绕过隐藏状态。 */
+    Post publicDetail(PostPageRecord row) {
+        if (!"PUBLIC".equals(row.getStatus())) {
+            throw missing();
+        }
+        return pageDetail(row);
+    }
+
+    /** 使用列表已经加载的地区、房源及可用性结果组装详情，不再逐项查询。 */
+    private Post pageDetail(PostPageRecord row) {
+        if (row.getCooperationId() == null) {
+            return view(row, row.region(), null, null, null, false);
+        }
+        var card = row.getCard();
+        return view(row, null, card.unit().getUnitId(), card.unit(), card.snapshot(), card.publishable());
     }
 
     /** 分页读取本人全部帖子，包括已隐藏记录。 */
     @Transactional(readOnly = true)
     public PageResult<Post> myPosts(BusinessActor actor, int page, int size) {
         PageResult.validate(page, size);
-        var items =
-                mapper.byAuthor(actor.userId(), false, size, (page - 1) * size).stream()
-                        .map(id -> read(id, false))
-                        .toList();
+        var rows = mapper.byAuthor(actor.userId(), false, size, (page - 1) * size);
+        loadCards(rows);
+        var items = rows.stream().map(row -> ownDetail(row, actor)).toList();
         return new PageResult<>(items, page, size, mapper.authorCount(actor.userId(), false));
     }
 
@@ -158,60 +219,67 @@ public class CommunityPostService {
         if (record == null || (publicOnly && !record.getStatus().equals("PUBLIC"))) {
             throw missing();
         }
+        return read(record);
+    }
+
+    /** 单篇详情使用已有的实时授权和房源校验，普通帖子单独加载地区。 */
+    private Post read(CommunityPostRecord record) {
+        if (record.getCooperationId() == null) {
+            return view(record, mapper.region(record.getId()), null, null, null, false);
+        }
+        var cooperation = cooperations.require(record.getCooperationId());
+        var unit = context.findUnit(cooperation.getUnitId());
+        boolean active = unit != null && context.valid(cooperation, unit);
+        var snapshot = unit == null ? null : json.readTree(unit.getSnapshotJson());
+        return view(record, null, cooperation.getUnitId(), unit, snapshot, active);
+    }
+
+    /** 单篇和列表使用相同的公开字段、当前单元和图片回退规则。 */
+    private Post view(
+            CommunityPostRecord record,
+            PostRegionRecord region,
+            Long unitId,
+            RentalUnitContext unit,
+            JsonNode snapshot,
+            boolean active) {
         Long cooperationId = record.getCooperationId();
-        Long unitId = null;
         Long propertyId = null;
         Long rent = null;
-        boolean active = false;
-        String province = "";
-        String city = "";
-        String district = "";
+        String province = region == null ? "" : region.getProvince();
+        String city = region == null ? "" : region.getCity();
+        String district = region == null ? "" : region.getDistrict();
         String mode = "";
         String community = "";
         String unitName = "";
         BigDecimal unitArea = null;
         JsonNode publicInput = null;
-        if (cooperationId != null) {
-            var cooperation = cooperations.require(cooperationId);
-            unitId = cooperation.getUnitId();
-            var unit = context.findUnit(unitId);
-            if (unit != null) {
-                propertyId = unit.getId();
-                active = context.valid(cooperation, unit);
-                var snapshot = json.readTree(unit.getSnapshotJson());
-                var location = snapshot.path("input");
-                province = location.path("province").asText("");
-                city = location.path("city").asText("");
-                district = location.path("district").asText("");
-                mode = unit.getRentalMode();
-                if ("APPROVED".equals(unit.getStatus()) && Boolean.TRUE.equals(unit.getPublished())) {
-                    publicInput = location;
-                    community = location.path("community").asText("");
-                }
-                for (var item : snapshot.path("units")) {
-                    if (item.path("id").asLong() == unitId) {
-                        if (item.hasNonNull("monthlyRentFen")) {
-                            rent = item.path("monthlyRentFen").asLong();
-                        }
-                        if (publicInput != null) {
-                            unitName = item.path("name").asText("");
-                            var area = item.path("area");
-                            unitArea = area.isNumber() ? area.decimalValue() : null;
-                        }
-                        break;
-                    }
-                }
+        if (snapshot != null) {
+            propertyId = unit.getId();
+            var location = snapshot.path("input");
+            province = location.path("province").asText("");
+            city = location.path("city").asText("");
+            district = location.path("district").asText("");
+            mode = unit.getRentalMode();
+            if ("APPROVED".equals(unit.getStatus()) && Boolean.TRUE.equals(unit.getPublished())) {
+                publicInput = location;
+                community = location.path("community").asText("");
             }
-        } else {
-            var location = mapper.region(id);
-            if (location != null) {
-                province = location.getProvince();
-                city = location.getCity();
-                district = location.getDistrict();
+            for (var item : snapshot.path("units")) {
+                if (item.path("id").asLong() == unitId) {
+                    if (item.hasNonNull("monthlyRentFen")) {
+                        rent = item.path("monthlyRentFen").asLong();
+                    }
+                    if (publicInput != null) {
+                        unitName = item.path("name").asText("");
+                        var area = item.path("area");
+                        unitArea = area.isNumber() ? area.decimalValue() : null;
+                    }
+                    break;
+                }
             }
         }
         return new Post(
-                id,
+                record.getId(),
                 record.getAuthorUserId(),
                 record.getTitle(),
                 record.getBody(),

@@ -34,6 +34,14 @@ it('不同账号的待确认请求隔离，换套餐不能覆盖已有待确认�
   expect(readPending(99)).toBeNull()
   expect(await beginTopUp(42, 'LARGE')).toEqual(first)
 })
+it('排队中的充值拿到锁时已切换账号，不为旧用户生成待确认记录', async () => {
+  let open = true
+  const attempt = beginTopUp(42, 'SMALL', () => open)
+  open = false
+  await expect(attempt).rejects.toThrow('登录状态已变化')
+  expect(readPending(42)).toBeNull()
+  expect(readPending(99)).toBeNull()
+})
 it('旧充值确认响应不能清除另一个新的待确认操作', () => {
   const latest = { packageCode: 'MEDIUM', requestId: '10000000-0000-4000-8000-000000000002' }
   savePending(42, latest)

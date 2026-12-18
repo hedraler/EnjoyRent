@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { expectRecordLayout } from './record-layout'
 import { readFileSync } from 'node:fs'
 import type { DiscoveryProperty } from '../src/creator-discovery'
 
@@ -51,11 +52,14 @@ async function fixture(
   page: Page,
   options: {
     many?: boolean
+    longTitle?: boolean
     failList?: boolean
     failOffer?: boolean
     stale?: boolean
     failPhoto?: boolean
     delayFilter?: boolean
+    waitForEntry?: Promise<void>
+    linkedUnit?: 'PENDING' | 'ACTIVE' | 'past' | 'removed'
   } = {},
 ) {
   await page.addInitScript(
@@ -68,6 +72,14 @@ async function fixture(
   )
   await page.routeWebSocket('**/ws/**', (socket) => socket.close())
   let properties = structuredClone(sample)
+  if (options.longTitle) {
+    const first = properties[0]!
+    first.title = '长标题住宅'.repeat(16)
+    first.ownerName = '西溪湖畔的许女士'
+    first.units[0]!.name = 'A'.repeat(40)
+  }
+  if (options.linkedUnit && options.linkedUnit !== 'past')
+    properties = properties.map(p => ({ ...p, units: p.units.filter(unit => unit.unitId !== 81) }))
   if (options.many)
     properties = Array.from({ length: 15 }, (_, i) => ({
       ...structuredClone(sample[i % 3]!),
@@ -152,6 +164,20 @@ async function fixture(
       const value = [...properties, history].find((p) => p.propertyId === Number(path.split('/').at(-1)))
       return value?.units.length ? send(value) : send(null, 404)
     }
+    if (path === '/api/creator/units/81/entry') {
+      await options.waitForEntry
+      const status = options.linkedUnit
+      const current = status === 'ACTIVE' || status === 'PENDING' ? {
+        cooperation: {
+          id: 291, unitId: 81, creatorUserId: viewer.id, status, version: 1,
+          expiresAt: '2027-08-01T10:30:00Z', arrivalFen: 2000, arrivalNetFen: 1988,
+          arrivalFeeFen: 12, dealFen: 100000, dealNetFen: 99400, dealFeeFen: 600,
+        },
+        property: { ...sample[1], title: '梧桐公寓 · 近地铁的带露台两居室', unitId: 81, unitName: '朝南主卧', available: true },
+        publishable: status === 'ACTIVE',
+      } : null
+      return send({ propertyId: 8, unitId: 81, previouslyCooperated: status === 'past', current })
+    }
     if (path === '/api/creator/units/81') return send({ propertyId: 8, unitId: 81 })
     if (path === '/api/cooperations' && req.method() === 'POST') {
       if (options.failOffer) {
@@ -205,6 +231,79 @@ async function fixture(
   return { calls, errors }
 }
 
+const discoveryWidths = [320, 390, 520, 540, 700, 768, 1024, 1440]
+
+test('寻找合作的房源、单元与房东可直接读全', async ({ page }) => {
+  const state = await fixture(page, { longTitle: true })
+  await page.goto('/creator/discover')
+  const cards = page.locator('.cd-card')
+  await expect(cards).toHaveCount(3)
+  await expect(cards.first()).toContainText('A'.repeat(40))
+  for (const width of discoveryWidths) {
+    await page.setViewportSize({ width, height: 844 })
+    await expectRecordLayout(
+      page.locator('.cd-grid'),
+      '.cd-card-title h2, .cd-meta span, .cd-owner > span:last-child',
+      '合作房源 ' + width,
+    )
+  }
+  expect(state.errors).toEqual([])
+})
+
+test('合作申请表在手机上能选择次卧、核对两项报价并提交', async ({ page }) => {
+  const state = await fixture(page)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/creator/discover')
+  await page.getByRole('article', { name: '梧桐公寓' }).getByRole('button', { name: '申请合作' }).click()
+  const drawer = page.getByRole('dialog', { name: '申请合作', exact: true })
+  const second = drawer.getByRole('radio', { name: /北向次卧/ })
+  const submit = drawer.getByRole('button', { name: '提交合作申请' })
+  await expect(drawer.getByRole('radio')).toHaveCount(2)
+  await second.check()
+  await expect(second).toHaveValue('82')
+  for (const width of discoveryWidths) {
+    await page.setViewportSize({ width, height: 844 })
+    await expect(second).toBeChecked()
+    const outside = await drawer.evaluate((dialog) => {
+      const required = [dialog, ...dialog.querySelectorAll(
+        '.cd-unit-option, .cm-field input, .cm-estimate, .cm-close, .cm-drawer-footer button',
+      )]
+      return required.filter((node) => {
+        const box = node.getBoundingClientRect()
+        return !box.width || box.left < -1 || box.right > innerWidth + 1 ||
+          (node.matches('button') && (box.top < -1 || box.bottom > innerHeight + 1))
+      }).map((node) => node.className || node.tagName)
+    })
+    expect.soft(outside, '申请抽屉与控件 ' + width).toEqual([])
+    await expectRecordLayout(
+      drawer.locator('.cm-drawer-body'),
+      '.cd-selected-property h3, .cd-unit-option, .cm-estimate, .cm-detail-pair strong',
+      '申请表 ' + width,
+    )
+    await expect(drawer.getByLabel('授权截止时间', { exact: true })).toBeVisible()
+    await expect(drawer.getByRole('button', { name: '取消', exact: true })).toBeVisible()
+    await expect(submit).toBeEnabled()
+    if (width === 320 || width === 390) {
+      await page.screenshot({ path: test.info().outputPath('apply-' + width + '.png'), animations: 'disabled' })
+    }
+  }
+  await page.setViewportSize({ width: 320, height: 844 })
+  const estimate = drawer.locator('.cm-estimate')
+  await estimate.scrollIntoViewIfNeeded()
+  await expect(estimate).toBeInViewport({ ratio: 1 })
+  await expect(estimate.locator('.cm-detail-pair strong')).toHaveText(['¥ 19.88', '¥ 994.00'])
+  await expect(submit).toBeInViewport({ ratio: 1 })
+  await submit.click()
+  await expect(page.getByRole('dialog', { name: '申请已提交' })).toBeVisible()
+  const writes = state.calls.filter((c) => c.method === 'POST')
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({
+    path: '/api/cooperations',
+    body: { unitId: 82, arrivalFen: 2000, dealFen: 100000 },
+  })
+  expect(state.errors).toEqual([])
+})
+
 test('桌面三列房源与申请抽屉设计落地，二级导航正确高亮', async ({ page }) => {
   const state = await fixture(page)
   await page.setViewportSize({ width: 1600, height: 1040 })
@@ -215,12 +314,12 @@ test('桌面三列房源与申请抽屉设计落地，二级导航正确高亮',
   await page
     .locator('.cd-photo img')
     .evaluateAll((imgs) => Promise.all(imgs.map((img) => (img as HTMLImageElement).decode())))
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-creator-discovery-a-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-creator-discovery-a-implemented.png') })
   await page.getByRole('article', { name: '梧桐公寓' }).getByRole('button', { name: '申请合作' }).click()
   const drawer = page.getByRole('dialog', { name: '申请合作', exact: true })
   await expect(drawer.getByRole('radio')).toHaveCount(2)
   await expect(drawer.locator('.cm-estimate')).toContainText('994.00')
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-creator-discovery-apply-a-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-creator-discovery-apply-a-implemented.png') })
   await page.keyboard.press('Escape')
   await expect(page.getByRole('article', { name: '梧桐公寓' }).getByRole('button')).toBeFocused()
   expect(state.errors).toEqual([])
@@ -281,6 +380,35 @@ test('筛选排序分页与返回保留，结构化筛选只接受最新结果',
   expect(state.errors).toEqual([])
 })
 
+test.describe('海外申请推广合作', () => {
+  test.use({ timezoneId: 'America/Los_Angeles' })
+  test('授权截止默认值、过期校验与提交均按北京时间', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2027-03-13T16:05:22Z'))
+    const { calls, errors } = await fixture(page)
+    await page.goto('/creator/discover')
+    await page.getByRole('article', { name: '梧桐公寓' }).getByRole('button', { name: '申请合作' }).click()
+    const drawer = page.getByRole('dialog', { name: '申请合作', exact: true })
+    const expires = drawer.getByLabel('授权截止时间', { exact: true })
+    await expect(expires).toHaveValue('2027-04-13T00:05')
+    await expect(drawer).toContainText('北京时间')
+    await expires.fill('2027-03-14T00:04')
+    const submit = drawer.getByRole('button', { name: '提交合作申请' })
+    await submit.click()
+    await expect(drawer.getByRole('alert')).toContainText('授权到期时间须在未来一年内')
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0)
+    await expires.fill('2027-03-14T02:30')
+    await submit.click()
+    await expect(page.getByRole('dialog', { name: '申请已提交' })).toBeVisible()
+    const writes = calls.filter((c) => c.method === 'POST')
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toMatchObject({
+      path: '/api/cooperations',
+      body: { unitId: 81, expiresAt: '2027-03-13T18:30:00.000Z' },
+    })
+    expect(errors).toEqual([])
+  })
+})
+
 test('提交选中房间，失败保留报价并复用 UUID，成功后仅移除该对象', async ({ page }) => {
   const state = await fixture(page, { failOffer: true })
   await page.goto('/creator/discover')
@@ -335,6 +463,97 @@ test('加载错误、空状态、曾合作开关与图片失败都有可操作�
   await expect(page.getByRole('heading', { name: '暂时没有符合条件的房源' })).toBeVisible()
   await page.getByRole('button', { name: '重置筛选' }).click()
   await expect(page.locator('.cd-card')).toHaveCount(3)
+})
+
+for (const status of ['ACTIVE', 'PENDING'] as const) {
+  test('旧合作链接只展示原单元的现有报价 ' + status, async ({ page }) => {
+    const state = await fixture(page, { linkedUnit: status })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/creator/cooperations?unitId=81')
+    const dialog = page.getByRole('dialog', { name: '合作详情' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog).toContainText('合作 #291')
+    await expect(dialog).toContainText('朝南主卧')
+    await expect(dialog).not.toContainText('北向次卧')
+    for (const width of [390, 320]) {
+      await page.setViewportSize({ width, height: 844 })
+      const title = dialog.locator('.cm-cell-title')
+      expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true)
+      await expect(dialog.getByRole('button', { name: '联系房东' })).toBeVisible()
+      expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+    await expect(dialog.getByRole('link', { name: '发布推广帖' })).toHaveCount(status === 'ACTIVE' ? 1 : 0)
+    await expect(page.getByRole('button', { name: '提交合作申请' })).toHaveCount(0)
+    expect(state.calls.some(c => c.path === '/api/creator/discovery/properties/8' || c.method === 'POST')).toBe(false)
+  })
+}
+
+test('旧合作链接的指定房间消失时不得自动切换到同套另一间房', async ({ page }) => {
+  const state = await fixture(page, { linkedUnit: 'removed' })
+  await page.goto('/creator/cooperations?unitId=81')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('alert')).toContainText('原出租对象')
+  await expect(dialog.getByRole('button', { name: '提交合作申请' })).toBeDisabled()
+  await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0)
+  expect(state.calls.some(c => c.method === 'POST')).toBe(false)
+})
+
+test('旧合作链接属于曾合作对象时需要创作者明确选择包含历史合作', async ({ page }) => {
+  const state = await fixture(page, { linkedUnit: 'past' })
+  await page.goto('/creator/discover?unitId=81')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.getByRole('button', { name: '包含曾合作房源并继续' }).click()
+  await expect(page.getByRole('dialog').getByRole('radio', { name: /朝南主卧/ })).toBeChecked()
+  expect(state.calls.some(c => c.path === '/api/creator/discovery/properties/8' && c.query.get('includePast') === 'true')).toBe(true)
+  expect(state.calls.filter(c => c.path === '/api/creator/units/81/entry')).toHaveLength(2)
+  await expect(page.getByRole('dialog').getByRole('radio')).toHaveCount(1)
+})
+
+test('旧合作链接在提交冲突后重新核对仍不能将报价转到其他房间', async ({ page }) => {
+  const state = await fixture(page, { stale: true })
+  await page.goto('/creator/cooperations?unitId=81')
+  const dialog = page.getByRole('dialog', { name: '申请合作' })
+  await expect(dialog.getByRole('radio')).toHaveCount(1)
+  await expect(dialog.getByRole('radio', { name: /朝南主卧/ })).toBeChecked()
+  await dialog.getByRole('button', { name: '提交合作申请' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('已经出租')
+  await dialog.getByRole('button', { name: '重新核对房源' }).click()
+  await expect(dialog.getByRole('alert')).toContainText('原出租对象')
+  await expect(dialog.getByRole('button', { name: '提交合作申请' })).toBeDisabled()
+  expect(state.calls.filter(c => c.method === 'POST').map(c => c.body.unitId)).toEqual([81])
+})
+
+test('旧合作链接的迟到结果不覆盖已经手动打开的另一套房源', async ({ page }) => {
+  let resume!: () => void
+  const waitForEntry = new Promise<void>(resolve => { resume = resolve })
+  const state = await fixture(page, { linkedUnit: 'ACTIVE', waitForEntry })
+  await page.goto('/creator/discover?unitId=81')
+  await expect.poll(() => state.calls.some(c => c.path === '/api/creator/units/81/entry')).toBe(true)
+  await page.getByRole('article', { name: '湖畔里' }).getByRole('button').click()
+  const dialog = page.getByRole('dialog', { name: '申请合作' })
+  await dialog.getByLabel('到场奖励（元）').fill('27')
+  const responded = page.waitForResponse(r => r.url().endsWith('/api/creator/units/81/entry'))
+  resume()
+  await (await responded).finished()
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  await expect(dialog).toContainText('湖畔里')
+  await expect(dialog.getByLabel('到场奖励（元）')).toHaveValue('27')
+  expect(state.errors).toEqual([])
+})
+
+test('旧合作链接的撤销需要本人再次确认并携带原合作版本', async ({ page }) => {
+  const state = await fixture(page, { linkedUnit: 'PENDING' })
+  await page.goto('/creator/discover?unitId=81')
+  const dialog = page.getByRole('dialog', { name: '合作详情' })
+  await dialog.getByRole('button', { name: '撤销合作' }).click()
+  expect(state.calls.some(c => c.method === 'POST')).toBe(false)
+  await dialog.getByRole('button', { name: '确认撤销合作' }).click()
+  await expect(dialog).not.toBeVisible()
+  await expect(page.getByRole('status')).toContainText('合作已撤销')
+  const writes = state.calls.filter(c => c.method === 'POST')
+  expect(writes).toHaveLength(1)
+  expect(writes[0]).toMatchObject({ path: '/api/cooperations/291/revoke', body: { version: 1 } })
 })
 
 test('兼容旧对象链接，1280 和 1440 桌面无溢出且操作区可见', async ({ page }) => {

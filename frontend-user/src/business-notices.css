@@ -366,6 +366,7 @@
   align-content: center;
   gap: 4px;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .bn-property figcaption > span,
 .bn-property small {
@@ -376,6 +377,13 @@
   color: var(--theme-text, #2e4c3c);
   font-size: 17px;
   line-height: 1.5;
+  text-wrap: balance;
+}
+.bn-property strong > span {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: baseline;
+  overflow-wrap: anywhere;
 }
 .bn-property small {
   display: flex;
@@ -384,16 +392,19 @@
 }
 .bn-property.wide {
   position: relative;
-  height: clamp(178px, 16vw, 237px);
+  display: grid;
+  min-height: clamp(178px, 16vw, 237px);
 }
 .bn-property.wide img {
+  position: absolute;
+  inset: 0;
   max-height: none;
 }
 .bn-property.wide figcaption {
-  position: absolute;
-  inset: auto 0 0;
+  position: relative;
+  align-self: end;
   padding: 42px 22px 18px;
-  background: linear-gradient(transparent, rgb(16 37 28 / 85%));
+  background: linear-gradient(transparent, rgb(16 37 28 / 68%) 42px, rgb(16 37 28 / 88%));
 }
 .bn-property.wide :is(strong, small) {
   color: white;
@@ -410,6 +421,7 @@
 }
 .bn-property.no-photo figcaption {
   position: static;
+  align-self: center;
   padding: 18px;
   background: transparent;
 }
@@ -835,12 +847,88 @@
 }
 @media (max-width: 740px) {
   .bn-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .bn-panel {
     position: static;
   }
   .bn-letter {
     width: min(100vw, 552px);
+  }
+}
+@media (max-width: 560px) {
+  .bn-page {
+    padding-inline: clamp(16px, 5vw, 28px);
+  }
+  .bn-head {
+    gap: 12px;
+    padding: 12px 0 14px;
+  }
+  .bn-head > div {
+    flex-wrap: wrap;
+    gap: 2px 12px;
+  }
+  .bn-head h1 {
+    font-size: clamp(28px, 7.5vw, 34px);
+  }
+  .bn-head h1,
+  .bn-head > div span,
+  .bn-ui .bn-filter {
+    flex: none;
+    white-space: nowrap;
+  }
+  .bn-ui .bn-row {
+    gap: 10px;
+    padding-inline: 12px;
+  }
+  .bn-row-copy strong {
+    font-size: 16px;
+    text-wrap: balance;
+  }
+  .bn-record-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 16px 0 12px;
+  }
+  .bn-record-head h1 {
+    font-size: clamp(28px, 7.5vw, 34px);
+    text-wrap: balance;
+  }
+  .bn-record-head p {
+    margin-top: 4px;
+    line-height: 1.65;
+  }
+  .bn-folio {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    text-align: left;
+  }
+  .bn-folio strong {
+    font-size: 18px;
+    overflow-wrap: anywhere;
+  }
+  .bn-folio a {
+    display: inline-flex;
+    align-items: center;
+    margin-inline-start: auto;
+    min-height: 40px;
+    color: var(--bn-accent);
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .bn-property.compact figcaption {
+    padding-inline: 12px;
+  }
+  .bn-property.compact strong {
+    font-size: 16px;
+  }
+  .bn-property.wide strong {
+    font-size: clamp(19px, 5.2vw, 23px);
+  }
+  .bn-layout {
+    margin-top: 18px;
   }
 }

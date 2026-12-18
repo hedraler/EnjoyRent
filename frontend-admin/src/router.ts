@@ -1,31 +1,46 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { hasRole, loadMe, storedTokens } from './api'
-import AdminPage from './views/AdminPage.vue'
-import BookingsPage from './views/BookingsPage.vue'
-import SupportPage from './views/SupportPage.vue'
-import WalletPage from './views/WalletPage.vue'
-import ContractsPage from './views/ContractsPage.vue'
+import { hasRole, loadMe, saveTokens, storedTokens } from './api'
 import LoginPage from './views/LoginPage.vue'
+
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
-    { path: '/', redirect: '/admin' },
-    { path: '/login', component: LoginPage },
-    { path: '/admin', component: AdminPage },
-    { path: '/bookings', component: BookingsPage },
-    { path: '/service', component: SupportPage },
-    { path: '/wallet', component: WalletPage },
-    { path: '/contracts', component: ContractsPage },
-    { path: '/:pathMatch(.*)*', redirect: '/admin' },
+    { path: '/', redirect: '/overview' },
+    { path: '/login', component: LoginPage, meta: { title: '登录' } },
+    { path: '/overview', component: () => import('./views/OverviewPage.vue'), meta: { title: '业务概览' } },
+    { path: '/accounts', component: () => import('./views/AccountsPage.vue'), meta: { title: '用户与角色' } },
+    { path: '/posts', component: () => import('./views/PostsPage.vue'), meta: { title: '社区帖子' } },
+    {
+      path: '/cooperations',
+      component: () => import('./views/CooperationsPage.vue'),
+      meta: { title: '推广合作' },
+    },
+    { path: '/admin', component: () => import('./views/AdminPage.vue'), meta: { title: '审核工作台' } },
+    { path: '/bookings', component: () => import('./views/BookingsPage.vue'), meta: { title: '预约与成交' } },
+    { path: '/service', component: () => import('./views/SupportPage.vue'), meta: { title: '消息与服务' } },
+    { path: '/wallet', component: () => import('./views/WalletPage.vue'), meta: { title: '资金核对' } },
+    {
+      path: '/contracts',
+      component: () => import('./views/ContractsPage.vue'),
+      meta: { title: '合同与租金' },
+    },
+    { path: '/:pathMatch(.*)*', redirect: '/overview' },
   ],
 })
 router.beforeEach(async (to) => {
   if (to.path === '/login') return
-  if (!storedTokens()) return { path: '/login', query: { redirect: to.fullPath } }
+  const login = { path: '/login', query: { redirect: to.fullPath } }
+  if (!storedTokens()) return login
   try {
     await loadMe()
-    if (!hasRole('ADMIN')) return { path: '/login', query: { denied: '1' } }
+    if (!hasRole('ADMIN')) {
+      saveTokens(null)
+      return { path: '/login', query: { denied: '1' } }
+    }
   } catch {
-    return { path: '/login', query: { redirect: to.fullPath } }
+    return login
   }
+})
+router.afterEach((route) => {
+  document.title = String(route.meta.title || '运营工作台') + ' · 享租客管理端'
 })

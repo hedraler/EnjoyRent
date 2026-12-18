@@ -68,11 +68,8 @@ public class PostCommentService {
     public PageResult<Post> posts(long userId, int page, int size) {
         PageResult.validate(page, size);
         profile(userId);
-        var items =
-                postMapper.byAuthor(userId, true, size, (page - 1) * size).stream()
-                        .map(posts::detail)
-                        .toList();
-        return new PageResult<>(items, page, size, postMapper.authorCount(userId, true));
+        var rows = postMapper.byAuthor(userId, true, size, (page - 1) * size);
+        return new PageResult<>(posts.publicDetails(rows), page, size, postMapper.authorCount(userId, true));
     }
 
     /** 按发布时间分页读取未删除评论，点赞状态只属于已验证访问者。 */

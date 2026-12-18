@@ -25,6 +25,8 @@ const { data, loading, error, reload } = useOwnerRead<OwnerOverview>(
   true,
 )
 const next = computed(() => data.value?.nextVisit)
+const noTasks = computed(() => data.value && !data.value.pendingVisits &&
+  !data.value.pendingOffers && data.value.bills?.pendingCount === 0)
 watch(data, (value) => {
   if (value && page.value > 1 && !value.schedule.items.length)
     page.value = Math.max(1, Math.ceil(value.schedule.total / value.schedule.size))
@@ -48,7 +50,7 @@ function selectDay(value: number) {
     </p>
     <p v-else-if="!data" class="ow-empty" role="status">正在读取接待和待办…</p>
     <template v-if="data">
-      <div class="ow-dashboard-grid">
+      <div class="ow-dashboard-grid" :class="{ 'ow-compact': !next && noTasks }">
         <article class="ow-next-visit" aria-label="下一场看房">
           <div v-if="next" class="ow-next-copy">
             <span class="ow-next-label"
@@ -65,7 +67,8 @@ function selectDay(value: number) {
           <div v-else class="ow-next-copy ow-no-visit">
             <span class="ow-next-label"><OutlineIcon name="clock" :size="16" />下一场看房</span>
             <h2>暂无待到场的预约</h2>
-            <p>租客支付预约款后，接待时间会出现在这里。</p>
+            <p v-if="noTasks">预约和报价都已处理，当前没有待收租金。</p>
+            <p v-else>租客支付预约款后，接待时间会出现在这里。</p>
             <RouterLink to="/owner/bookings" class="ow-hero-action"
               >查看接待预约 <OutlineIcon name="arrow" :size="16"
             /></RouterLink>
@@ -82,7 +85,7 @@ function selectDay(value: number) {
             <OutlineIcon name="calendar" :size="78" />
           </div>
         </article>
-        <section class="ow-pending-panel">
+        <section v-if="next || !noTasks" class="ow-pending-panel">
           <div class="ow-section-head">
             <h2>待我处理</h2>
             <span class="ow-task-count">{{ data.pendingOffers + data.pendingVisits }} 项</span>
@@ -120,7 +123,7 @@ function selectDay(value: number) {
             ><OutlineIcon name="next" :size="16" />
           </button>
           <p v-if="!data.pendingOffers && !data.pendingVisits" class="ow-empty">当前待办已处理完。</p>
-          <p v-if="data.bills" class="ow-empty">待收租金 {{ data.bills.pendingCount }} 期，合计 {{ amount(data.bills.pendingFen) }}</p>
+          <p v-if="data.bills?.pendingCount" class="ow-empty">待收租金 {{ data.bills.pendingCount }} 期，合计 {{ amount(data.bills.pendingFen) }}</p>
         </section>
         <section class="ow-schedule ow-panel" :aria-busy="loading">
           <div class="ow-section-head">

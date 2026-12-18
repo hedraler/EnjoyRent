@@ -259,7 +259,7 @@ test('帖子采用设计图布局，回复可展开，快捷分享展示11条会
   await expect(dialog.getByText('展开 2 条回复', { exact: true })).toBeVisible()
   await dialog.getByText('展开 2 条回复', { exact: true }).click()
   await expect(dialog.locator('.discussion-comment').filter({ hasText: '谢谢回复！' })).toBeVisible()
-  await page.screenshot({ path: '../.local/post-detail-v2-implemented.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('post-detail-v2-implemented.png'), animations: 'disabled' })
   await dialog.getByRole('button', { name: '分享帖子', exact: true }).click()
   const popup = page.getByRole('dialog', { name: '分享到', exact: true })
   await expect(popup.locator('.share-quick-grid > button')).toHaveCount(12)
@@ -270,7 +270,7 @@ test('帖子采用设计图布局，回复可展开，快捷分享展示11条会
       (url) => url.pathname === '/api/me/share-recipients' && url.searchParams.get('size') === '11',
     ),
   ).toBe(true)
-  await page.screenshot({ path: '../.local/post-share-quick.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('post-share-quick.png'), animations: 'disabled' })
   await page.keyboard.press('Escape')
   await expect(popup).toHaveCount(0)
   await expect(dialog).toBeVisible()
@@ -304,7 +304,7 @@ test('查看更多可多选，附言和帖子分别发送，响应丢失重试�
   expect(noteBox).not.toBeNull()
   expect(sendBox).not.toBeNull()
   expect(sendBox!.y).toBeGreaterThan(noteBox!.y + noteBox!.height)
-  await page.screenshot({ path: '../.local/post-share-picker.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('post-share-picker.png'), animations: 'disabled' })
   await picker.getByRole('button', { name: '发送', exact: true }).click()
   await expect(picker.getByRole('alert')).toContainText('分享未确认')
   await expect(picker.getByRole('textbox', { name: '分享附言' })).toHaveValue(
@@ -328,7 +328,7 @@ test('查看更多可多选，附言和帖子分别发送，响应丢失重试�
   )
   await expect(card.locator('.shared-post-author')).toContainText(author.username)
   await expect(page.getByText('这个家采光很好，周末一起去看看。', { exact: true })).toBeVisible()
-  await page.screenshot({ path: '../.local/chat-post-shares.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('chat-post-shares.png'), animations: 'disabled' })
 })
 for (const width of [1440, 390]) test(`快捷用户预选同步、最近聊天翻页后仍可选择 ${width}px`, async ({ page }) => {
   const state = await fixture(page)
@@ -368,7 +368,7 @@ test('无图分享在聊天显示省略文字及帖主信息，可点击打开�
     '6',
   )
   await expect(card.locator('.shared-post-author')).toContainText(author.username)
-  await page.screenshot({ path: '../.local/chat-post-share-text.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('chat-post-share-text.png'), animations: 'disabled' })
   await card.getByRole('link', { name: `查看分享的帖子：${postItem.title}` }).click()
   await expect(page).toHaveURL('/posts/5')
 })

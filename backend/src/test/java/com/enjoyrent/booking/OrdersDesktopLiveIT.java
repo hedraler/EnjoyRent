@@ -13,7 +13,7 @@ import com.enjoyrent.identity.service.AuthService;
 import com.enjoyrent.infrastructure.file.model.*;
 import com.enjoyrent.infrastructure.file.service.FileService;
 import com.enjoyrent.wallet.WalletTestDatabase;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.*;
@@ -31,13 +31,13 @@ import tools.jackson.databind.ObjectMapper;
 import javax.sql.DataSource;
 import java.math.BigDecimal;
 import java.nio.file.*;
-import java.security.KeyPairGenerator;
 import java.sql.Timestamp;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.TimeUnit;
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** 在隔离数据库与真实浏览器中验证订单、意向、租金券和分角色会话。使用随机端口启动本机应用，关闭预约定时任务与消息消费以控制样例状态。 */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1", "app.booking.jobs-enabled=false", "app.booking.mq-enabled=false",
         "app.business-cache.mode=DIRECT", "app.cache.property-bloom.maintenance-enabled=false",
@@ -60,56 +60,52 @@ class OrdersDesktopLiveIT {
     @Autowired LeaseService intents;
     @Autowired ContractService contracts;
     @Autowired ObjectMapper json;
-    @Autowired StringRedisTemplate redis;
     @Autowired org.springframework.beans.factory.ObjectProvider<com.enjoyrent.infrastructure.messaging.RocketMqClients> mq;
     private final String password = UUID.randomUUID() + "!A9";
 
+    /** 为订单场景提供独立数据源，测试上下文关闭时由建库工具统一回收。 */
     @TestConfiguration(proxyBeanMethods = false)
     static class Config {
+        /** 按完整结构脚本建立本次浏览器验收专用的临时数据库。 */
         @Bean(destroyMethod = "close") WalletTestDatabase database() throws Exception {
             return new WalletTestDatabase("enjoy_rent_schema.sql");
         }
+        /** 将应用数据库访问指向临时库，连接池的关闭由建库工具负责。 */
         @Bean(destroyMethod = "") DataSource dataSource(WalletTestDatabase database) { return database.source(); }
     }
 
+    /** 将临时上传目录、认证密钥及本轮 Redis 前缀注册到随机端口应用。 */
     @DynamicPropertySource
     static void environment(DynamicPropertyRegistry env) throws Exception {
-        var generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        var pair = generator.generateKeyPair();
-        for (var key : List.of(pair.getPublic(), pair.getPrivate())) {
-            String type = key == pair.getPublic() ? "PUBLIC" : "PRIVATE";
-            Files.writeString(files.resolve("jwt-" + type.toLowerCase(Locale.ROOT) + ".pem"),
-                    "-----BEGIN " + type + " KEY-----\n" + Base64.getMimeEncoder().encodeToString(key.getEncoded())
-                            + "\n-----END " + type + " KEY-----\n");
-        }
-        Files.write(files.resolve("owner.key"), new byte[32]);
-        env.add("app.auth.key-directory", files::toString);
-        env.add("app.owner.identity-key-file", () -> files.resolve("owner.key").toString());
-        env.add("app.files.storage-root", () -> files.resolve("uploads").toString());
-        env.add("app.auth.redis-namespace", () -> PREFIX);
-        env.add("app.coupons.redis-prefix", () -> PREFIX + ":coupons:");
-        env.add("app.business-cache.redis-prefix", () -> PREFIX + ":cache:");
+        com.enjoyrent.identity.IsolatedHttpEnvironment.configure(env,files,PREFIX,true);
     }
 
-    @AfterEach void cleanup() {
+    /** 同一上下文的发券任务会持续核对已停活动，必须等全类完成后再清理其专用 Stream。 */
+    @AfterAll static void cleanup(@Autowired StringRedisTemplate redis,
+            @Autowired org.springframework.beans.factory.config.AutowireCapableBeanFactory beans,
+            @Autowired com.enjoyrent.coupon.CouponWorker worker) {
+        beans.destroyBean(worker);
         try (var keys = redis.scan(ScanOptions.scanOptions().match(PREFIX + ":*").count(100).build())) {
             while (keys.hasNext()) redis.delete(keys.next());
         }
     }
 
+    /** 在事务内插入场景所需的关联记录并返回生成的主键。 */
     long insert(String sql, Object... args) {
         return transactions.execute(status -> db.insert(sql, args));
     }
 
+    /** 保留测试房源与首个出租单元的编号和展示名称，供预约及页面核对使用。 */
     record Home(long propertyId, long unitId, String community, String name) {}
 
+    /** 以指定上传者和用途调用文件服务保存示例照片，返回可关联的文件编号。 */
     long photograph(long owner, String filename, FilePurpose purpose) throws Exception {
         byte[] content = Files.readAllBytes(Path.of("../docs/designs/creator-workspace-assets", filename));
         return uploads.upload(new MockMultipartFile("file", filename, "image/jpeg", content),
                 purpose, new FileActor(owner, false)).id();
     }
 
+    /** 按默认户型与月租创建一套整租样例，供订单页显示和看房预约使用。 */
     Home home(long owner, long identity, String community, String name, long photo) {
         var details = new UnitDetails("南向", "朝南的独立整套，客厅采光充足。", List.of(photo),
                 FacilityUse.PRIVATE, FacilityUse.PRIVATE, true, FacilityUse.PRIVATE);
@@ -117,6 +113,7 @@ class OrdersDesktopLiveIT {
         return home(owner, identity, community, RentalMode.WHOLE, List.of(input), photo);
     }
 
+    /** 为整租或分间样例写入已上架的房源、稳定出租单元和首版快照，返回首个可预约单元。 */
     Home home(long owner, long identity, String community, RentalMode mode, List<UnitInput> inputs, long photo) {
         long property = insert("""
                 INSERT INTO rental_property(owner_user_id, verified_owner_id, rental_mode, address_key, status, published)
@@ -136,11 +133,13 @@ class OrdersDesktopLiveIT {
         return new Home(property, first.id(), community, first.name());
     }
 
+    /** 先由租客预约指定单元，再由房东按创建时的版本接受预约。 */
     Booking accept(Home home, Instant visit, BusinessActor tenant, BusinessActor owner) {
         Booking request = bookings.create(new Create(home.unitId(), visit, UUID.randomUUID()), tenant);
         return bookings.accept(request.id(), new Action(request.version(), "房东已确认此次预约接待的时间"), owner);
     }
 
+    /** 通过模拟付款和一次性到场码完成核验，仅调整当前测试预约的时间使其进入核验窗口。 */
     Booking arrive(Home home, BusinessActor tenant, BusinessActor owner) {
         Booking accepted = accept(home, Instant.now().plusSeconds(7200), tenant, owner);
         Booking paid = bookings.pay(accepted.id(), tenant);
@@ -155,6 +154,7 @@ class OrdersDesktopLiveIT {
         new CouponBrowserScenario(this).verify();
     }
 
+    /** 结合真实接口、WebSocket 和浏览器，核对不同工作台下会话的访问范围。 */
     @Test void scopedChatThroughHttpWebSocketAndBrowser() throws Exception {
         new ScopedChatScenario(this).verify();
     }
@@ -164,6 +164,7 @@ class OrdersDesktopLiveIT {
         new OwnerIntentFilterScenario(this).verify();
     }
 
+    /** 为同一租客准备不同状态的预约、线上合同与线下意向，启动桌面端脚本核对订单操作。 */
     @Test void tenantProcessesOrdersInDesktopBrowser() throws Exception {
         String ownerName = "home_" + UUID.randomUUID().toString().substring(0, 8);
         String tenantName = "visit_" + UUID.randomUUID().toString().substring(0, 8);

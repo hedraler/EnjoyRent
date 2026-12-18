@@ -4,6 +4,7 @@ import com.enjoyrent.booking.dto.BookingContracts.Action;
 import com.enjoyrent.booking.dto.OrderHome;
 import com.enjoyrent.booking.dto.ContractContracts.*;
 import com.enjoyrent.common.api.PageResult;
+import com.enjoyrent.common.business.ReviewQueue;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
 import com.enjoyrent.common.security.BusinessActor;
@@ -19,13 +20,14 @@ import java.time.*;
 import java.util.*;
 import static com.enjoyrent.common.business.BusinessRules.*;
 
-/** 平台模板合同业务，固定房源与条款、记录登录账号签署并生成完整分期账单。普通成交由首期租金支付驱动，旧版线下凭证流程仅保留历史兼容。 */
+/** 平台模板合同业务，固定房源与条款、记录登录账号签署并生成完整分期账单。线上成交由首期租金支付驱动，不能覆盖已提交的线下凭证。 */
 @Service @RequiredArgsConstructor @Transactional(isolation=Isolation.READ_COMMITTED)
 public class ContractService {
     public static final ZoneId RENT_ZONE=ZoneId.of("Asia/Shanghai");
     private static final String CONTRACT_VIEW = """
-            SELECT c.*,i.booking_id,b.property_snapshot_json FROM lease_contract c
+            SELECT c.*,i.booking_id,b.property_snapshot_json,bp.status AS deposit_status FROM lease_contract c
             JOIN lease_intent i ON i.id=c.intent_id JOIN booking b ON b.id=i.booking_id
+            LEFT JOIN booking_payment bp ON bp.booking_id=i.booking_id
             """;
     private final BusinessStore db;
     private final BookingService bookings;
@@ -40,6 +42,10 @@ public class ContractService {
         Row prior=db.one("SELECT id FROM lease_contract WHERE intent_id=?",intent.id());
         if(prior!=null){Contract existing=detail(prior.number("id"),actor);if(existing.startDate().equals(input.startDate()) && existing.termMonths()==input.termMonths() && existing.paymentCycleMonths()==input.paymentCycleMonths() && existing.monthlyRentFen()==input.monthlyRentFen())return existing;throw conflict("已发送的合同不能修改，请取消后重新发送");}
         if(!intent.status().equals("DRAFT"))throw conflict("当前租赁流程不能发送新合同");
+        if (expired(intent.deadline(), Instant.now())) throw conflict("意向已到期，请刷新预约后重新发起");
+        if (intent.ownerConfirmed() || intent.tenantConfirmed()) {
+            throw conflict("已有一方提交线下签约凭证，请继续线下流程或经双方协商取消后重新发起");
+        }
         Row booking=bookings.locked(intent.bookingId());
         Row payment=db.one("SELECT status FROM booking_payment WHERE booking_id=?",intent.bookingId());
         long firstAmount=Math.multiplyExact(input.monthlyRentFen(),Math.min(input.termMonths(),input.paymentCycleMonths()));
@@ -103,19 +109,34 @@ public class ContractService {
     /** 有界读取本人合同，管理员可以查看全部合同队列。 */
     @Transactional(readOnly=true)
     public PageResult<Contract> list(BusinessActor actor,int page,int size){
-        PageResult.validate(page,size);boolean admin=actor.roles().contains("ROLE_ADMIN");
-        String filter=admin?"":" WHERE c.owner_user_id=? OR c.tenant_user_id=?";
-        Object[] args=admin?new Object[]{}:new Object[]{actor.userId(),actor.userId()};var values=new ArrayList<>(Arrays.asList(args));values.add(size);values.add((page-1)*size);
-        return new PageResult<>(db.list(CONTRACT_VIEW+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?",values.toArray()).stream().map(this::view).toList(),page,size,db.count("SELECT COUNT(*) FROM lease_contract c"+filter,args));
+        if (actor.roles().contains("ROLE_ADMIN")) return page(page, size, "");
+        return page(page, size, " WHERE c.owner_user_id=? OR c.tenant_user_id=?", actor.userId(), actor.userId());
+    }
+
+    /** 管理员按合同编号与状态分页核对合同和账单，筛选条件同时用于结果及总数。 */
+    @Transactional(readOnly=true)
+    public PageResult<Contract> reviewQueue(BusinessActor actor, Long id, String status, int page, int size) {
+        var filter = ReviewQueue.CONTRACTS.filter(actor, id, status);
+        return page(page, size, filter.sql(), filter.values());
     }
 
     /** 按本人租客或房东身份读取合同，两个工作台的分页和总数均独立计算。 */
     @Transactional(readOnly=true)
     public PageResult<Contract> personalList(BusinessActor actor,String perspective,int page,int size){
-        PageResult.validate(page,size);
         String column=switch(perspective){case "tenant"->"c.tenant_user_id";case "owner"->{actor.require("OWNER");yield "c.owner_user_id";}default->throw bad("合同视角不合法");};
-        String filter=" WHERE "+column+"=?";
-        return new PageResult<>(db.list(CONTRACT_VIEW+filter+" ORDER BY c.id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size).stream().map(this::view).toList(),page,size,db.count("SELECT COUNT(*) FROM lease_contract c"+filter,actor.userId()));
+        return page(page, size, " WHERE "+column+"=?", actor.userId());
+    }
+
+    /** 每页一条合同查询、一条批量账单查询及总数，避免为每份合同重复查询预约款和账单。 */
+    private PageResult<Contract> page(int page, int size, String filter, Object... args) {
+        PageResult.validate(page, size);
+        var values = new ArrayList<>(Arrays.asList(args));
+        values.add(size);
+        values.add((page - 1) * size);
+        List<Row> rows = db.list(CONTRACT_VIEW + filter + " ORDER BY c.id DESC LIMIT ? OFFSET ?", values.toArray());
+        var bills = billsFor(rows);
+        List<Contract> items = rows.stream().map(row -> view(row, bills.getOrDefault(row.number("id"), List.of()))).toList();
+        return new PageResult<>(items, page, size, db.count("SELECT COUNT(*) FROM lease_contract c" + filter, args));
     }
 
     /** 读取包含签署及全部分期账单的合同详情，不向无关用户或创作者公开合同。 */
@@ -134,6 +155,7 @@ public class ContractService {
         return view(row);
     }
 
+    /** 用账单编号定位当前租客的合同，查无此单与非本人账单均返回未找到。 */
     @Transactional(readOnly = true)
     public Contract tenantBill(long billId, BusinessActor actor) {
         Row row = db.one(CONTRACT_VIEW + " JOIN rent_bill rb ON rb.contract_id=c.id WHERE rb.id=? AND c.tenant_user_id=?",
@@ -143,9 +165,32 @@ public class ContractService {
     }
 
     /** 将合同、签署情况和分期账单组装为同一份详情。 */
-    private Contract view(Row r){
-        List<Bill> bills=db.list("SELECT b.*,p.id payment_id,p.coupon_id,COALESCE(p.coupon_discount_fen,0) coupon_discount_fen,COALESCE(p.credit_fen,0) credit_fen,COALESCE(p.paid_fen,0) paid_fen FROM rent_bill b LEFT JOIN rent_payment p ON p.bill_id=b.id WHERE b.contract_id=? ORDER BY b.period_no",r.number("id")).stream().map(b->new Bill(b.number("id"),(int)b.number("period_no"),date(b,"period_start"),date(b,"period_end"),b.time("due_at"),b.number("amount_fen"),b.text("status"),b.time("paid_at"),b.number("credit_fen"),b.number("paid_fen"),b.nullable("payment_id"),b.nullable("coupon_id"),b.number("coupon_discount_fen"))).toList();
-        long credit=db.count("SELECT COUNT(*) FROM booking_payment WHERE booking_id=? AND status='PAID'",r.number("booking_id"))>0?DepositService.AMOUNT_FEN:0;
+    private Contract view(Row r) {
+        return view(r, billsFor(List.of(r)).getOrDefault(r.number("id"), List.of()));
+    }
+
+    /** 批量读取本页各合同的账单及实付、预约款抵扣和优惠券明细，按合同分组并保持期次顺序。 */
+    private Map<Long, List<Bill>> billsFor(List<Row> contracts) {
+        if (contracts.isEmpty()) return Map.of();
+        var result = new HashMap<Long, List<Bill>>();
+        String placeholders = String.join(",", Collections.nCopies(contracts.size(), "?"));
+        Object[] ids = contracts.stream().map(r -> r.number("id")).toArray();
+        for (Row b : db.list("""
+                SELECT b.*,p.id payment_id,p.coupon_id,COALESCE(p.coupon_discount_fen,0) coupon_discount_fen,
+                       COALESCE(p.credit_fen,0) credit_fen,COALESCE(p.paid_fen,0) paid_fen
+                FROM rent_bill b LEFT JOIN rent_payment p ON p.bill_id=b.id
+                WHERE b.contract_id IN (""" + placeholders + ") ORDER BY b.contract_id,b.period_no", ids)) {
+            var bill = new Bill(b.number("id"), (int)b.number("period_no"), date(b,"period_start"), date(b,"period_end"),
+                    b.time("due_at"), b.number("amount_fen"), b.text("status"), b.time("paid_at"), b.number("credit_fen"),
+                    b.number("paid_fen"), b.nullable("payment_id"), b.nullable("coupon_id"), b.number("coupon_discount_fen"));
+            result.computeIfAbsent(b.number("contract_id"), ignored -> new ArrayList<>()).add(bill);
+        }
+        return result;
+    }
+
+    /** 用预约时的房源快照、签署信息和已读取的账单组装合同视图，仅已付且尚未处置的预约款可抵租。 */
+    private Contract view(Row r, List<Bill> bills) {
+        long credit = "PAID".equals(r.text("deposit_status")) ? DepositService.AMOUNT_FEN : 0;
         OrderHome home = OrderHome.from(json.readTree(r.text("property_snapshot_json")), r.number("unit_id"));
         return new Contract(r.number("id"),r.number("intent_id"),r.number("booking_id"),r.number("unit_id"),r.number("owner_user_id"),r.number("tenant_user_id"),r.text("owner_username"),r.text("tenant_username"),r.number("monthly_rent_fen"),date(r,"start_date"),date(r,"end_date"),(int)r.number("term_months"),(int)r.number("payment_cycle_months"),r.text("body_text"),r.text("body_sha256"),r.text("status"),r.number("version"),r.time("deadline"),r.time("owner_signed_at"),r.time("tenant_signed_at"),r.text("tenant_signature"),credit,bills,home);
     }

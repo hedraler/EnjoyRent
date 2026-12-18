@@ -7,6 +7,8 @@ export async function mockConversationSocket(
   onSend: (frame: Record<string, any>) => void = () => undefined,
 ) {
   const connections = new Set<WebSocketRoute>()
+  const workspaces: string[] = []
+  let attempts = 0
   const commands: Record<string, any>[] = []
   const saved = new Map<string, Record<string, any>>()
   let nextId = 100
@@ -14,6 +16,7 @@ export async function mockConversationSocket(
   let authentications = 0
   const envelope = (event: unknown) => JSON.stringify({ code: 0, message: '成功', data: event })
   await page.routeWebSocket('**/ws/conversations', (route) => {
+    attempts++
     connections.add(route)
     route.onClose(() => {
       connections.delete(route)
@@ -21,6 +24,7 @@ export async function mockConversationSocket(
     route.onMessage((raw) => {
       const frame = JSON.parse(String(raw))
       if (frame.type === 'AUTH') {
+        workspaces.push(frame.workspace)
         authentications++
         route.send(envelope({ type: 'AUTHENTICATED' }))
       } else if (frame.type === 'PING') {
@@ -56,6 +60,10 @@ export async function mockConversationSocket(
   })
   return {
     commands,
+    workspaces,
+    get attempts() {
+      return attempts
+    },
     get authentications() {
       return authentications
     },

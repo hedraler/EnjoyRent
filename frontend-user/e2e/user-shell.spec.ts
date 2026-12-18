@@ -32,9 +32,9 @@ const home = {
   version: 1,
   revisionNumber: 1,
 }
-async function fixture(page: Page, roles = ['TENANT']) {
+async function fixture(page: Page, roles = ['TENANT'], username = person.username) {
   await mockConversationSocket(page, person.id)
-  const viewer = { ...person, roles },
+  const viewer = { ...person, roles, username },
     writes: { path: string; body: any; method: string }[] = [],
     queries: URL[] = []
   const profile = { userId: person.id, username: person.username, displayName: '小林同学', bio: '喜欢有阳光的日常。',
@@ -197,6 +197,173 @@ test('夜间模式跟随系统，手动选择在刷新和其他标签页生效',
   await expect(toggle).not.toBeChecked()
 })
 
+for (const username of ['demo_tenant', 'demo_creator', 'W'.repeat(32), 'a_'.repeat(16)]) {
+  test(`窄屏显示完整登录账号并保留主题与退出入口 ${username}`, async ({ page }) => {
+    await fixture(page, ['TENANT'], username)
+    await page.setViewportSize({ width: 320, height: 740 })
+    await page.goto('/')
+    const sidebar = page.locator('.discovery-sidebar')
+    const name = sidebar.locator('.sidebar-account-name')
+    const more = sidebar.getByRole('button', { name: '更多', exact: true })
+    const theme = sidebar.getByRole('switch', { name: '夜间模式' })
+    await expect(name).toHaveText(username)
+    await page.evaluate(() => document.fonts.ready)
+    for (const width of [320, 359, 360, 390, 700, 701, 768, 900]) {
+      await page.setViewportSize({ width, height: 740 })
+      const metrics = await sidebar.evaluate((bar) => {
+        const account = bar.querySelector<HTMLElement>('.sidebar-account-name')!
+        const rect = (selector: string) => bar.querySelector(selector)!.getBoundingClientRect()
+        const brand = rect('.discovery-brand')
+        const user = account.getBoundingClientRect()
+        const theme = rect('.theme-switch')
+        const menu = rect('.sidebar-more')
+        const range = document.createRange()
+        range.selectNodeContents(account)
+        const lines = [...range.getClientRects()].filter((line) => line.width > 0)
+        return {
+          clipped:
+            account.scrollWidth > account.clientWidth + 1 || account.scrollHeight > account.clientHeight + 1,
+          overlap: user.left < brand.right + 4 || user.right + 4 > theme.left || theme.right + 4 > menu.left,
+          outside: user.top < 0 || user.bottom > bar.getBoundingClientRect().bottom || menu.right > innerWidth,
+          touch: menu.width >= 38 && menu.height >= 40 && theme.width >= 44 && theme.height >= 40,
+          lines: lines.length,
+        }
+      })
+      expect(metrics, `${width} 像素的顶部账号与菜单`).toMatchObject({
+        clipped: false,
+        overlap: false,
+        outside: false,
+        touch: true,
+      })
+      expect(metrics.lines).toBeGreaterThan(0)
+      expect(metrics.lines).toBeLessThanOrEqual(username.startsWith('demo_') ? 1 : 2)
+      expect(await name.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(13)
+      if (width === 320) {
+        await page.screenshot({ path: test.info().outputPath('account-320.png') })
+      }
+    }
+    await page.setViewportSize({ width: 320, height: 740 })
+    const dark = await theme.isChecked()
+    await theme.click()
+    await expect(theme).toBeChecked({ checked: !dark })
+    await more.click()
+    const exit = page.getByRole('button', { name: '退出登录', exact: true })
+    await expect(exit).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(exit).toHaveCount(0)
+    await expect(more).toBeFocused()
+  })
+}
+
+for (const [path, colorScheme] of [['/admin/bookings', 'light'], ['/missing-page', 'dark']] as const) {
+  test(`错误页在窄屏与桌面都能回首页或找房 ${colorScheme}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    const { queries } = await fixture(page)
+    await page.goto(path)
+    const main = page.getByRole('main')
+    const title = main.getByRole('heading', { level: 1, name: '这个页面还没有入住' })
+    const home = main.getByRole('link', { name: '返回首页', exact: true })
+    const find = main.getByRole('link', { name: '去找房', exact: true })
+    await expect(title).toBeVisible()
+    await expect(main.getByRole('img', { name: '404 号房门' })).toBeVisible()
+    await expect(home).toHaveAttribute('href', '/')
+    await expect(find).toHaveAttribute('href', '/find', { timeout: 2000 })
+    await page.evaluate(() => document.fonts.ready)
+    for (const [width, height] of [[320, 740], [390, 844], [667, 375], [900, 740], [901, 740], [1440, 960]]) {
+      await page.setViewportSize({ width, height })
+      const bounds = await main.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const sign = el.querySelector('svg[role="img"]')!.getBoundingClientRect()
+        const heading = el.querySelector('h1')!.getBoundingClientRect()
+        const elements = [...el.querySelectorAll<HTMLElement>('h1, p, a')]
+        return {
+          signInLayout:
+            sign.width >= 120 && Math.abs(sign.height / sign.width - 226 / 260) < 0.01 &&
+            sign.top >= box.top && sign.bottom <= box.bottom &&
+            (sign.right < heading.left || sign.bottom < heading.top),
+          overflow: el.scrollWidth > el.clientWidth + 1,
+          clipped: elements.some((item) => {
+            const r = item.getBoundingClientRect()
+            return r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1
+          }),
+          wraps: elements.some((item) => {
+            const text = document.createRange()
+            text.selectNodeContents(item)
+            return text.getClientRects().length > 1
+          }),
+        }
+      })
+      expect(bounds, `${width} × ${height}`).toEqual({
+        signInLayout: true,
+        overflow: false,
+        clipped: false,
+        wraps: false,
+      })
+      if (width === 320 || width === 1440) {
+        await page.screenshot({ path: test.info().outputPath(`missing-${colorScheme}-${width}.png`) })
+      }
+    }
+    expect(queries.filter((x) => x.pathname.startsWith('/api/admin/'))).toHaveLength(0)
+    await find.focus()
+    await page.keyboard.press('Enter')
+    await expect(page).toHaveURL('/find')
+    await page.goBack()
+    await home.click()
+    await expect(page).toHaveURL('/')
+  })
+}
+
+test('无图短帖按实际行数排版，作者和地区紧跟正文', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/')
+  const textCard = page.getByRole('button', { name: '阅读帖子：在窗边，收藏一点阳光' })
+  await expect(textCard.locator('.post-tile-excerpt')).toHaveText(postItem.body)
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [320, 390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 844 })
+    const metrics = await textCard.evaluate((card) => {
+      const text = card.querySelector<HTMLElement>('.post-tile-excerpt')!
+      const lines = document.createRange()
+      lines.selectNodeContents(text)
+      const last = [...lines.getClientRects()].at(-1)!
+      const author = card.querySelector('.post-tile-byline')!.getBoundingClientRect()
+      const region = card.querySelector('.post-region')!.getBoundingClientRect()
+      return {
+        gap: author.top - last.bottom,
+        regionBelow: region.top > author.bottom,
+        maxLines: getComputedStyle(text).webkitLineClamp,
+      }
+    })
+    expect(metrics.gap).toBeGreaterThanOrEqual(12)
+    expect(metrics.gap, `${width}px 短帖的正文与作者间距`).toBeLessThanOrEqual(28)
+    expect(metrics.regionBelow).toBe(true)
+    expect(metrics.maxLines).toBe('8')
+  }
+})
+
+test('窄屏首页搜索框与信息流在滚动条两侧保持对齐', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/')
+  await expect(page.locator('.post-tile').first()).toBeVisible()
+  for (const width of [320, 390, 540, 700, 701, 720]) {
+    await page.setViewportSize({ width, height: 530 })
+    const offsets = await page.locator('.feed-page').evaluate((el) =>
+      ['.feed-search', '.discovery-feed-heading', '.feed-grid'].map((selector) => {
+        const box = el.querySelector(selector)!.getBoundingClientRect()
+        return [box.left, innerWidth - box.right]
+      }),
+    )
+    const gaps = offsets.flat()
+    expect(Math.min(...gaps), `${width}px 安全边距`).toBeGreaterThanOrEqual(12)
+    expect(Math.max(...gaps) - Math.min(...gaps), `${width}px 左右间距`).toBeLessThanOrEqual(2)
+  }
+  const feed = page.getByRole('region', { name: '推荐帖子' })
+  await feed.focus()
+  await page.keyboard.press('PageDown')
+  await expect.poll(() => feed.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await expect(page.getByRole('search')).toBeInViewport()
+})
+
 for (const width of [1440, 1180]) {
   test(`租客侧栏在 ${width}px 下切换找房、发帖与首页时保持布局`, async ({ page }) => {
     await fixture(page)
@@ -268,7 +435,7 @@ test('首页包含用户及推广帖子，找房只展示推广帖，主导航�
   await page.getByRole('button', { name: '阅读帖子：在窗边，收藏一点阳光' }).click()
   await expect(page.getByRole('dialog')).toContainText(postItem.body)
   await page.getByRole('button', { name: '关闭帖子详情' }).click()
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-home-desktop.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-home-desktop.png'), animations: 'disabled' })
   await page.getByRole('link', { name: '找房', exact: true }).click()
   await expect(page.getByRole('region', { name: '找房结果', exact: true })).toContainText(
     '散步经过的一处好房',
@@ -284,7 +451,7 @@ test('我的悬浮到浮层不消失，Escape回到触发项，更多固定在�
   const personal = page.getByRole('navigation', { name: '个人菜单', exact: true })
   await personal.getByRole('link', { name: '我的收藏', exact: true }).hover()
   await expect(personal).toBeVisible()
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-user-menu-desktop.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-user-menu-desktop.png'), animations: 'disabled' })
   await page.keyboard.press('Escape')
   await expect(personal).toHaveCount(0)
   await expect(mine).toBeFocused()
@@ -297,7 +464,7 @@ test('我的悬浮到浮层不消失，Escape回到触发项，更多固定在�
   const box = await popup.boundingBox()
   expect(box!.y).toBeGreaterThanOrEqual(0)
   expect(box!.y + box!.height).toBeLessThanOrEqual(1040)
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-user-more-desktop.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-user-more-desktop.png'), animations: 'disabled' })
   await page.getByRole('heading', { name: '发现生活里的好去处' }).click()
   await expect(popup).toHaveCount(0)
 })
@@ -405,7 +572,7 @@ test('已开通创作者可打开合作抽屉核对房源并提交报价', async
   await page
     .getByLabel('授权截止时间', { exact: true })
     .fill(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 16))
-  await page.screenshot({ path: '../.local/creator-cooperation-fixed.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('creator-cooperation-fixed.png'), animations: 'disabled' })
   await page.getByRole('button', { name: '提交合作申请', exact: true }).click()
   await expect(page.getByRole('dialog', { name: '申请已提交' })).toBeVisible()
   expect(api.writes.find((x) => x.path === '/api/cooperations')).toMatchObject({
@@ -495,4 +662,41 @@ test('用户端即使有管理员角色，也没有审核入口或管理接口�
   await page.goto('/admin')
   await expect(page.getByRole('heading', { name: '这个页面还没有入住' })).toBeVisible()
   expect(api.queries.filter((x) => x.pathname.startsWith('/api/admin/'))).toHaveLength(0)
+})
+
+test('窄屏登录说明的标题不留下单字尾行', async ({ page }) => {
+  await page.goto('/login')
+  const title = page.locator('.account-context h1')
+  await expect(title).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  for (const width of [320, 329, 336, 360, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    const lastLine = await title.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return [...range.getClientRects()].at(-1)!.width / parseFloat(getComputedStyle(el).fontSize)
+    })
+    expect(lastLine, width + 'px 登录说明').toBeGreaterThan(2.5)
+  }
+})
+
+test('桌面浮层切到紧凑导航后关闭，键盘焦点回到触发项', async ({ page }) => {
+  await fixture(page, ['TENANT', 'OWNER'])
+  await page.goto('/')
+  await page.setViewportSize({ width: 1200, height: 880 })
+  const mine = page.getByRole('button', { name: '我的', exact: true })
+  const more = page.getByRole('button', { name: '更多', exact: true })
+  await mine.hover()
+  const personal = page.getByRole('navigation', { name: '个人菜单' })
+  await expect(personal).toBeVisible()
+  await personal.getByRole('link', { name: '我的收藏' }).focus()
+  await page.setViewportSize({ width: 320, height: 740 })
+  await expect(personal).toHaveCount(0)
+  await expect(mine).toBeFocused()
+  await more.press('Enter')
+  const extra = page.getByRole('navigation', { name: '更多菜单' })
+  await expect(extra.getByRole('link', { name: '申请成为创作者' })).toBeFocused()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect(extra).toHaveCount(0)
+  await expect(more).toBeFocused()
 })

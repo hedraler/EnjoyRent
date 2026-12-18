@@ -39,6 +39,15 @@ const groups = computed(() => {
   ]
 })
 const selected = computed(() => props.records.find((b) => b.id === props.selectedId))
+// 成交按预约创建时间确定来源。核验时间与看房时间都不参与排序。
+const latestArrival = computed(() => {
+  const current = selected.value
+  if (!current || current.status !== 'ARRIVED') return
+  return props.records
+    .filter((b) => b.status === 'ARRIVED' && b.ownerUserId === current.ownerUserId &&
+      b.tenantUserId === current.tenantUserId && b.unitId === current.unitId)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id)[0]
+})
 const next = computed(() => groups.value[0]?.items.find((b) => b.id !== props.selectedId))
 function shortDay(at: string) {
   const date = dayKey(at)
@@ -94,6 +103,7 @@ function setBusy(value: boolean) {
       v-if="selected"
       :key="selected.id"
       :record="selected"
+      :latest-arrival="latestArrival"
       :now="now"
       :start-verify="startVerify"
       :has-next="!!next"

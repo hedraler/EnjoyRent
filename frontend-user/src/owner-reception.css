@@ -179,50 +179,9 @@
   outline-offset: 2px;
 }
 
-@media (max-width: 900px) {
-  .owner-app.owner-reception-shell {
-    --rail: 66px;
-  }
-  .owner-reception-shell .ow-rail {
-    padding-inline: 6px;
-  }
-  .owner-reception-shell .ow-rail :is(.ow-publish, nav a, .ow-rail-foot a) {
-    font-size: 0;
-    gap: 0;
-    justify-content: center;
-  }
-}
 @media (max-width: 660px) {
-  .owner-app.owner-reception-shell {
-    --rail: 46px;
-    --bar: 54px;
-  }
   .owner-reception-shell .ow-canvas {
     padding: 16px 10px 24px;
-  }
-  .owner-reception-shell .ow-topbar {
-    padding-inline: 9px;
-  }
-  .owner-reception-shell .ow-top-actions {
-    gap: 5px;
-  }
-  .owner-reception-shell .ow-back-link,
-  .owner-reception-shell .ow-account > span:last-child {
-    font-size: 0;
-    gap: 0;
-  }
-  .owner-reception-shell .ow-brand {
-    padding-inline: 9px;
-    font-size: 18px;
-  }
-  .owner-reception-shell .ow-identity {
-    gap: 6px;
-  }
-  .owner-reception-shell .ow-rail {
-    padding: 14px 3px;
-  }
-  .owner-reception-shell .ow-rail nav a {
-    padding: 0;
   }
   .ob-mast {
     align-items: flex-start;

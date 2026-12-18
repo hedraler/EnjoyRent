@@ -8,6 +8,7 @@ import ThemeSwitch from './ThemeSwitch.vue'
 defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ leave: [] }>()
 const route = useRoute()
+const compactLayout = window.matchMedia('(max-width: 900px)')
 const open = ref<'mine' | 'more' | null>(null)
 const mine = ref<HTMLButtonElement | null>(null),
   more = ref<HTMLButtonElement | null>(null),
@@ -16,7 +17,8 @@ const position = ref({ left: '220px', top: '200px' })
 let timer: ReturnType<typeof setTimeout> | undefined
 const personal = computed(
   () =>
-    route.path === '/me' || route.path === '/me/coupons' || route.path === '/favorites' || route.path === '/orders',
+    ['/me', '/me/coupons', '/favorites', '/orders', '/wallet', '/reports'].includes(route.path)
+    || (route.path === '/service' && route.query.tab === 'deposits'),
 )
 /** 指针跨越触发项和浮层时保留菜单。 */
 function leave() {
@@ -41,14 +43,35 @@ async function show(kind: 'mine' | 'more') {
   const anchor = (kind === 'mine' ? mine.value : more.value)?.getBoundingClientRect()
   if (!anchor) return
   const height = panel.value?.offsetHeight ?? 200
+  const width = panel.value?.offsetWidth ?? 236
   position.value = {
-    left: `${anchor.right + 12}px`,
-    top: `${Math.max(12, Math.min(kind === 'more' ? anchor.bottom - height : anchor.top, innerHeight - height - 12))}px`,
+    left: `${Math.max(10, Math.min(anchor.right + 12, innerWidth - width - 10))}px`,
+    top: `${compactLayout.matches
+      ? kind === 'mine' ? Math.max(8, anchor.top - height - 8) : anchor.bottom + 8
+      : Math.max(12, Math.min(kind === 'more' ? anchor.bottom - height : anchor.top, innerHeight - height - 12))}px`,
   }
+}
+function hover(kind: 'mine' | 'more', event: PointerEvent) {
+  if (event.pointerType !== 'mouse' || compactLayout.matches) return
+  if (open.value === kind) keepOpen()
+  else void show(kind)
+}
+/** 切换桌面侧栏和底部导航时，原浮层不能跟到新的编辑区上方。 */
+function resetLayout() {
+  if (!open.value) return
+  const anchor = open.value === 'mine' ? mine.value : more.value
+  const restoreFocus = panel.value?.contains(document.activeElement)
+  keepOpen()
+  open.value = null
+  if (restoreFocus) anchor?.focus({ preventScroll: true })
+}
+function resize() {
+  if (open.value) void show(open.value)
 }
 function toggle(kind: 'mine' | 'more', event: MouseEvent) {
   if (event.detail > 0) {
-    void show(kind)
+    if (open.value === kind && compactLayout.matches) open.value = null
+    else void show(kind)
     return
   }
   if (open.value === kind) {
@@ -95,12 +118,16 @@ watch(
   },
 )
 onMounted(() => {
+  compactLayout.addEventListener('change', resetLayout)
+  window.addEventListener('resize', resize)
   document.addEventListener('pointerdown', outside)
   document.addEventListener('focusin', outside)
   document.addEventListener('keydown', escape)
 })
 onBeforeUnmount(() => {
   keepOpen()
+  compactLayout.removeEventListener('change', resetLayout)
+  window.removeEventListener('resize', resize)
   document.removeEventListener('pointerdown', outside)
   document.removeEventListener('focusin', outside)
   document.removeEventListener('keydown', escape)
@@ -150,8 +177,8 @@ onBeforeUnmount(() => {
         aria-label="我的"
         :aria-expanded="open === 'mine'"
         aria-controls="sidebar-mine"
-        @pointerenter="show('mine')"
-        @pointerleave="scheduleClose"
+        @pointermove="hover('mine', $event)"
+        @pointerleave="$event.pointerType === 'mouse' && scheduleClose()"
         @click="toggle('mine', $event)"
       >
         <OutlineIcon name="user" /><span>我的</span
@@ -171,14 +198,13 @@ onBeforeUnmount(() => {
         aria-label="更多"
         :aria-expanded="open === 'more'"
         aria-controls="sidebar-more"
-        @pointerenter="show('more')"
-        @pointerleave="scheduleClose"
+        @pointermove="hover('more', $event)"
+        @pointerleave="$event.pointerType === 'mouse' && scheduleClose()"
         @click="toggle('more', $event)"
       >
         <OutlineIcon name="more" /><span>更多</span>
       </button>
       <ThemeSwitch show-label />
-      <p class="discovery-copyright">享租客 · 让每一次租住都有温度</p>
     </div>
     <Teleport to="body">
       <nav
@@ -196,7 +222,11 @@ onBeforeUnmount(() => {
           ><RouterLink to="/me"><OutlineIcon name="user" :size="19" />我的主页</RouterLink
           ><RouterLink to="/favorites"><OutlineIcon name="star" :size="19" />我的收藏</RouterLink
           ><RouterLink to="/orders"><OutlineIcon name="calendar" :size="19" />我的订单</RouterLink
-          ><RouterLink to="/me/coupons"><OutlineIcon name="ticket" :size="19" />我的优惠券</RouterLink></template
+          ><RouterLink to="/me/coupons"><OutlineIcon name="ticket" :size="19" />我的优惠券</RouterLink>
+          <RouterLink to="/service?tab=deposits"><OutlineIcon name="bill" :size="19" />预约款记录</RouterLink>
+          <RouterLink v-if="hasRole('OWNER') || hasRole('CREATOR')" to="/wallet"><OutlineIcon name="wallet" :size="19" />推广钱包</RouterLink>
+          <RouterLink to="/reports"><OutlineIcon name="shield" :size="19" />举报与投诉</RouterLink>
+        </template
         >
         <template v-else
           ><RouterLink

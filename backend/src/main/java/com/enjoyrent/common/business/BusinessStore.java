@@ -12,6 +12,11 @@ import java.util.*;
 /** 业务流程的参数化SQL访问组件，负责读取关系数据和执行受事务保护的写入。SQL仅由服务端固定语句提供，业务权限、状态与金额规则由各领域服务校验。 */
 @Repository @RequiredArgsConstructor
 public class BusinessStore {
+    /** 各角色读同一奖励版本。使用只追加的事件索引按主键倒序定位，旧数据没有事件时从 0 开始。 */
+    public static final String REWARD_VERSION =
+            "COALESCE((SELECT e.id FROM operation_event e WHERE e.subject_type='REWARD' AND e.subject_id=r.id"
+            + " ORDER BY e.id DESC LIMIT 1),0) AS version ";
+
     private final JdbcTemplate jdbc;
 
     /** 读取有界结果集，将数据库行封装为内部字段访问对象。 */

@@ -1,6 +1,6 @@
 # 四期交付与验收
 
-2026-12-07 在开发机启动两个独立的 Spring 应用上下文，各有 HTTP 端口、WebSocket 连接表和 Redis 订阅。两者位于同一测试 JVM，连接虚拟机 `192.168.100.90` 上的 MySQL、Redis 和 RocketMQ。先用旧模式产生历史数据，再安装迁移并启用四期。本轮未迁移共享开发库、未修改虚拟机时钟，也未启动 Windows Docker。
+2026-12-07 在开发机启动两个独立的 Spring 应用上下文，各有 HTTP 端口、WebSocket 连接表和 Redis 订阅。两者位于同一测试 JVM，连接当时独立开发主机上的 MySQL、Redis 和 RocketMQ。先用旧模式产生历史数据，再安装迁移并启用四期。本轮未迁移共享开发库、未修改中间件主机的时钟，未启动 Windows Docker。
 
 ## 实现和实测结果
 
@@ -17,6 +17,8 @@
 [双节点与迁移测试](../backend/src/test/java/com/enjoyrent/infrastructure/cache/Phase4HttpIT.java) · [账单与钱包对账](../backend/src/test/java/com/enjoyrent/infrastructure/cache/Phase4FinanceJourney.java) · [通知浏览器回归](../frontend-user/e2e/business-notices.spec.ts) · [消息浏览器回归](../frontend-user/e2e/messages.spec.ts)
 
 ## 安装和切换
+
+以下说明对应当时的版本升级。当前 Windows 开发环境由启动脚本检查和初始化数据库及主题，安装依据见[数据库初始化与恢复指南](数据库初始化与恢复指南.md)。
 
 1. 确认目标主库和备份，核对会话身份迁移已完成，`domain_event_outbox` 已有三期的 `delivery_channel`、`deliver_at`。在 MySQL 8 的目标库执行一次 [四期迁移](../infra/sql/migrate_phase4.sql)。脚本含 DDL，不能依靠外层事务撤回整份脚本。中途失败时先检查已创建对象，勿直接整份重跑。
 2. 迁移给消息加异步通知标记，给通知加来源消息唯一约束，建立会话标读游标、业务收件箱、文案、历史补录进度、三张工作台摘要表和消费记录。通知插入和标读时由触发器同步维护收件箱，兼容仍在写原通知表的应用。新消息和历史通知沿用原 ID。
@@ -50,26 +52,24 @@ GROUP BY delivery_channel,status;
 
 ## 复现命令和边界
 
-在项目根目录使用 PowerShell 和 JDK 21。沿用隔离测试已有的 MySQL 管理凭据，仅用于创建并清理随机测试库。两组 Topic、消费组、Redis 前缀都随机生成。专项结束时确认两个 Topic 的剩余路由及偏移均为 0，隔离库已删除。
+按照[运行手册](runbook.md#验证和演示)准备 JDK 21 和本机隔离测试环境，在仓库根目录用 PowerShell 复查。测试由独立账号创建并清理随机库。两组 Topic、消费组、Redis 前缀都随机生成。专项结束时确认两个 Topic 的剩余路由及偏移均为 0，隔离库已删除。
 
 ```powershell
-$env:JAVA_HOME='D:/JDK/jdk-21.0.9+10'
-$env:Path="$env:JAVA_HOME/bin;$env:Path"
-$vmArgs=@('-Dtest.mysql.host=192.168.100.90','-Dspring.data.redis.host=192.168.100.90',
-  '-Dspring.data.redis.port=16379','-Dproperty.it.namesrv=192.168.100.90:9876',
-  '-Dproperty.it.broker=192.168.100.90:10911','-DargLine=-XX:ActiveProcessorCount=4')
-mvn -o -f backend/pom.xml '-Dtest=Phase4HttpIT' @vmArgs test
-mvn -o -f backend/pom.xml '-Dtest=WorkflowPersistenceIT,ContractPersistenceIT,PostSharePersistenceIT,*Test' '-Dtest.mysql.session-app-time=true' @vmArgs test
+. .\infra\scripts\Common.ps1
+Use-DevJava
+$itArgs = @('-f','backend/pom.xml','-DargLine=-XX:ActiveProcessorCount=4')
+mvn.cmd @itArgs '-Dtest=Phase4HttpIT' test
+mvn.cmd @itArgs '-Dtest=WorkflowPersistenceIT,ContractPersistenceIT,PostSharePersistenceIT,*Test' test
 npm.cmd --prefix frontend-user test
 npm.cmd --prefix frontend-user run build
 npm.cmd --prefix frontend-user run test:e2e -- messages.spec.ts business-notices.spec.ts post-share.spec.ts owner-workspace.spec.ts
 ```
 
-- 四期专项使用真实的两套应用上下文、HTTP、WebSocket 和虚拟机中间件。双节点测试未设置数据库会话时钟，最终运行中 MySQL 比应用慢 325,183 秒。为推进资金用例，只在随机库内准备了相应的到场、奖励到期时间。
-- 默认模式回归中，旧预约等用例需要数据库和应用对同一时间窗口达成一致。第二条命令仅为随机测试库的连接设置会话时间。共 227 项，226 项通过，1 项因 Windows 测试进程不能创建符号链接而跳过。时钟校准没有应用到业务配置。
+- 原四期专项使用真实的两套应用上下文、HTTP、WebSocket 和独立主机上的中间件。双节点测试未设置数据库会话时钟，最终运行中 MySQL 比应用慢 325,183 秒。为推进资金用例，只在随机库内准备了相应的到场、奖励到期时间。
+- 默认模式回归中，旧预约等用例需要数据库和应用对同一时间窗口达成一致。原验收仅为随机测试库的连接设置会话时间。当前本机命令沿用系统时间。共 227 项，226 项通过，1 项因 Windows 测试进程不能创建符号链接而跳过。时钟校准没有应用到业务配置。
 - 用户端单元测试 26 项通过，生产构建通过。Edge 桌面回归 31 项通过，包括补读、保留草稿、重复推送、提示链接、分享、预约及账单。浏览器使用模拟 HTTP 和 WebSocket，与后端真实中间件专项分别执行。[1440 × 960 收件箱实装截图](phase4-inbox-desktop.png)
 - 公开主页指标为 `enjoyrent.user.home.lookup`，标签 `result` 只取 `found`、`missing`、`disabled`。需要收集开发流量时，可在所需实例设置 `HOME_LOOKUP_REPORT_ENABLED=true`，默认每 5 分钟将非空窗口计数写入应用日志 `USER_HOME_LOOKUPS`，不需要开放公共监控端点。跨实例按相同观察窗口求和，用 `missing / (found + missing + disabled)` 和实际空号 SQL 量决定是否值得增加过滤器。嵌套帖子列表不重复计数，停用账号单列。
 
-尚未在共享开发库切流，也未用真实流量评估用户主页空号比例或测量生产吞吐。本轮的 Redis 故障演练仅中断单个应用节点的订阅，未停止虚拟机 Redis 或 Broker。
+尚未在共享开发库切流，也未用真实流量评估用户主页空号比例或测量生产吞吐。本轮的 Redis 故障演练仅中断单个应用节点的订阅，未停止当时的 Redis 或 Broker。
 
 本次命令输出保存在工作区的 `.local/phase4-acceptance.log`、`.local/phase4-default-regression.log`、`.local/phase4-frontend-unit-final.log`、`.local/phase4-frontend-final.log` 和 `.local/phase4-browser-final.log`。

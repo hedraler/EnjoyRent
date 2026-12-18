@@ -235,6 +235,7 @@ onBeforeUnmount(() => {
                 <div class="pe-name-row">
                   <input
                     id="profile-display-name"
+                    aria-label="展示名称"
                     :value="draft.displayName"
                     required
                     maxlength="80"

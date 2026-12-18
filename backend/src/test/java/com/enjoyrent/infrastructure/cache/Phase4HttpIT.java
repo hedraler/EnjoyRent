@@ -23,13 +23,16 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 
+/** 验证旧通知迁移与跨节点业务消息的一致性。通过 HTTP、WebSocket、RocketMQ 和独立数据库检查未读数、收件记录、角色权限与工作台汇总。 */
 class Phase4HttpIT {
     @TempDir Path temp;
     static IsolatedPropertyTopic chat,work;
+    /** 启用第四阶段异步收件和工作台汇总，关闭第三阶段订阅，隔离本轮会话与工作台事件。 */
     @ActiveProfiles("demo")
     @TestPropertySource(properties={"phase1.group=phase4","app.phase4.enabled=true","app.phase3.enabled=false",
             "app.phase3.recovery-ms=1500"})
     abstract static class Config extends NodeConfig {
+        /** 为两类事件分别注册测试主题、消费组和 Redis 推送通道，让两个应用实例共享同一组业务消息。 */
         @DynamicPropertySource static void brokers(DynamicPropertyRegistry r) {
             r.add("app.phase4.topic.conversation",()->chat.topic);
             r.add("app.phase4.topic.workspace",()->work.topic);
@@ -42,16 +45,20 @@ class Phase4HttpIT {
             r.add("app.booking.namesrv",()->chat.namesrv);
         }
     }
+    /** 写入和消费节点，允许测试暂停收件处理以制造消息已读快于通知入库的时序。 */
     @TestPropertySource(properties="phase1.node=phase4writer")
     static class Writer extends Config { @MockitoSpyBean ChatEvents inbox; }
+    /** 关闭本节点的收件、推送及工作台消费，用另一实例生成的结果验证跨节点读取和主页统计。 */
     @TestPropertySource(properties={"phase1.node=phase4reader","app.phase4.chat-inbox-enabled=false",
             "app.phase4.chat-push-enabled=false","app.phase4.owner-summary-enabled=false","app.phase4.creator-summary-enabled=false",
             "app.phase4.home-lookup-report-enabled=true"})
     static class Reader extends Config {}
+    /** 模拟升级前未启用异步收件的应用，生成用于迁移比对的历史通知与已读记录。 */
     @ActiveProfiles("demo")
     @TestPropertySource(properties={"phase1.node=phase4legacy","phase1.group=phase4","app.phase3.enabled=false","app.phase4.enabled=false"})
     static class Legacy extends NodeConfig {}
 
+    /** 比较迁移前后的收件箱和已读状态，核对两台应用间的聊天、预约、资金汇总，以及合同摘要重建结果。 */
     @Test void twoNodesShareMessagesReceiptsAndSummaries() throws Exception {
         files=temp;
         var pair=KeyPairGenerator.getInstance("RSA").generateKeyPair();
@@ -85,8 +92,9 @@ class Phase4HttpIT {
                 oldOwner=request(legacy,owner,"OWNER","GET","/api/owner/workspace/notices",null,200);
             }
             var schema=Files.isDirectory(Path.of("infra/sql"))?Path.of("infra/sql"):Path.of("../infra/sql");
-            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(new org.springframework.core.io.FileSystemResource(
-                    schema.resolve("migrate_phase4.sql"))).execute(db.source());
+            new org.springframework.jdbc.datasource.init.ResourceDatabasePopulator(
+                    new org.springframework.core.io.FileSystemResource(schema.resolve("migrate_phase4.sql")),
+                    new org.springframework.core.io.FileSystemResource(schema.resolve("migrate_case_notices.sql"))).execute(db.source());
             try(var a=new Node(Writer.class); var b=new Node(Reader.class)) {
                 try {
                     assertThat(request(a,tenant,"TENANT","GET","/api/me/business-notices",null,200)).isEqualTo(oldTenant);
@@ -115,6 +123,7 @@ class Phase4HttpIT {
             }
         } finally { database=null; chat=null; work=null; }
     }
+    /** 分别访问有效、不存在和已停用的用户主页，核对公开响应以及三类查询计数。 */
     private void homeLookups(Node b,JdbcTemplate db) throws Exception {
         var meters=b.context.getApplicationContext().getBean(io.micrometer.core.instrument.MeterRegistry.class);
         long id=db.queryForObject("SELECT id FROM app_user WHERE username='phase4_review'",Long.class);
@@ -132,18 +141,21 @@ class Phase4HttpIT {
         b.context.getApplicationContext().getBean(com.enjoyrent.support.profile.UserHomeLookupReport.class).report();
         System.out.println("PHASE4_HOME_FIXTURE found=1 missing=1 disabled=1");
     }
+    /** 注册测试租客并授予创作者身份，再次登录以验证多个工作台的权限边界。 */
     private String account(Node a,JdbcTemplate db) throws Exception {
         var login=Map.of("username","phase4_reader","password","FixtureRent123!");
         long user=a.data(a.send("/api/auth/register","POST",login,null),201).path("id").asLong();
         db.update("INSERT INTO user_role(user_id,role) VALUES(?,'CREATOR')",user);
         return a.data(a.send("/api/auth/login","POST",login,null),200).path("accessToken").asText();
     }
+    /** 在指定节点以选定工作台身份发起 HTTP 请求，核对状态码后返回业务数据。 */
     static JsonNode request(Node n,String token,String scope,String method,String path,Object body,int status) throws Exception {
         var req=HttpRequest.newBuilder(URI.create(n.base+path)).header("Authorization","Bearer "+token)
                 .header("X-Chat-Workspace",scope).header("Content-Type","application/json").timeout(Duration.ofSeconds(15))
                 .method(method,body==null?HttpRequest.BodyPublishers.noBody():HttpRequest.BodyPublishers.ofString(n.json.writeValueAsString(body)));
         return n.data(n.http.send(req.build(),HttpResponse.BodyHandlers.ofString()),status);
     }
+    /** 验证事务回滚、跨节点推送、先读后收件及分享重试，并核对角色撤回、订阅恢复和退出后的连接行为。 */
     private void chat(Node a,Node b,JdbcTemplate db,String tenant,String owner) throws Exception {
         var pause=new CountDownLatch(1);
         doAnswer(call->{if(!pause.await(40,TimeUnit.SECONDS)) throw new AssertionError("inbox pause timed out");return call.callRealMethod();})
@@ -248,6 +260,7 @@ class Phase4HttpIT {
         } finally { pause.countDown(); }
     }
 
+    /** 在写入节点创建并接受预约，等待异步摘要更新，核对另一节点的房东待办数和租客通知。 */
     private void workspaces(Node a,Node b,JdbcTemplate db,String tenant,String owner) throws Exception {
         long booking=request(a,tenant,"TENANT","POST","/api/bookings",Map.of("unitId",42,"startsAt",Instant.now().plusSeconds(36000).toString(),"requestId",UUID.randomUUID()),200).path("id").asLong();
         await().atMost(Duration.ofSeconds(45)).until(()->db.queryForObject("SELECT COUNT(*) FROM owner_booking_summary WHERE booking_id=? AND status='REQUESTED'",Long.class,booking)==1L);

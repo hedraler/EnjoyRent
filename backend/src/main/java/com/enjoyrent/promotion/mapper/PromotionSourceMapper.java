@@ -20,17 +20,28 @@ public interface PromotionSourceMapper {
             @Param("cooperationId") long cooperationId,
             @Param("unitId") long unitId);
 
-    /** 在房源锁保护下选择最后有效触达，同时间按触达主键倒序。 */
+    /**
+     * 在房源锁保护下选择最后有效触达，同时间按触达主键倒序。
+     * 创作者可能在触达后取得房东身份。先排除同一产权人名下的合作，再取最近一条有效来源。
+     */
     @Select(
             """
             SELECT t.id touch_id, t.post_id, c.id cooperation_id, c.creator_user_id,
                    c.arrival_fen, c.deal_fen, c.rules_version
-            FROM promotion_touch t JOIN cooperation c ON c.id=t.cooperation_id
-            JOIN community_post p ON p.id=t.post_id JOIN app_user a ON a.id=c.creator_user_id
+            FROM promotion_touch t JOIN cooperation c ON c.id=t.cooperation_id AND c.unit_id=t.unit_id
+            JOIN community_post p ON p.id=t.post_id AND p.cooperation_id=c.id AND p.author_user_id=c.creator_user_id
+            JOIN app_user a ON a.id=c.creator_user_id
+            JOIN rental_unit u ON u.id=c.unit_id
+            JOIN rental_property h ON h.id=u.property_id AND h.owner_user_id=c.owner_user_id
             WHERE t.tenant_user_id=#{tenantId} AND t.unit_id=#{unitId}
               AND t.created_at>=UTC_TIMESTAMP(3)-INTERVAL 60 DAY
               AND c.status='ACTIVE' AND c.expires_at>UTC_TIMESTAMP(3)
               AND p.status='PUBLIC' AND a.enabled=TRUE AND c.creator_user_id<>#{tenantId}
+              AND c.creator_user_id<>h.owner_user_id
+              AND NOT EXISTS (
+                    SELECT 1 FROM owner_profile o
+                    WHERE o.user_id=c.creator_user_id AND o.verified_owner_id=h.verified_owner_id
+              )
             ORDER BY t.created_at DESC, t.id DESC LIMIT 1
             """)
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)

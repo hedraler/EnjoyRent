@@ -279,7 +279,7 @@ test('首页区分用户帖和推广帖，文字卡真实截断且省市区标�
     authorRow.getByRole('img', { name: `${ordinary.authorUsername}的头像`, exact: true }),
   ).toBeVisible()
   await expect(page.locator('.post-tile .feed-author').filter({ hasText: /用户 #\d+/ })).toHaveCount(0)
-  await page.screenshot({ path: '../.local/post-card-author-home.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('post-card-author-home.png'), animations: 'disabled' })
   const text = page.getByRole('button', { name: `阅读帖子：${ordinary.title}` })
   await expect(text.locator('img')).toHaveCount(0)
   await expect(text).toContainText('用户帖')
@@ -292,7 +292,7 @@ test('首页区分用户帖和推广帖，文字卡真实截断且省市区标�
   const body = await text.locator('.post-tile-excerpt').boundingBox(),
     badge = await text.locator('.post-region').boundingBox()
   expect(badge!.y).toBeGreaterThan(body!.y + body!.height)
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-home-post-types-desktop.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-home-post-types-desktop.png') })
 })
 
 test('定位成功默认按当前城市，筛选及翻页沿用已应用条件', async ({ page, context }) => {
@@ -338,6 +338,30 @@ test('定位成功默认按当前城市，筛选及翻页沿用已应用条件',
   await page.getByRole('button', { name: '使用当前位置' }).click()
   await expect(page.getByLabel('区县', { exact: true })).toHaveValue('330106')
   expect(locationCalls(api)).toEqual({ checks: 2, lookups: 2 })
+})
+
+test('月租排序在服务端分页前执行，换序回到首页，不提交颠倒的租金范围', async ({ page }) => {
+  const api = await fixture(page)
+  const queries = () => api.queries.filter((url) => url.pathname === '/api/discovery/posts')
+  await page.goto('/find?city=杭州市')
+  await ready(page)
+  const sort = page.getByRole('combobox', { name: '房源排序' })
+  await sort.selectOption('rentAsc')
+  await expect.poll(() => queries().at(-1)?.searchParams.get('sort')).toBe('rentAsc')
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await expect(page.locator('article.find-unit')).toHaveCount(1)
+  expect(Object.fromEntries(queries().at(-1)!.searchParams)).toMatchObject({ sort: 'rentAsc', page: '2', city: '杭州市' })
+  await sort.selectOption('rentDesc')
+  await expect(page.locator('article.find-unit')).toHaveCount(12)
+  expect(Object.fromEntries(queries().at(-1)!.searchParams)).toMatchObject({ sort: 'rentDesc', page: '1', city: '杭州市' })
+  const count = queries().length
+  await page.getByRole('button', { name: '选择月租范围' }).click()
+  await page.getByLabel('最低月租（元）', { exact: true }).fill('3000')
+  await page.getByLabel('最高月租（元）', { exact: true }).fill('1000')
+  await page.getByRole('button', { name: '应用筛选' }).click()
+  await expect(page.getByRole('alert')).toContainText('最低月租不能大于最高月租')
+  expect(queries()).toHaveLength(count)
+  await expect(page.locator('article.find-unit')).toHaveCount(12)
 })
 
 test('地区逐级联动，取消保留原条件，应用后只按所选层级查询一次', async ({ page }) => {
@@ -913,8 +937,13 @@ for (const viewport of [
       const file = uploads.get(id)
       return file ? route.fulfill(file) : route.fallback()
     })
-    await page.goto(viewport.width === 1440 ? '/posts/new' : '/posts/new/')
+    // 首页保留唯一关键词搜索。发帖页只提供创作操作，不能复制首页搜索框。
+    await page.goto('/')
     await expect(page.getByRole('search')).toHaveCount(1)
+    await expect(page.getByRole('searchbox', { name: '帖子关键词' })).toBeVisible()
+    await page.goto(viewport.width === 1440 ? '/posts/new' : '/posts/new/')
+    await expect(page.getByRole('heading', { name: '帖子图片', exact: true })).toBeVisible()
+    await expect(page.locator('[role="search"],input[type="search"]')).toHaveCount(0)
     await expect(page.getByRole('link', { name: '管理我的帖子' })).toHaveAttribute('href', '/me')
     const card = page.locator('.compose-preview article')
     const submit = page.getByRole('button', { name: '发布帖子', exact: true })

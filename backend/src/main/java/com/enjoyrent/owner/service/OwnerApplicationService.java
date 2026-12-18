@@ -17,6 +17,7 @@ import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** 房东身份及产权分别审核。对同一申请人的写操作先锁账号，只有同组两项审核通过才关联账号并授权。 */
 @Service @RequiredArgsConstructor
@@ -39,6 +40,7 @@ public class OwnerApplicationService {
         if (existing != null) {
             if (existing.getIdentityApplicationId() == null) throw keyConflict();
             OwnerApplication identity = applications.selectById(existing.getIdentityApplicationId());
+            if (!sameApplicant(identity, existing)) throw keyConflict();
             if (!name.equals(identity.getLegalName()) || !ids(identity.getIdentityFileIdsJson()).equals(input.identityFileIds())
                     || !matches(existing, input.housing())) throw keyConflict();
             return view(identity);
@@ -107,11 +109,13 @@ public class OwnerApplicationService {
     }
 
     /** 查询本人的身份及关联首套申请。 */
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public PageResult<View> mine(BusinessActor actor, int page, int size) {
         return identityPage(new LambdaQueryWrapper<OwnerApplication>().eq(OwnerApplication::getApplicantUserId, actor.userId()), page, size);
     }
 
     /** 管理员按状态分页读取身份申请。 */
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public PageResult<View> queue(BusinessActor actor, String status, int page, int size) {
         actor.require("ADMIN");
         checkStatus(status);
@@ -119,19 +123,24 @@ public class OwnerApplicationService {
     }
 
     /** 管理员按状态分页读取产权认证队列。 */
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public PageResult<HousingView> housingQueue(BusinessActor actor, String status, int page, int size) {
         actor.require("ADMIN");
         checkStatus(status);
-        return housingPage(new LambdaQueryWrapper<HousingApplication>().eq(HousingApplication::getStatus, status), page, size);
+        PageResult.validate(page, size);
+        long total = housing.selectCount(new LambdaQueryWrapper<HousingApplication>().eq(HousingApplication::getStatus, status));
+        var rows = housing.reviewPage(actor.userId(), status, size, (page - 1) * size);
+        return new PageResult<>(rows.stream().map(this::housingView).toList(), page, size, total);
     }
 
     /** 房东查询自己的产权记录，可只筛选未绑定出租房源且已通过的有效认证。 */
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public PageResult<HousingView> myHousing(BusinessActor actor, boolean available, int page, int size) {
         actor.require("OWNER");
         var query = new LambdaQueryWrapper<HousingApplication>().eq(HousingApplication::getApplicantUserId, actor.userId());
         if (available) query.eq(HousingApplication::getStatus, "APPROVED").isNull(HousingApplication::getRentalPropertyId)
                 .and(q -> q.isNull(HousingApplication::getIdentityApplicationId).or().inSql(HousingApplication::getIdentityApplicationId,
-                        "SELECT id FROM owner_application WHERE status='APPROVED'"));
+                        "SELECT id FROM owner_application WHERE status='APPROVED' AND applicant_user_id=owner_housing_application.applicant_user_id"));
         return housingPage(query, page, size);
     }
 
@@ -146,11 +155,12 @@ public class OwnerApplicationService {
         requirePending(identity.getStatus());
         HousingApplication first = housing.firstHousing(id);
         if (input.approve()) {
-            if (first == null) throw fail(HttpStatus.CONFLICT, "请等待申请人补齐首套住房认证材料");
+            if (!sameApplicant(identity, first)) throw fail(HttpStatus.CONFLICT, "请等待申请人补齐本人首套住房认证材料");
             checkFiles(ids(identity.getIdentityFileIdsJson()), identity.getApplicantUserId(), FilePurpose.OWNER_IDENTITY, 2, 2);
             String hash = hasher.hash(input.identityNumber());
             identities.ensure(hash, identity.getLegalName());
             VerifiedOwner owner = identities.byHash(hash);
+            requireIndependentReviewer(owner.getId(),actor);
             if (!owner.getLegalName().equals(identity.getLegalName())) throw fail(HttpStatus.CONFLICT, "已核实身份的姓名不一致，请人工核查");
             identity.setVerifiedOwnerId(owner.getId());
         }
@@ -173,6 +183,14 @@ public class OwnerApplicationService {
         lockForReview(initial.getApplicantUserId(), actor);
         HousingApplication row = housing.lock(id);
         requirePending(row.getStatus());
+        OwnerApplication identity = row.getIdentityApplicationId()==null ? null : applications.selectById(row.getIdentityApplicationId());
+        if (input.approve() && row.getIdentityApplicationId()!=null && !sameApplicant(identity, row))
+            throw fail(HttpStatus.CONFLICT,"身份与住房申请人不一致，请核对关联材料");
+        Long ownerId = identity == null ? applications.verifiedOwner(row.getApplicantUserId()) : identity.getVerifiedOwnerId();
+        if (ownerId != null) {
+            identities.lockById(ownerId);
+        }
+        requireIndependentReviewer(ownerId, actor);
         if (input.approve())
             checkFiles(ids(row.getCertificateFileIdsJson()), row.getApplicantUserId(), FilePurpose.PROPERTY_OWNERSHIP, 1, 10);
         row.setStatus(input.approve() ? "APPROVED" : "REJECTED");
@@ -180,17 +198,37 @@ public class OwnerApplicationService {
         row.setReviewReason(input.reason().trim());
         row.setReviewedAt(Instant.now());
         housing.updateById(row);
-        if (row.getIdentityApplicationId() != null) grantIfComplete(applications.selectById(row.getIdentityApplicationId()), row);
+        if (identity != null) grantIfComplete(identity, row);
         return housingView(row);
     }
 
-    /** 在账号行锁保护下只为同一组、同一申请人建立稳定身份和房东角色。 */
+    /** 同一自然人的多个账号可以分别申请，但已核实为同一产权人的账号必须回避。 */
+    private void requireIndependentReviewer(Long verifiedOwnerId, BusinessActor actor) {
+        if (verifiedOwnerId != null && verifiedOwnerId.equals(applications.verifiedOwner(actor.userId()))) {
+            throw fail(HttpStatus.FORBIDDEN, "不能审核本人名下的认证申请");
+        }
+    }
+
+    /** 身份可能在产权审核后才明确。授权前核对同组两项审核人的最新归属，冲突时回滚本次决定。 */
     private void grantIfComplete(OwnerApplication identity, HousingApplication first) {
-        if (first == null || !identity.getId().equals(first.getIdentityApplicationId())
-                || !identity.getApplicantUserId().equals(first.getApplicantUserId())
-                || !"APPROVED".equals(identity.getStatus()) || !"APPROVED".equals(first.getStatus())) return;
+        if (!sameApplicant(identity, first)
+                || !"APPROVED".equals(identity.getStatus()) || !"APPROVED".equals(first.getStatus())) {
+            return;
+        }
+        if (identity.getApplicantUserId().equals(identity.getReviewerUserId())
+                || identity.getApplicantUserId().equals(first.getReviewerUserId())
+                || applications.relatedReviewers(identity.getVerifiedOwnerId(),
+                        identity.getReviewerUserId(), first.getReviewerUserId()) > 0) {
+            throw fail(HttpStatus.CONFLICT, "前一项审核人与申请人为同一产权人，请驳回本项并由无关联的管理员审核新申请");
+        }
         applications.link(identity.getApplicantUserId(), identity.getVerifiedOwnerId());
         applications.grantOwner(identity.getApplicantUserId());
+    }
+
+    /** 确认身份与产权材料属于同一组申请和同一账号。 */
+    private boolean sameApplicant(OwnerApplication identity, HousingApplication first) {
+        return identity != null && first != null && identity.getId().equals(first.getIdentityApplicationId())
+                && identity.getApplicantUserId().equals(first.getApplicantUserId());
     }
 
     /** 所有申请写入共用账号锁，以相同顺序串行化重试和审核。 */
@@ -226,7 +264,15 @@ public class OwnerApplicationService {
         PageResult.validate(page, size);
         long total = applications.selectCount(query);
         var rows = applications.selectList(query.orderByDesc(OwnerApplication::getId).last("LIMIT " + size + " OFFSET " + ((page-1)*size)));
-        return new PageResult<>(rows.stream().map(this::view).toList(), page, size, total);
+        if (rows.isEmpty()) return new PageResult<>(List.of(), page, size, total);
+        var ids = rows.stream().map(OwnerApplication::getId).toList();
+        var first = housing.selectList(new LambdaQueryWrapper<HousingApplication>()
+                        .in(HousingApplication::getIdentityApplicationId, ids)).stream()
+                .collect(Collectors.toMap(HousingApplication::getIdentityApplicationId, row -> row));
+        var history = audit.pageHistory("OWNER", ids);
+        var items = rows.stream().map(row -> view(row, first.get(row.getId()),
+                history.getOrDefault(row.getId(), List.of()))).toList();
+        return new PageResult<>(items, page, size, total);
     }
 
     /** 分页并转换产权申请。 */
@@ -239,17 +285,21 @@ public class OwnerApplicationService {
 
     /** 仅供本人或审核人员的身份和首套材料视图。 */
     private View view(OwnerApplication row) {
-        HousingApplication first = housing.firstHousing(row.getId());
+        return view(row, housing.firstHousing(row.getId()), audit.history("OWNER", row.getId()));
+    }
+
+    /** 合并身份和本人首套材料，保留原有身份审核历史。 */
+    private View view(OwnerApplication row, HousingApplication first, List<ReviewEvent> history) {
         return new View(row.getId(), row.getApplicantUserId(), row.getLegalName(), ids(row.getIdentityFileIdsJson()),
                 row.getStatus(), row.getReviewReason(), row.getVerifiedOwnerId(), row.getCreatedAt(), row.getReviewedAt(),
-                audit.history("OWNER", row.getId()), first == null ? null : housingView(first));
+                history, sameApplicant(row, first) ? housingView(first) : null);
     }
 
     /** 转换私有证载信息及其审核结果。 */
     private HousingView housingView(HousingApplication row) {
         return new HousingView(row.getId(), row.getApplicantUserId(), row.getIdentityApplicationId(), row.getLegalName(),
                 ids(row.getCertificateFileIdsJson()), row.getCertificateNumber(), row.getPropertyLocation(), row.getStatus(),
-                row.getReviewReason(), row.getCreatedAt(), row.getReviewedAt(), row.getRentalPropertyId());
+                row.getReviewReason(), row.getCreatedAt(), row.getReviewedAt(), row.getRentalPropertyId(), row.getReviewBlocked());
     }
 
     /** 恢复以提交顺序保存的文件引用。 */

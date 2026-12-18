@@ -82,8 +82,15 @@ public class DiscoveryService {
         return new PageResult<>(homePosts.cards(ids, user, asOf), page, size, total);
     }
 
-    /** 校验地区、出租模式和租金条件，交由Mapper在分页前筛选当前有效推广帖。 */
-    @Transactional(readOnly = true)
+    /** 兼容默认最新排序的内部调用。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Post> find(String province, String city, String district, String keyword, String mode,
+                                 Long minRent, Long maxRent, int page, int size, BusinessActor viewer) {
+        return find(province, city, district, keyword, mode, minRent, maxRent, "latest", page, size, viewer);
+    }
+
+    /** 在同一数据库快照中先按实际出租单元筛选和排序，再批量读取本页卡片与阅读状态。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public PageResult<Post> find(
             String province,
             String city,
@@ -92,6 +99,7 @@ public class DiscoveryService {
             String mode,
             Long minRent,
             Long maxRent,
+            String sort,
             int page,
             int size,
             BusinessActor viewer) {
@@ -100,6 +108,7 @@ public class DiscoveryService {
                 || city.length() > 50
                 || district.length() > 50
                 || keyword.length() > 100
+                || !Set.of("latest", "rentAsc", "rentDesc").contains(sort)
                 || !Set.of("", "WHOLE", "ROOM").contains(mode)) {
             throw bad("筛选条件不合法");
         }
@@ -108,6 +117,7 @@ public class DiscoveryService {
                 || (minRent != null && maxRent != null && minRent > maxRent)) {
             throw bad("租金范围不合法");
         }
+        var asOf = search.databaseTime();
         // 仅移除城市末尾的“市”，兼容历史“杭州”和定位“杭州市”。
         DiscoveryFilter filter =
                 new DiscoveryFilter(
@@ -118,15 +128,18 @@ public class DiscoveryService {
                         mode,
                         minRent,
                         maxRent,
+                        sort,
+                        asOf,
                         !province.isBlank(),
                         !city.isBlank(),
                         !district.isBlank(),
                         !keyword.isBlank());
-        long total = mapper.count(filter);
-        var items =
-                mapper.find(filter, size, (page - 1) * size).stream()
-                        .map(id -> views(posts.detail(id), viewer))
-                        .toList();
+        int offset = (page - 1) * size;
+        var ids = mapper.find(filter, size + 1, offset);
+        boolean lastPage = ids.size() <= size && (offset == 0 || !ids.isEmpty());
+        long total = lastPage ? (long) offset + ids.size() : mapper.count(filter);
+        var items = homePosts.cards(ids.subList(0, Math.min(size, ids.size())),
+                viewer == null ? 0 : viewer.userId(), asOf);
         return new PageResult<>(items, page, size, total);
     }
 
@@ -152,18 +165,6 @@ public class DiscoveryService {
     public void viewProperty(long id, BusinessActor actor) {
         properties.publicDetail(id);
         mapper.viewProperty(actor.userId(), id);
-    }
-
-    /** 读取服务器认证身份对应的两种独立阅读状态。 */
-    private Post views(Post post, BusinessActor viewer) {
-        if (viewer == null) {
-            return post;
-        }
-        boolean postViewed = mapper.postViews(viewer.userId(), post.id()) > 0;
-        boolean propertyViewed =
-                post.propertyId() != null
-                        && mapper.propertyViews(viewer.userId(), post.propertyId()) > 0;
-        return post.withViews(postViewed, propertyViewed);
     }
 
     /** 将空白筛选规范为空字符串，其余条件保持原有首尾空格处理。 */

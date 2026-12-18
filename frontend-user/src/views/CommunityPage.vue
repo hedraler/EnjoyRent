@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { request, post, user, hasRole } from '../api'
 import { localTime, money, type Page } from '../types'
+import { beijingInstant } from '../business-time'
 import { emptyPage, toFen, stateName, type Cooperation } from '../journey'
 import PaginationBar from '../components/PaginationBar.vue'
 const useRouteScope = useRoute().path.startsWith('/owner') ? 'owner' : 'creator'
@@ -47,7 +48,7 @@ function offer() {
       unitId: unitId.value,
       arrivalFen: toFen(arrival.value),
       dealFen: toFen(deal.value),
-      expiresAt: new Date(expires.value).toISOString(),
+      expiresAt: beijingInstant(expires.value),
       requestId: offerRequest.value,
     })
     offerRequest.value = crypto.randomUUID()
@@ -153,7 +154,7 @@ onMounted(() => load())
             <label>出租对象编号<input v-model.number="unitId" type="number" min="1" required /></label
             ><label>到场奖励（元）<input v-model="arrival" inputmode="decimal" required /></label
             ><label>独立成交奖励（元）<input v-model="deal" inputmode="decimal" required /></label
-            ><label>授权到期时间<input v-model="expires" type="datetime-local" required /></label>
+            ><label>授权到期时间（北京时间）<input v-model="expires" type="datetime-local" required /></label>
             <p class="hint">两种奖励分别收取0.6%服务费，不相互抵扣；接受前可查看完整费用。</p>
             <button :disabled="busy">提交报价</button>
           </form>

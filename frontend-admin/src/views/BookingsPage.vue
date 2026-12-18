@@ -1,445 +1,259 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { hasRole, post, request, user } from '../api'
-import { money, localTime, type Page } from '../types'
-import { emptyPage, stateName, type Booking, type Intent, type Reward } from '../journey'
-import FileUploader from '../components/FileUploader.vue'
-import MaterialPreview from '../components/MaterialPreview.vue'
+import { user } from '../api'
+import { localTime, money } from '../types'
+import { stateName, type Booking, type Intent, type Reward } from '../journey'
+import { queryId, useAdminQueue } from '../operations'
 import PaginationBar from '../components/PaginationBar.vue'
-const route = useRoute(),
-  tab = ref(
-    ['bookings', 'intents', 'rewards'].includes(String(route.query.tab))
-      ? String(route.query.tab)
-      : 'bookings',
-  ),
-  bookings = ref(emptyPage<Booking>()),
-  intents = ref(emptyPage<Intent>()),
-  rewards = ref(emptyPage<Reward>())
-const reviewEvidence = ref<number[]>([])
-const error = ref(''),
-  notice = ref(''),
-  busy = ref(false),
-  reason = ref(''),
-  code = ref(''),
-  issued = ref<{ code: string; expiresAt: string; bookingId: number } | null>(null)
-const unit = ref(Number(route.query.unitId) || null),
-  starts = ref(''),
-  requestId = ref(crypto.randomUUID()),
-  demo = ref(false),
-  confirmation = ref<Intent | null>(null),
-  evidence = ref<number[]>([]),
-  signed = ref(false),
-  rentPaid = ref(false),
-  uploading = ref(false)
-const paymentOptionsReady = ref(false)
-async function load(page = 1) {
-  try {
-    if (tab.value === 'bookings') bookings.value = await request<Page<Booking>>(`/api/bookings?page=${page}`)
-    if (tab.value === 'intents') intents.value = await request<Page<Intent>>(`/api/intents?page=${page}`)
-    if (tab.value === 'rewards') rewards.value = await request<Page<Reward>>(`/api/rewards?page=${page}`)
-    demo.value = (await request<{ enabled: boolean }>('/api/wallet/top-up-options')).enabled
-    paymentOptionsReady.value = true
-  } catch (e) {
-    error.value = (e as Error).message
-  }
+import MaterialPreview from '../components/MaterialPreview.vue'
+import ReviewDecision from '../components/ReviewDecision.vue'
+import QueueTab from '../components/QueueTab.vue'
+
+const lists = {
+  bookings: {
+    name: '看房预约',
+    label: '预约',
+    states: ['REVIEW', 'REQUESTED', 'ACCEPTED', 'PAID', 'ARRIVED', 'CANCELLED', 'EXPIRED', 'NO_SHOW'],
+  },
+  intents: {
+    name: '成交意向',
+    label: '意向',
+    states: [
+      'PENDING_REVIEW',
+      'REVIEW',
+      'DISPUTED',
+      'DRAFT',
+      'ACTIVE',
+      'REJECTED',
+      'CANCELLED',
+      'EXPIRED',
+      'ENDED',
+    ],
+  },
+  rewards: { name: '奖励与异议', label: '奖励', states: ['DISPUTED', 'WAITING', 'SETTLED', 'REJECTED'] },
 }
-async function act(work: () => Promise<unknown>) {
-  if (busy.value) return
-  busy.value = true
-  error.value = ''
-  notice.value = ''
-  try {
-    await work()
-    await load()
-    notice.value = '操作已完成'
-  } catch (e) {
-    error.value = (e as Error).message
-  } finally {
-    busy.value = false
-  }
+const query = useRoute().query
+const tab = Object.hasOwn(lists, String(query.tab)) ? (String(query.tab) as keyof typeof lists) : 'bookings'
+const current = lists[tab]
+const id = ref(queryId(query.id))
+const status = ref(current.states.includes(String(query.status)) ? String(query.status) : '')
+const { result, error, loading, load } = useAdminQueue<Booking | Intent | Reward>(
+  '/api/admin/' + tab,
+  () => ({ id: id.value, status: status.value }),
+)
+const bookings = computed(() => result.value.items as Booking[])
+const intents = computed(() => result.value.items as Intent[])
+const rewards = computed(() => result.value.items as Reward[])
+const message = ref('')
+function involved(...people: (number | undefined)[]) {
+  return people.includes(user.value?.id)
 }
-function action(version: number) {
-  if (reason.value.trim().length < 10) throw new Error('请先填写至少10字的操作或核查依据')
-  return { version, reason: reason.value.trim() }
+function noShowAfter(item: Booking) {
+  if (item.arrivedAt || !item.noShowReportedAt) return
+  return Math.max(Date.parse(item.startsAt) + 30 * 60000, Date.parse(item.noShowReportedAt) + 48 * 3600000)
 }
-function create() {
-  return act(async () => {
-    await post('/api/bookings', {
-      unitId: unit.value,
-      startsAt: new Date(starts.value).toISOString(),
-      requestId: requestId.value,
-    })
-    requestId.value = crypto.randomUUID()
-    starts.value = ''
-  })
+async function handled(feedback: string) {
+  message.value = feedback
+  const page = result.value.page
+  await load(status.value && result.value.items.length === 1 && page > 1 ? page - 1 : page)
 }
-function bookingAction(item: Booking, path: string) {
-  return act(() => post(`/api/bookings/${item.id}/${path}`, action(item.version)))
-}
-function intentAction(item: Intent, path: string, admin = false) {
-  return act(() => post(`/api/${admin ? 'admin/' : ''}intents/${item.id}/${path}`, action(item.version)))
-}
-function showCode(item: Booking) {
-  return act(async () => {
-    const result = await post<{ code: string; expiresAt: string }>(
-      `/api/bookings/${item.id}/arrival-code`,
-      {},
-    )
-    issued.value = { ...result, bookingId: item.id }
-  })
-}
-function confirm() {
-  if (!confirmation.value) return
-  const selected = confirmation.value
-  return act(async () => {
-    await post(`/api/intents/${selected.id}/confirm`, {
-      version: selected.version,
-      signed: signed.value,
-      firstRentPaid: rentPaid.value,
-      evidenceFileIds: evidence.value,
-    })
-    confirmation.value = null
-    evidence.value = []
-  })
-}
-function beginConfirmation(value: Intent) {
-  confirmation.value = value
-  evidence.value = []
-  signed.value = false
-  rentPaid.value = false
-}
-function switchTab(value: string) {
-  tab.value = value
-  error.value = ''
-  confirmation.value = null
-  load()
-}
-onMounted(() => load())
 </script>
 <template>
-  <section class="container page bookings-page">
+  <section class="container page operations">
     <header class="page-heading">
       <div>
-        <h1>{{ hasRole('ADMIN') ? '预约与成交工作台' : '我的看房与合作进度' }}</h1>
-        <p class="muted">查看预约、到场与成交进度，按当前状态办理下一步。</p>
+        <h1>预约与成交核查</h1>
+        <p class="muted">核查预约、成交和推广奖励。每条记录独立保存处理依据。</p>
       </div>
+      <RouterLink class="button secondary" to="/service?tab=cases">举报与申诉</RouterLink>
     </header>
-    <div class="page-tabs" aria-label="预约业务分类">
-      <button
-        v-for="item in [
-          { id: 'bookings', name: '看房预约' },
-          { id: 'intents', name: '成交意向' },
-          { id: 'rewards', name: '奖励与收益' },
-        ]"
-        :key="item.id"
-        :aria-pressed="tab === item.id"
-        @click="switchTab(item.id)"
+    <nav class="tabs" aria-label="预约业务分类">
+      <QueueTab v-for="(list, key) in lists" :key="key" :to="'/bookings?tab=' + key" :active="tab === key">
+        {{ list.name }}
+      </QueueTab>
+    </nav>
+    <form class="op-filters" @submit.prevent="load()">
+      <label
+        >{{ current.label }}编号<input
+          type="number"
+          min="1"
+          step="1"
+          v-model.number="id"
+          :placeholder="'全部' + current.label"
+      /></label>
+      <label
+        >业务状态<select v-model="status">
+          <option value="">全部状态</option>
+          <option v-for="value in current.states" :value="value" :key="value">
+            {{ value === 'PENDING_REVIEW' ? '待审核及争议' : stateName(value) }}
+          </option>
+        </select></label
       >
-        {{ item.name }}</button
-      ><button class="tab-refresh" @click="load()">刷新进度</button>
-    </div>
-    <p v-if="error" class="alert" role="alert">{{ error }}</p>
-    <p v-if="notice" class="quiet-note" role="status">{{ notice }}</p>
-    <div class="booking-workspace">
-      <div class="booking-content">
-        <template v-if="tab === 'bookings'"
-          ><article v-for="b in bookings.items" :key="b.id" class="panel">
-            <h2>
-              {{ b.title }} <span class="badge">{{ stateName(b.status) }}</span>
-            </h2>
-            <p>预约 #{{ b.id }} · 出租对象 #{{ b.unitId }} · {{ localTime(b.startsAt) }}</p>
-            <p v-if="b.address">接待地址：{{ b.address }}</p>
-            <p>
-              预约款：{{ stateName(b.paymentStatus)
-              }}<template v-if="b.paymentDeadline"> · 付款截止 {{ localTime(b.paymentDeadline) }}</template>
-            </p>
-            <p
-              v-if="paymentOptionsReady && !demo && b.tenantUserId === user?.id && b.status === 'ACCEPTED'"
-              class="quiet-note"
-            >
-              当前环境未开放模拟付款。<RouterLink :to="`/homes/${b.propertyId}`" class="text-link"
-                >查看房源并咨询房东</RouterLink
-              >，或取消后重新安排。
-            </p>
-            <p class="hint">
-              {{
-                b.source
-                  ? `固定来源：创作者 #${b.source.creatorUserId}，到场 ¥${money(b.source.arrivalFen)} / 独立成交 ¥${money(b.source.dealFen)}`
-                  : '自然预约，无自动推广奖励'
-              }}
-            </p>
-            <p v-if="b.reviewReason" class="quiet-note">核查说明：{{ b.reviewReason }}</p>
-            <div class="actions">
-              <button
-                v-if="b.ownerUserId === user?.id && b.status === 'REQUESTED'"
-                :disabled="busy"
-                @click="bookingAction(b, 'accept')"
-              >
-                接受并预留奖励</button
-              ><button
-                v-if="b.tenantUserId === user?.id && b.status === 'ACCEPTED' && demo"
-                :disabled="busy"
-                @click="act(() => post(`/api/demo/bookings/${b.id}/pay`, {}))"
-              >
-                模拟支付 ¥50</button
-              ><button
-                v-if="
-                  [b.ownerUserId, b.tenantUserId].includes(user?.id ?? 0) &&
-                  ['REQUESTED', 'ACCEPTED', 'PAID'].includes(b.status)
-                "
-                class="secondary"
-                :disabled="busy"
-                @click="bookingAction(b, 'cancel')"
-              >
-                取消预约</button
-              ><button
-                v-if="b.tenantUserId === user?.id && b.status === 'PAID'"
-                :disabled="busy"
-                @click="showCode(b)"
-              >
-                出示到场码</button
-              ><template v-if="b.ownerUserId === user?.id && b.status === 'PAID'"
-                ><label>租客到场码<input v-model="code" maxlength="32" autocomplete="off" /></label
-                ><button
-                  :disabled="busy"
-                  @click="act(() => post(`/api/bookings/${b.id}/verify`, { version: b.version, code }))"
-                >
-                  核验到场
-                </button></template
-              ><button
-                v-if="b.tenantUserId === user?.id && b.status === 'ARRIVED' && b.paymentStatus === 'PAID'"
-                :disabled="busy"
-                @click="bookingAction(b, 'not-renting')"
-              >
-                明确不租，全额退款</button
-              ><RouterLink
-                v-if="b.ownerUserId === user?.id && b.status === 'ARRIVED'"
-                class="button"
-                :to="`/contracts?bookingId=${b.id}&version=${b.version}`"
-              >
-                发送合同签约邀请</RouterLink
-              ><button
-                v-if="
-                  [b.ownerUserId, b.tenantUserId].includes(user?.id ?? 0) &&
-                  ['PAID', 'REVIEW', 'ARRIVED'].includes(b.status)
-                "
-                class="secondary"
-                :disabled="busy"
-                @click="bookingAction(b, 'explanations')"
-              >
-                提交说明 / 到场争议</button
-              ><template v-if="hasRole('ADMIN') && b.status === 'REVIEW'"
-                ><button
-                  v-for="result in [
-                    { code: 'ARRIVED', name: '核实有效到场' },
-                    { code: 'REFUND', name: '核查全退' },
-                    { code: 'NO_SHOW', name: '核实无故爽约' },
-                  ]"
-                  :key="result.code"
-                  :disabled="busy"
-                  @click="
-                    act(() =>
-                      post(`/api/admin/bookings/${b.id}/review`, {
-                        ...action(b.version),
-                        outcome: result.code,
-                        evidenceFileIds: reviewEvidence,
-                      }),
-                    )
-                  "
-                >
-                  {{ result.name }}
-                </button></template
-              >
-            </div>
-            <div v-if="issued?.bookingId === b.id" class="quiet-note" role="status">
-              <p>请向接待房东出示一次性到场码：</p>
-              <strong class="arrival-code">{{ issued.code }}</strong>
-              <p>有效至 {{ localTime(issued.expiresAt) }}，重新生成会使旧码失效。</p>
-            </div>
-          </article>
-          <p v-if="!bookings.items.length" class="empty-state">暂无预约。可从房源详情选择出租对象。</p>
-          <PaginationBar :page="bookings.page" :size="bookings.size" :total="bookings.total" @change="load"
-        /></template>
-        <template v-if="tab === 'intents'"
-          ><article v-for="i in intents.items" :key="i.id" class="panel">
-            <h2>
-              成交意向 #{{ i.id }} <span class="badge">{{ stateName(i.status) }}</span>
-            </h2>
-            <p>固定到场预约 #{{ i.bookingId }} · 出租对象 #{{ i.unitId }}</p>
-            <p>办理截止：{{ localTime(i.deadline) }}；争议中预算继续冻结。</p>
-            <p v-if="i.contractId">
-              <RouterLink :to="`/contracts?id=${i.contractId}`" class="button"
-                >查看线上合同与租金账单</RouterLink
-              >
-            </p>
-            <p>
-              房东确认：{{ i.ownerConfirmed ? '已确认' : '未确认' }} / 租客确认：{{
-                i.tenantConfirmed ? '已确认' : '未确认'
-              }}
-            </p>
-            <p v-if="i.source">独立成交奖励 ¥{{ money(i.source.dealFen) }}，不抵扣到场奖励。</p>
-            <p v-if="i.reviewReason" class="quiet-note">{{ i.reviewReason }}</p>
-            <MaterialPreview
-              v-for="file in i.ownerEvidence"
-              :key="`owner-${file}`"
-              :id="file"
-            /><MaterialPreview v-for="file in i.tenantEvidence" :key="`tenant-${file}`" :id="file" />
-            <div class="actions">
-              <template v-if="[i.ownerUserId, i.tenantUserId].includes(user?.id ?? 0)"
-                ><button
-                  v-if="i.status === 'DRAFT' && !i.contractId"
-                  :disabled="busy"
-                  @click="beginConfirmation(i)"
-                >
-                  确认签约与首租凭证</button
-                ><button
-                  v-if="i.status === 'DRAFT'"
-                  class="secondary"
-                  :disabled="busy"
-                  @click="intentAction(i, 'cancel')"
-                >
-                  取消意向</button
-                ><button
-                  v-if="['DRAFT', 'REVIEW'].includes(i.status)"
-                  class="secondary"
-                  :disabled="busy"
-                  @click="intentAction(i, 'dispute')"
-                >
-                  提出争议
-                </button></template
-              ><template v-if="hasRole('ADMIN') && ['REVIEW', 'DISPUTED'].includes(i.status)"
-                ><button
-                  v-if="!i.contractId"
-                  :disabled="busy"
-                  @click="
-                    act(() =>
-                      post(`/api/admin/intents/${i.id}/review`, { ...action(i.version), approve: true }),
-                    )
-                  "
-                >
-                  审核成交通过</button
-                ><button
-                  class="secondary"
-                  :disabled="busy"
-                  @click="
-                    act(() =>
-                      post(`/api/admin/intents/${i.id}/review`, { ...action(i.version), approve: false }),
-                    )
-                  "
-                >
-                  审核不通过
-                </button></template
-              ><button
-                v-if="hasRole('ADMIN') && i.status === 'ACTIVE'"
-                class="secondary"
-                :disabled="busy"
-                @click="intentAction(i, 'end', true)"
-              >
-                登记人工解约
-              </button>
-            </div>
-          </article>
-          <form v-if="confirmation" class="panel form-stack" @submit.prevent="confirm">
-            <h2>本人确认成交 #{{ confirmation.id }}</h2>
-            <label><input v-model="signed" type="checkbox" required />已完成线下签约</label
-            ><label><input v-model="rentPaid" type="checkbox" required />首笔租金已完成线下支付</label
-            ><FileUploader
-              v-model="evidence"
-              purpose="LEASE_EVIDENCE"
-              label="本人合同 / 首租凭证（私有）"
-              :max="3"
-              @busy="uploading = $event"
-            /><button :disabled="busy || uploading || !evidence.length">提交本人确认</button
-            ><button type="button" class="secondary" @click="confirmation = null">收起</button>
-          </form>
-          <p v-if="!intents.items.length" class="empty-state">暂无成交意向。</p>
-          <PaginationBar :page="intents.page" :size="intents.size" :total="intents.total" @change="load"
-        /></template>
-        <template v-if="tab === 'rewards'"
-          ><article v-for="r in rewards.items" :key="r.id" class="panel">
-            <h2>
-              {{ r.kind === 'ARRIVAL_REWARD' ? '到场奖励' : '独立成交奖励' }}
-              <span class="badge">{{ stateName(r.status) }}</span>
-            </h2>
-            <p>
-              预约 #{{ r.bookingId }} · 总额 ¥{{ money(r.grossFen) }} / 平台费 ¥{{ money(r.feeFen) }} /
-              创作者实得 ¥{{ money(r.netFen) }}
-            </p>
-            <p class="hint">异议期截止 {{ localTime(r.eligibleAt) }}，无争议再模拟结算。</p>
-            <p>{{ r.reason }}</p>
-            <p v-if="r.reversed" class="quiet-note">已通过独立流水完成整笔冲正，原结算记录保留。</p>
-            <button
-              v-if="hasRole('ADMIN') && r.status === 'SETTLED' && !r.reversed"
-              class="secondary"
-              :disabled="busy"
-              @click="act(() => post(`/api/admin/rewards/${r.id}/reverse`, { ...action(0), approve: true }))"
-            >
-              核查结案后人工冲正
-            </button>
-            <div class="actions">
-              <button
-                v-if="r.status === 'WAITING'"
-                class="secondary"
-                :disabled="busy"
-                @click="act(() => post(`/api/rewards/${r.id}/dispute`, action(0)))"
-              >
-                提出异议，冻结结算</button
-              ><template v-if="hasRole('ADMIN') && r.status === 'DISPUTED'"
-                ><button
-                  :disabled="busy"
-                  @click="
-                    act(() => post(`/api/admin/rewards/${r.id}/review`, { ...action(0), approve: true }))
-                  "
-                >
-                  核查通过</button
-                ><button
-                  class="secondary"
-                  :disabled="busy"
-                  @click="
-                    act(() => post(`/api/admin/rewards/${r.id}/review`, { ...action(0), approve: false }))
-                  "
-                >
-                  核查拒绝并释放
-                </button></template
-              >
-            </div>
-          </article>
-          <p v-if="!rewards.items.length" class="empty-state">暂无奖励记录。</p>
-          <PaginationBar :page="rewards.page" :size="rewards.size" :total="rewards.total" @change="load"
-        /></template>
-      </div>
-      <aside class="booking-side">
-        <section v-if="tab === 'bookings'" class="panel">
-          <details :open="!!unit">
-            <summary>预约看房</summary>
-            <form class="form-stack" @submit.prevent="create">
-              <label>出租对象编号<input v-model.number="unit" type="number" min="1" required /></label
-              ><label>希望看房时间<input v-model="starts" type="datetime-local" required /></label>
-              <p class="hint">
-                房东接受后15分钟内支付50元。到场不租可全退；临近取消须协商核查。推广来源在创建时固定。
+      <button :disabled="loading">筛选{{ current.label }}</button>
+      <button type="button" class="secondary" :disabled="loading" @click="load(result.page)">刷新记录</button>
+    </form>
+    <p v-if="message" class="quiet-note" role="status">{{ message }}</p>
+    <p v-if="error" class="alert" role="alert">
+      {{ error }} <button class="text-button" @click="load()">重新加载</button>
+    </p>
+    <p v-else-if="loading" class="empty-state" role="status">正在读取{{ current.label }}…</p>
+    <p v-else-if="!result.items.length" class="empty-state">没有符合条件的{{ current.label }}记录。</p>
+    <template v-else>
+      <div v-if="tab === 'bookings'" class="op-list booking-list">
+        <article class="case-body booking-record" v-for="b in bookings" :key="b.id">
+          <div class="booking-heading">
+            <div class="booking-summary">
+              <p class="hint record-refs">
+                <strong class="booking-ref">预约 #{{ b.id }}</strong>
+                <span>房源 #{{ b.propertyId }}</span>
+                <span>单元 #{{ b.unitId }}</span>
               </p>
-              <button :disabled="busy">提交预约</button>
-            </form>
+              <h2>
+                <span class="booking-title">{{ b.title }}</span>
+                <span v-if="b.unitName?.trim()" class="booking-unit">{{ b.unitName.trim() }}</span>
+              </h2>
+              <time :datetime="b.startsAt">{{ localTime(b.startsAt) }}</time>
+            </div>
+            <div class="booking-parties">
+              <RouterLink :to="'/accounts?id=' + b.tenantUserId">租客 #{{ b.tenantUserId }}</RouterLink>
+              <RouterLink :to="'/accounts?id=' + b.ownerUserId">房东 #{{ b.ownerUserId }}</RouterLink>
+            </div>
+            <div class="booking-funds">
+              <p>预约款　{{ b.paymentStatus === 'PAID' ? '已付款，托管中' : stateName(b.paymentStatus) }}</p>
+              <p class="hint" v-if="b.paymentDeadline && b.status === 'ACCEPTED'">
+                付款截止 {{ localTime(b.paymentDeadline) }}
+              </p>
+              <p v-if="b.source" class="hint">
+                <RouterLink :to="'/cooperations?id=' + b.source.cooperationId"
+                  >合作 #{{ b.source.cooperationId }}</RouterLink
+                >
+                · 创作者 #{{ b.source.creatorUserId }}
+              </p>
+              <p v-else class="hint">自然预约，无自动推广奖励。</p>
+            </div>
+            <span
+              class="badge"
+              :class="{
+                pending: b.status === 'REVIEW',
+                neutral: ['CANCELLED', 'EXPIRED', 'NO_SHOW'].includes(b.status),
+              }"
+              >{{ stateName(b.status) }}</span
+            >
+          </div>
+          <p v-if="b.reschedule" class="quiet-note">
+            改约待确认　{{ localTime(b.reschedule.startsAt) }} · {{ b.reschedule.reason }}
+          </p>
+          <details v-if="b.address || b.source || b.arrivedAt || b.reviewReason" class="booking-more">
+            <summary>查看预约详情{{ b.reviewReason ? '与核查说明' : '' }}</summary>
+            <p v-if="b.address">{{ b.address }}</p>
+            <p v-if="b.arrivedAt">核验到场　{{ localTime(b.arrivedAt) }}</p>
+            <p v-if="b.source">
+              到场 ¥{{ money(b.source.arrivalFen) }} · 成交 ¥{{ money(b.source.dealFen) }}
+            </p>
+            <p v-if="b.reviewReason">核查说明　{{ b.reviewReason }}</p>
           </details>
-        </section>
-        <FileUploader
-          v-if="
-            hasRole('ADMIN') && tab === 'bookings' && bookings.items.some((item) => item.status === 'REVIEW')
-          "
-          v-model="reviewEvidence"
-          purpose="LEASE_EVIDENCE"
-          label="爽约核查的独立私有凭证"
-          :max="3"
-          @busy="uploading = $event"
-        /><label class="panel form-stack"
-          >操作 / 核查依据<textarea
-            v-model="reason"
-            maxlength="500"
-            placeholder="取消、异议、人工核查等操作前，请填写至少10字的具体原因。"
-          ></textarea>
-        </label>
-      </aside>
-    </div>
+          <ReviewDecision
+            v-if="b.status === 'REVIEW'"
+            kind="bookings"
+            :id="b.id"
+            :status="b.status"
+            :version="b.version"
+            :involved="b.reviewBlocked || involved(b.ownerUserId, b.tenantUserId, b.source?.creatorUserId)"
+            :no-show-after="noShowAfter(b)"
+            @refresh="load(result.page)"
+            @done="handled"
+          />
+        </article>
+      </div>
+      <div v-else-if="tab === 'intents'">
+        <article class="panel case-body" v-for="i in intents" :key="i.id">
+          <div class="row-between">
+            <h2>成交意向 #{{ i.id }}</h2>
+            <span class="badge" :class="{ pending: ['REVIEW', 'DISPUTED'].includes(i.status) }">{{
+              stateName(i.status)
+            }}</span>
+          </div>
+          <div class="actions">
+            <RouterLink :to="'/bookings?id=' + i.bookingId">预约 #{{ i.bookingId }}</RouterLink>
+            <RouterLink v-if="i.contractId" :to="'/contracts?id=' + i.contractId"
+              >合同 #{{ i.contractId }}</RouterLink
+            >
+            <span>单元 #{{ i.unitId }}</span>
+          </div>
+          <div>
+            <p>
+              房东 #{{ i.ownerUserId }} · {{ i.ownerConfirmed ? '已确认' : '未确认' }}　租客 #{{
+                i.tenantUserId
+              }}
+              · {{ i.tenantConfirmed ? '已确认' : '未确认' }}
+            </p>
+            <p v-if="i.status === 'DRAFT'">办理截止 {{ localTime(i.deadline) }}</p>
+            <p v-if="i.source">独立成交奖励 ¥{{ money(i.source.dealFen) }}，不抵扣到场奖励。</p>
+            <div v-if="i.ownerEvidence.length" class="file-tags">
+              房东凭证 <MaterialPreview v-for="file in i.ownerEvidence" :key="file" :id="file" />
+            </div>
+            <div v-if="i.tenantEvidence.length" class="file-tags">
+              租客凭证 <MaterialPreview v-for="file in i.tenantEvidence" :key="file" :id="file" />
+            </div>
+          </div>
+          <p class="quiet-note" v-if="i.reviewReason">{{ i.reviewReason }}</p>
+          <ReviewDecision
+            v-if="['REVIEW', 'DISPUTED', 'ACTIVE'].includes(i.status)"
+            kind="intents"
+            :id="i.id"
+            :status="i.status"
+            :version="i.version"
+            :can-approve="!i.contractId && i.ownerConfirmed && i.tenantConfirmed"
+            :involved="i.reviewBlocked || involved(i.ownerUserId, i.tenantUserId, i.source?.creatorUserId)"
+            @refresh="load(result.page)"
+            @done="handled"
+          />
+        </article>
+      </div>
+      <div v-else>
+        <article class="panel case-body" v-for="r in rewards" :key="r.id">
+          <div class="row-between">
+            <h2>{{ r.kind === 'ARRIVAL_REWARD' ? '到场奖励' : '成交奖励' }} #{{ r.id }}</h2>
+            <span class="badge" :class="{ pending: r.status === 'DISPUTED' }">{{
+              r.reversed ? '已冲正' : stateName(r.status)
+            }}</span>
+          </div>
+          <div class="actions">
+            <RouterLink :to="'/bookings?id=' + r.bookingId">预约 #{{ r.bookingId }}</RouterLink>
+            <RouterLink v-if="r.intentId" :to="'/bookings?tab=intents&id=' + r.intentId"
+              >意向 #{{ r.intentId }}</RouterLink
+            >
+            <RouterLink :to="'/wallet?userId=' + r.ownerUserId">房东 #{{ r.ownerUserId }} 账本</RouterLink>
+            <RouterLink :to="'/wallet?userId=' + r.creatorUserId"
+              >创作者 #{{ r.creatorUserId }} 账本</RouterLink
+            >
+          </div>
+          <div>
+            <p>
+              奖励 ¥{{ money(r.grossFen) }} · 服务费 ¥{{ money(r.feeFen) }} · 创作者实得 ¥{{
+                money(r.netFen)
+              }}
+            </p>
+            <p class="hint" v-if="r.status === 'WAITING'">
+              异议期截止 {{ localTime(r.eligibleAt) }}，无争议后模拟结算。
+            </p>
+            <p v-if="r.reason">{{ r.reason }}</p>
+          </div>
+          <p class="quiet-note" v-if="r.reversed">已通过独立流水整笔冲正，原结算记录保留。</p>
+          <ReviewDecision
+            v-else-if="['DISPUTED', 'SETTLED'].includes(r.status)"
+            kind="rewards"
+            :id="r.id"
+            :status="r.status"
+            :version="r.version"
+            :involved="r.reviewBlocked || involved(r.ownerUserId, r.creatorUserId)"
+            @refresh="load(result.page)"
+            @done="handled"
+          />
+        </article>
+      </div>
+      <PaginationBar :page="result.page" :size="result.size" :total="result.total" @change="load" />
+    </template>
   </section>
 </template>

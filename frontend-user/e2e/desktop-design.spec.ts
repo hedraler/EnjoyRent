@@ -296,11 +296,22 @@ async function fixture(
           createdAt: time,
         },
       ])
-    if (path === '/api/deposit-transactions')
+    if (path === '/api/me/deposit-transactions')
       return list([
         { id: 1, bookingId: 8, kind: 'PAY', amountFen: 5000, reason: '预约款模拟付款', createdAt: time },
       ])
-    if (path === '/api/profile') return send({ displayName: '城西租客', bio: '记录我的租房生活。' })
+    if (path === '/api/profile')
+      return send({
+        userId: user.id,
+        username: user.username,
+        displayName: '城西租客',
+        bio: '记录我的租房生活。',
+        email: null,
+        contact: null,
+        avatarFileId: null,
+        joinedOn: '2026-01-10',
+        membershipYears: 0,
+      })
     if (path === '/api/admin/operation-events')
       return list([
         {
@@ -321,7 +332,7 @@ async function fixture(
 
 async function screenshot(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({ path: `../.local/desktop-${name}.png`, fullPage: true })
+  await page.screenshot({ path: test.info().outputPath(`desktop-${name}.png`), fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
@@ -455,6 +466,8 @@ test.describe('批次一：详情与登录', () => {
     await expect(page.getByRole('heading', { name: '朝南主卧' })).toBeVisible()
     await screenshot(page, 'detail')
     await page.getByRole('button', { name: '咨询房东' }).click()
+    await expect(page.getByRole('heading', { name: '登录享租客', exact: true })).toBeVisible()
+    expect(new URL(page.url()).pathname).toBe('/login')
     expect(new URL(page.url()).searchParams.get('redirect')).toBe('/homes/7?unitId=101')
   })
   test('出租状态读取失败时保留房源内容且不开放预约', async ({ page }) => {
@@ -669,6 +682,7 @@ test.describe('批次四：预约社区资金与服务', () => {
       requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
     })
     await page.goto('/me/settings')
+    await expect(page).toHaveURL('/me/profile')
     await expect(page.getByLabel('展示名称', { exact: true })).toHaveValue('城西租客')
     await screenshot(page, 'profile')
   })
@@ -849,4 +863,55 @@ test.describe('批次四：预约社区资金与服务', () => {
       release()
     }
   })
+})
+
+test('房源详情优先展示出租状态和房东名片，受限并发下关联帖子与优惠券分批读取', async ({ page }) => {
+  await fixture(page)
+  function gate() {
+    let release!: () => void
+    const waiting = new Promise<void>(resolve => { release = resolve })
+    return { release, waiting }
+  }
+  const owner = gate(), availability = gate(), history = gate()
+  const calls: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/properties/7/')) calls.push(path.slice('/api/properties/7/'.length))
+  })
+  await page.route('**/api/properties/7/social', async route => {
+    await owner.waiting
+    await route.fallback()
+  })
+  await page.route('**/api/properties/7/availability', async route => {
+    await availability.waiting
+    await route.fallback()
+  })
+  await page.route('**/api/properties/7/view', async route => {
+    await history.waiting
+    await route.fulfill({ json: { code: 0, data: null } })
+  })
+  await page.route('**/api/properties/7/coupons', route => route.fulfill({ json: { code: 0, data: [] } }))
+  try {
+    await page.goto('/homes/7?unitId=101')
+    await expect(page.getByRole('heading', { name: '朝南主卧' })).toBeVisible()
+    await expect.poll(() => calls).toEqual(expect.arrayContaining(['availability', 'social']))
+    expect(calls).not.toContain('view')
+    expect(calls).not.toContain('coupons')
+    expect(calls).not.toContain('units/101/posts')
+    availability.release()
+    await expect(page.getByRole('link', { name: '预约这间房' })).toBeVisible()
+    await expect.poll(() => calls).toContain('view')
+    expect(calls).not.toContain('coupons')
+    expect(calls).not.toContain('units/101/posts')
+    owner.release()
+    await expect.poll(() => calls).toContain('units/101/posts')
+    history.release()
+    await expect.poll(() => calls).toContain('coupons')
+    for (const request of ['view', 'availability', 'social', 'units/101/posts', 'coupons'])
+      expect(calls.filter(path => path === request)).toHaveLength(1)
+  } finally {
+    availability.release()
+    owner.release()
+    history.release()
+  }
 })

@@ -1,5 +1,8 @@
 package com.enjoyrent.catalog.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import lombok.With;
+
 import com.enjoyrent.owner.model.ReviewEvent;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -15,6 +18,7 @@ public final class CatalogContracts {
     /** 出租方式枚举，同套住房创建后固定为整租或分间，本阶段不提供模式切换。 */
     public enum RentalMode { WHOLE, ROOM }
 
+    /** 标明卫生间、淋浴或洗衣机等设备供该出租单元独用、共用或未配备。 */
     public enum FacilityUse { PRIVATE, SHARED, NONE }
 
     /** 单元自己的公开资料。旧版本未收集的字段保持为空。 */
@@ -27,6 +31,7 @@ public final class CatalogContracts {
                             @NotBlank @Size(max=40) String name,
                             @NotNull @DecimalMin("0.1") @DecimalMax("10000") @Digits(integer=5,fraction=2) BigDecimal area,
                             @Min(1) @Max(100000000) long monthlyRentFen, @Valid UnitDetails details) {
+        /** 兼容仅提供编码、名称、面积和月租的单元输入，附加资料保持为空。 */
         public UnitInput(String code, String name, BigDecimal area, long monthlyRentFen) {
             this(code, name, area, monthlyRentFen, null);
         }
@@ -66,17 +71,19 @@ public final class CatalogContracts {
     /** 同一公开版本中可跳转的其他房间。 */
     public record OtherRoom(long id, String name, BigDecimal area, long monthlyRentFen, Long coverFileId) { }
 
+    /** 提供当前公开出租单元的基本位置与资料。分间房源附带同一版本下可切换的其他房间。 */
     public record PublicUnit(long propertyId, RentalMode rentalMode, String city, String district, String community,
                              UnitView unit, List<OtherRoom> otherRooms) { }
 
     /** 完整房源版本快照，将原始业务输入与本版本出租对象ID一起保存。仅供有权限的管理流程读取。 */
     public record Snapshot(Write input, List<UnitView> units) { }
 
-    /** 房源查询响应，公开场景隐藏地址、产权材料和审核历史，管理场景保留相应字段。 */
+    /** 房源查询响应，公开场景隐藏地址、产权材料和审核历史。回避标志仅由管理队列按本次查看人计算。 */
     public record View(Long id, long version, int revisionNumber, RentalMode rentalMode, String status,
                        boolean published, String title, String city, String district, String community,
                        String address, String description, Long ownershipFileId, List<Long> photoFileIds,
-                       List<UnitView> units, List<ReviewEvent> history, Instant updatedAt, String province, Long housingApplicationId) { }
+                       List<UnitView> units, List<ReviewEvent> history, Instant updatedAt, String province, Long housingApplicationId,
+                       @With @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewBlocked) { }
 
     /** 历史房源版本的管理响应，供房东及管理员核对不可变内容与审核事件。 */
     public record RevisionView(int revisionNumber, Snapshot snapshot, Instant createdAt) { }

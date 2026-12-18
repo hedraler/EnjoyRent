@@ -9,10 +9,17 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+/** 在独立测试 Redis 校验首页排名的分代发布、租约和失效恢复。每次测试使用唯一前缀。 */
 class HomeRankStoreIT {
-    @Test void leasesTombstonesAndRecoveryUseGenerationBoundaries() {
-        var connection=new LettuceConnectionFactory(System.getProperty("spring.data.redis.host","127.0.0.1"),
-                Integer.getInteger("spring.data.redis.port",16379));
+    /** 将旧代延迟写入、数据损坏和重建窗口放在同一轮，检查新一代不受影响。 */
+    @Test
+    void leasesTombstonesAndRecoveryUseGenerationBoundaries() {
+        String host = System.getProperty("test.redis.host", "127.0.0.1");
+        int port = Integer.parseInt(System.getProperty("test.redis.port", "16379"));
+        if (!"127.0.0.1".equals(host) || port < 1 || port > 65535 || (port >= 17379 && port <= 17381)) {
+            throw new IllegalArgumentException("首页排名测试只允许连接本机独立测试 Redis");
+        }
+        var connection = new LettuceConnectionFactory(host, port);
         connection.afterPropertiesSet();
         var redis=new StringRedisTemplate(connection);
         String prefix="enjoy-rent:rank-life-it:"+UUID.randomUUID()+":";
@@ -58,8 +65,12 @@ class HomeRankStoreIT {
             assertThat(redis.hasKey(root+"current")).isFalse();
         } finally {
             try (var keys=redis.scan(ScanOptions.scanOptions().match(prefix+"*").count(50).build())) {
-                while(keys.hasNext()) redis.delete(keys.next());
-            } finally { connection.destroy(); }
+                while (keys.hasNext()) {
+                    redis.delete(keys.next());
+                }
+            } finally {
+                connection.destroy();
+            }
         }
     }
 }

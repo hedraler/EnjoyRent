@@ -129,7 +129,7 @@ try {
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({
       path: resolve(
-        'docs/designs/enjoy-rent-creator-application-c-implemented-' + state + '-' + width + '.png',
+        '.local/it-browser/creator-application-' + state + '-' + width + '.png',
       ),
       animations: 'disabled',
     })
@@ -195,10 +195,16 @@ try {
   await expect(page.getByText('申请已提交，待审核', { exact: true })).toBeVisible()
   expect((await api('/api/me', 'GET', null, accessToken)).roles).not.toContain('CREATOR')
 
-  await staff.goto(adminBase + '/admin')
+  await staff.goto(adminBase + '/overview')
   await login(staff, process.env.CREATOR_IT_ADMIN, process.env.CREATOR_IT_ADMIN_PASS, '登录管理端')
+  await expect(staff.getByRole('heading', { name: '业务概览', exact: true })).toBeVisible()
+  await expect(staff.getByRole('heading', { name: '待办事项', exact: true })).toBeVisible()
+  await staff.screenshot({ path: resolve('.local/it-browser/admin-overview.png'), animations: 'disabled' })
+  await staff.getByRole('link', { name: '身份与房源审核', exact: true }).click()
+  await expect(staff).toHaveURL(adminBase + '/admin')
   await staff.getByRole('button', { name: '创作者申请', exact: true }).click()
   await expect(staff.getByRole('heading', { name: selected.title, exact: true })).toBeVisible()
+  await staff.screenshot({ path: resolve('.local/it-browser/admin-creator-review.png'), animations: 'disabled' })
   await staff.getByLabel('审核说明').fill('请把本人现场观察写得更具体。')
   await staff.getByRole('button', { name: '退回修改' }).click()
   await expect(staff.getByText('当前状态下没有创作者申请')).toBeVisible()
@@ -225,7 +231,7 @@ try {
     expect.arrayContaining(['TENANT', 'CREATOR']),
   )
   expect(pageErrors).toEqual([])
-  console.log('CREATOR_LIVE_EDGE write_select_cancel_reject_resubmit_approve=passed screenshots=6')
+  console.log('CREATOR_LIVE_EDGE write_select_cancel_reject_resubmit_approve=passed adminOverview=true screenshots=8')
 } finally {
   if (browser) await browser.close()
   for (const server of servers.reverse()) await server.close()

@@ -31,6 +31,11 @@ public class BookingController {
     }
     /** 查看预约详情及当前预约款去向。 */
     @GetMapping("/api/bookings/{id}") public ApiResponse<Booking> detail(@PathVariable long id,Authentication auth){return ApiResponse.success(bookings.detail(id,actor(auth)));}
+    /** 按预约查询原租客可核对的奖励状态，其他身份不能替租客进入此入口。 */
+    @GetMapping("/api/bookings/{id}/rewards")
+    public ApiResponse<java.util.List<TenantReward>> tenantRewards(@PathVariable long id, Authentication auth) {
+        return ApiResponse.success(rewards.forTenant(id, actor(auth)));
+    }
     /** 房东接受并保障预算。 */
     @PostMapping("/api/bookings/{id}/accept") public ApiResponse<Booking> accept(@PathVariable long id,@Valid @RequestBody Action body,Authentication auth){return ApiResponse.success(bookings.accept(id,body,actor(auth)));}
     /** 当事人取消预约，临近取消转人工。 */
@@ -73,11 +78,24 @@ public class BookingController {
     /** 查询独立到场与成交奖励及待结算收益。 */
     @GetMapping("/api/rewards") public ApiResponse<PageResult<Reward>> rewards(Authentication auth,@RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size,@RequestParam(defaultValue="") String perspective){return ApiResponse.success(perspective.isEmpty()?rewards.list(actor(auth),page,size):rewards.personalList(actor(auth),perspective,page,size));}
     /** 奖励关联方提交异议。 */
-    @PostMapping("/api/rewards/{id}/dispute") public ApiResponse<Void> disputeReward(@PathVariable long id,@Valid @RequestBody Action body,Authentication auth){rewards.dispute(id,body.reason(),actor(auth));return ApiResponse.success();}
+    @PostMapping("/api/rewards/{id}/dispute")
+    public ApiResponse<Void> disputeReward(@PathVariable long id, @Valid @RequestBody Action body, Authentication auth) {
+        rewards.dispute(id, body, actor(auth));
+        return ApiResponse.success();
+    }
     /** 管理员核查冻结奖励。 */
-    @PostMapping("/api/admin/rewards/{id}/review") public ApiResponse<Void> reviewReward(@PathVariable long id,@Valid @RequestBody Decision body,Authentication auth){rewards.review(id,body.approve(),body.reason(),actor(auth));return ApiResponse.success();}
+    @PostMapping("/api/admin/rewards/{id}/review")
+    public ApiResponse<Void> reviewReward(@PathVariable long id, @Valid @RequestBody Decision body, Authentication auth) {
+        rewards.review(id, body, actor(auth));
+        return ApiResponse.success();
+    }
     /** 完成独立申诉核查后手动冲正原奖励，原流水不可改删。 */
-    @PostMapping("/api/admin/rewards/{id}/reverse") public ApiResponse<Void> reverseReward(@PathVariable long id,@Valid @RequestBody Decision body,Authentication auth){rewards.reverse(id,body.reason(),actor(auth));return ApiResponse.success();}
+    @PostMapping("/api/admin/rewards/{id}/reverse")
+    public ApiResponse<Void> reverseReward(@PathVariable long id,@Valid @RequestBody Decision body,Authentication auth){
+        if(!Boolean.TRUE.equals(body.approve()))throw com.enjoyrent.common.business.BusinessRules.bad("请明确确认整笔奖励冲正");
+        rewards.reverse(id,body,actor(auth));
+        return ApiResponse.success();
+    }
     /** 从安全链认证对象提取业务身份。 */
     private BusinessActor actor(Authentication auth){return BusinessActor.from(auth);}
 }

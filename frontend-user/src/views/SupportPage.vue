@@ -40,7 +40,7 @@ async function load(page = 1, background = false) {
     error.value = ''
   }
   try {
-    const path = tab.value === 'deposits' ? 'deposit-transactions' : tab.value
+    const path = tab.value === 'deposits' ? 'me/deposit-transactions' : tab.value
     const result = await request<Page<unknown>>(`/api/${path}?page=${page}`)
     if (sequence !== loadSequence || !mounted || requestedTab !== tab.value) return
     if (tab.value === 'favorites') favorites.value = result as Page<Post>
@@ -92,10 +92,8 @@ function switchTab(id: string) {
     void router.push('/me/profile')
     return
   }
-  tab.value = id
-  notice.value = ''
-  error.value = ''
-  void load()
+  if (id === 'favorites') void router.push('/favorites')
+  else void router.push({ path: '/service', query: { tab: id } })
 }
 onMounted(() => {
   mounted = true
@@ -131,7 +129,7 @@ onUnmounted(() => {
             ><article v-for="p in favorites.items" :key="p.id" class="panel">
               <h2>{{ p.title }}</h2>
               <p class="description">{{ p.body }}</p>
-              <RouterLink to="/community">前往社区</RouterLink
+              <RouterLink :to="'/posts/' + p.id">查看帖子</RouterLink
               ><button
                 class="text-button"
                 :disabled="busy"

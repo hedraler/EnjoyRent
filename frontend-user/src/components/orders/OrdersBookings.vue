@@ -7,6 +7,8 @@ import { stateName, type Booking } from '../../journey'
 import { unitPath } from '../../unit-details'
 import OutlineIcon from '../OutlineIcon.vue'
 import BookingActionPage from './BookingActionPage.vue'
+import BookingReschedule from './BookingReschedule.vue'
+import BookingRewards from './BookingRewards.vue'
 import {
   calendarDays,
   dayKey,
@@ -26,6 +28,8 @@ const now = ref(Date.now())
 const today = computed(() => dayKey(now.value))
 const month = ref(today.value.slice(0, 7))
 const day = ref(today.value)
+// 仅采用用户明确选中的日期，避免日历加载时默认的今天或第一笔预约改变新预约的时间。
+const requestedDay = computed(() => typeof route.query.date === 'string' ? route.query.date : '')
 const selectedId = ref<number>()
 const items = ref<Booking[]>([])
 const loading = ref(true),
@@ -34,6 +38,8 @@ const loading = ref(true),
 const demo = ref(false),
   optionError = ref('')
 const record = computed(() => items.value.find((item) => item.id === selectedId.value) ?? null)
+const calendarExpanded = ref(false)
+const emptyMonth = computed(() => !items.value.length && !loading.value && !error.value)
 const days = computed(() => calendarDays(month.value))
 const groups = computed(() => {
   const map = new Map<string, Booking[]>()
@@ -115,10 +121,12 @@ async function load(force = false) {
   }
 }
 function selectDay(date: string, id?: number) {
+  calendarExpanded.value = true
   notice.value = ''
   void router.replace({ path: route.path, query: queryFor(date, id) })
 }
 async function selectMonth(target: string) {
+  calendarExpanded.value = true
   notice.value = ''
   const unchanged = route.query.month === target && !route.query.id && !route.query.date
   if (target === month.value) lastMonth = ''
@@ -142,6 +150,8 @@ async function close() {
 }
 async function completed(item: Booking, message: string) {
   lastMonth = ''
+  // 改约可以跨月。先替换当前记录，避免旧日历将请求月份改回原月份。
+  items.value = items.value.map((row) => row.id === item.id ? item : row)
   notice.value = message
   await router.replace({ path: route.path, query: queryFor(dayKey(item.startsAt), item.id) })
   await load(true)
@@ -156,10 +166,11 @@ async function paymentOptions() {
   }
 }
 function refresh() {
-  if (document.visibilityState === 'visible' && !unmounted && !action.value) {
-    void load(true)
-    void paymentOptions()
-  }
+  if (document.visibilityState !== 'visible' || unmounted || action.value) return
+  // 日历重新读取时会卸载详情。改约、奖励异议的原生模态框打开期间不能丢弃草稿。
+  if (document.querySelector('dialog[open]')) return
+  void load(true)
+  void paymentOptions()
 }
 watch(
   () => [route.query.id, route.query.month, route.query.date],
@@ -191,14 +202,14 @@ onBeforeUnmount(() => {
       <BookingActionPage
         v-if="action === 'new' || (!loading && mayOpen(action, record))"
         :key="
-          [action, action === 'new' ? '' : record?.id, route.query.unitId, route.query.propertyId].join('-')
+          [action, action === 'new' ? requestedDay : record?.id, route.query.unitId, route.query.propertyId].join('-')
         "
         :action="action"
         :record="record"
         :demo="demo"
         :option-error="optionError"
         :now="now"
-        :initial-day="day"
+        :initial-day="requestedDay"
         @close="close"
         @completed="completed"
       />
@@ -212,7 +223,16 @@ onBeforeUnmount(() => {
         <span>{{ items.length }} 次预约</span>
       </header>
       <p v-if="notice" class="ob-notice" role="status">{{ notice }}</p>
-      <div class="ob-columns" :aria-busy="loading">
+      <section v-if="emptyMonth && !calendarExpanded" class="ob-month-empty">
+        <OutlineIcon name="calendar" :size="30" />
+        <h3>{{ Number(month.slice(5)) }} 月暂无看房安排</h3>
+        <p>选好房源和时间后，房东会收到你的预约。</p>
+        <div>
+          <RouterLink class="ob-secondary" to="/find">去找房</RouterLink>
+          <button type="button" class="ob-link" @click="calendarExpanded = true">展开看房日历</button>
+        </div>
+      </section>
+      <div v-else class="ob-columns" :aria-busy="loading">
         <article class="ob-calendar" aria-label="看房月历">
           <header class="ob-month">
             <div class="ob-month-title">
@@ -243,6 +263,7 @@ onBeforeUnmount(() => {
               <button
                 class="ob-number"
                 :aria-label="date"
+                :aria-description="groups.get(date)?.length ? groups.get(date)?.length + ' 笔预约' : undefined"
                 :aria-pressed="day === date"
                 @click="selectDay(date)"
               >
@@ -251,6 +272,9 @@ onBeforeUnmount(() => {
                 ><small v-if="(groups.get(date)?.length ?? 0) > 1" class="ob-day-count"
                   >{{ groups.get(date)?.length }} 笔</small
                 >
+                <span v-if="groups.has(date)" class="ob-day-markers" aria-hidden="true">
+                  <i v-for="b in groups.get(date)?.slice(0, 3)" :key="b.id" :data-state="b.status" />
+                </span>
               </button>
               <div
                 v-if="groups.get(date)?.length"
@@ -276,10 +300,26 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <footer class="ob-legend">
+            <button v-if="emptyMonth" type="button" class="ob-link" @click="calendarExpanded = false">收起日历</button>
             <span v-for="s in legend" :key="s" :data-state="s"
               ><i />{{ s === 'ARRIVED' ? '已到场' : stateName(s) }}</span
             >
           </footer>
+          <div v-if="groups.has(day)" class="ob-day-list" role="group" aria-label="当日预约">
+            <button
+              v-for="b in groups.get(day)"
+              :key="b.id"
+              class="ob-event"
+              :data-state="b.status"
+              :class="{ chosen: b.id === selectedId }"
+              :aria-pressed="b.id === selectedId"
+              @click="selectDay(day, b.id)"
+            >
+              <b>{{ displayHour(b.startsAt) }}</b>
+              <span>{{ title(b) }} · {{ unitName(b) }}</span>
+              <span>{{ stateName(b.status) }}</span>
+            </button>
+          </div>
         </article>
         <article v-if="record && !loading" :key="record.id" class="ob-detail" aria-label="选中预约详情">
           <div class="ob-cover">
@@ -349,14 +389,20 @@ onBeforeUnmount(() => {
             </button>
             <div class="ob-detail-links">
               <span>预约单 #{{ record.id }}</span
-              ><button v-if="mayOpen('cancel', record)" class="ob-link" @click="open('cancel')">
+              ><BookingReschedule :record="record" :now="now" @updated="completed" />
+              <BookingRewards
+                v-if="record.source && (record.status === 'ARRIVED' || record.arrivedAt) && record.tenantUserId === user?.id"
+                :record="record"
+              />
+              <button v-if="mayOpen('cancel', record)" class="ob-link" @click="open('cancel')">
                 取消预约
               </button>
             </div>
-            <details v-if="mayOpen('explain', record)" class="ob-more">
+            <details class="ob-more">
               <summary>更多操作</summary>
-              <button class="ob-link" @click="open('explain')">提交说明 / 到场争议</button
+              <button v-if="mayOpen('explain', record)" class="ob-link" @click="open('explain')">提交说明 / 到场争议</button
               ><RouterLink :to="unitPath(record.propertyId, record.unitId)">查看房源</RouterLink>
+              <RouterLink :to="{ path: '/reports', query: { subjectType: 'BOOKING', subjectId: record.id } }">投诉预约</RouterLink>
             </details>
           </footer>
         </article>

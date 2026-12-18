@@ -9,6 +9,8 @@ public record DiscoveryFilter(
         String rentalMode,
         Long minRentFen,
         Long maxRentFen,
+        String sort,
+        java.time.LocalDateTime asOf,
         boolean provinceSpecified,
         boolean citySpecified,
         boolean districtSpecified,

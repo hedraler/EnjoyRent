@@ -4,6 +4,7 @@ import com.enjoyrent.booking.dto.BookingContracts.*;
 import com.enjoyrent.booking.dto.OrderHome;
 import com.enjoyrent.booking.mq.WorkflowDeadline;
 import com.enjoyrent.common.api.PageResult;
+import com.enjoyrent.common.business.ReviewQueue;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
 import com.enjoyrent.common.security.BusinessActor;
@@ -29,16 +30,20 @@ import static com.enjoyrent.common.business.BusinessRules.*;
 @Transactional(isolation=Isolation.READ_COMMITTED)
 public class LeaseService {
     private static final String INTENT_BOOKING = " FROM lease_intent i JOIN booking b ON b.id=i.booking_id ";
-    private static final String READ_INTENT = """
+    private static final String INTENT_FIELDS = """
             SELECT i.*, b.property_snapshot_json, c.id contract_id, c.status contract_status,
                    c.owner_signed_at, c.tenant_signed_at, bill.id first_bill_id,
                    COALESCE(op.display_name,ou.username) owner_name, COALESCE(tp.display_name,tu.username) tenant_name
-            """ + INTENT_BOOKING + """
+            """;
+    private static final String INTENT_TABLES = INTENT_BOOKING + """
             JOIN app_user ou ON ou.id=i.owner_user_id JOIN app_user tu ON tu.id=i.tenant_user_id
             LEFT JOIN user_profile op ON op.user_id=ou.id LEFT JOIN user_profile tp ON tp.user_id=tu.id
             LEFT JOIN lease_contract c ON c.intent_id=i.id
             LEFT JOIN rent_bill bill ON bill.contract_id=c.id AND bill.period_no=1
             """;
+    private static final String READ_INTENT = INTENT_FIELDS + INTENT_TABLES;
+    private static final String REVIEW_INTENT = INTENT_FIELDS + BookingService.REVIEWER_OWNS
+            + INTENT_TABLES + BookingService.REVIEWER_JOIN;
     private final BusinessStore db;
     private final BookingService bookings;
     private final PromotionService promotion;
@@ -54,6 +59,11 @@ public class LeaseService {
         // 已接受且核实到场的历史权益不因后来下架或合作撤销失效；占用由有效意向唯一约束保护。
         Row selected=db.one("SELECT * FROM booking WHERE tenant_user_id=? AND unit_id=? AND status='ARRIVED' ORDER BY created_at DESC,id DESC LIMIT 1 FOR UPDATE",original.number("tenant_user_id"),original.number("unit_id"));if(selected==null)throw conflict("没有同租客同出租对象的有效到场，跨对象须人工核查");
         Row existing=db.one("SELECT * FROM lease_intent WHERE unit_id=? AND status IN ('DRAFT','REVIEW','DISPUTED','ACTIVE')",original.number("unit_id"));if(existing!=null){if(existing.number("booking_id")==selected.number("id"))return view(row(existing.number("id")),actor);throw conflict("出租对象已有有效意向或租赁");}
+        // 一次到场只允许产生一笔成交奖励。原合同结束或奖励冲正后不能再次预留同一来源。
+        if (db.count("SELECT COUNT(*) FROM reward_claim WHERE booking_id=? AND kind='DEAL_REWARD'",
+                selected.number("id")) > 0) {
+            throw conflict("该预约已产生成交奖励，请在新的有效到场后发起意向");
+        }
         Instant deadline = Instant.now().plus(Duration.ofHours(24)).truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
         Source source=bookings.source(selected);long id=db.insert("INSERT INTO lease_intent(booking_id,unit_id,tenant_user_id,owner_user_id,source_json,owner_evidence_json,tenant_evidence_json,deadline) VALUES(?,?,?,?,?,'[]','[]',?)",selected.number("id"),selected.number("unit_id"),selected.number("tenant_user_id"),selected.number("owner_user_id"),source==null?null:json.writeValueAsString(source),Timestamp.from(deadline));
         events.publishEvent(new WorkflowDeadline(WorkflowDeadline.Kind.INTENT_DUE, id, deadline));
@@ -66,6 +76,7 @@ public class LeaseService {
         Row intent=locked(id);participant(intent,actor);bookings.version(intent,input.version());if(!intent.text("status").equals("DRAFT") || expired(intent.time("deadline"),Instant.now()))throw conflict("意向已到期或正在审核");
         if(db.count("SELECT COUNT(*) FROM lease_contract WHERE intent_id=?",id)>0)throw conflict("线上合同请查看合同后签署，并在平台支付首期租金");
         if(!input.signed() || !input.firstRentPaid())throw bad("须确认已签约并支付线下首笔租金");
+        if(new HashSet<>(input.evidenceFileIds()).size()!=input.evidenceFileIds().size())throw bad("成交凭证不能重复");
         for(Long file:input.evidenceFileIds())files.require(file,actor.userId(),FilePurpose.LEASE_EVIDENCE);
         boolean owner=actor.userId()==intent.number("owner_user_id");String evidence=json.writeValueAsString(input.evidenceFileIds());
         if(owner)db.update("UPDATE lease_intent SET owner_confirmed=TRUE,owner_evidence_json=?,version=version+1 WHERE id=?",evidence,id);
@@ -109,11 +120,27 @@ public class LeaseService {
     public Intent cancel(long id,Action input,BusinessActor actor){Row intent=locked(id);participant(intent,actor);bookings.version(intent,input.version());if(!intent.text("status").equals("DRAFT"))throw conflict("审核、争议或生效租赁须人工处理");release(intent,"双方取消待签约意向");db.update("UPDATE lease_intent SET status='CANCELLED',review_reason=?,version=version+1 WHERE id=?",input.reason(),id);syncContract(id,"CANCELLED",true);event(actor,id,"CANCEL",input.reason());return view(row(id),actor);}
 
     /** 参与方对未结算成交提出争议，审核和预算保持冻结，不自动追回已结算收益。 */
-    public Intent dispute(long id,Action input,BusinessActor actor){Row intent=locked(id);participant(intent,actor);bookings.version(intent,input.version());if(!Set.of("DRAFT","REVIEW","ACTIVE").contains(intent.text("status")))throw conflict("当前意向无法提出争议");if(intent.text("status").equals("ACTIVE"))throw conflict("已成交的解约请提交运营申诉，不能重新审核或自动追回奖励");db.update("UPDATE lease_intent SET status='DISPUTED',review_reason=?,version=version+1 WHERE id=?",input.reason(),id);syncContract(id,"DISPUTED",false);event(actor,id,"DISPUTE",input.reason());return view(row(id),actor);}
+    public Intent dispute(long id, Action input, BusinessActor actor) {
+        Row intent = locked(id);
+        participant(intent, actor);
+        bookings.version(intent, input.version());
+        String status = intent.text("status");
+        if ("ACTIVE".equals(status)) throw conflict("已成交的解约请提交运营申诉，不能重新审核或自动追回奖励");
+        if (!Set.of("DRAFT", "REVIEW").contains(status)) throw conflict("当前意向无法提出争议");
+        if ("DRAFT".equals(status) && expired(intent.time("deadline"), Instant.now())) {
+            throw conflict("意向已到期，不能再冻结预留，请刷新记录");
+        }
+        db.update("UPDATE lease_intent SET status='DISPUTED',review_reason=?,version=version+1 WHERE id=?",
+                input.reason(), id);
+        syncContract(id, "DISPUTED", false);
+        event(actor, id, "DISPUTE", input.reason());
+        return view(row(id), actor);
+    }
 
     /** 24小时仍未进入审核的意向关闭并释放成交预算，审核和争议不被定时任务释放。 */
     public void expire(long id) { expire(id, null); }
 
+    /** 锁定意向后复核截止时间，仅在同一期任务尚未到期时返回 false 供重试。已过期的草稿释放成交预留并同步合同状态。 */
     public boolean expire(long id, Instant expectedAt) {
         Row intent = locked(id);
         Instant deadline = intent.time("deadline");
@@ -128,6 +155,7 @@ public class LeaseService {
     /** 管理员登记已成交租赁解除，停止占用当前房间，历史奖励和流水不自动更改。 */
     public Intent end(long id,Action input,BusinessActor actor){actor.require("ADMIN");Row intent=locked(id);independent(intent,actor);bookings.version(intent,input.version());if(!intent.text("status").equals("ACTIVE"))throw conflict("租赁尚未生效或已经结束");db.update("UPDATE lease_intent SET status='ENDED',review_reason=?,version=version+1 WHERE id=?",input.reason(),id);syncContract(id,"ENDED",false);promotion.unitEligibilityChanged(intent.number("unit_id"));event(actor,id,"END_MANUALLY",input.reason());return view(row(id),actor);}
 
+    /** 按意向固化的推广来源单独登记成交奖励并安排四十八小时后检查结算。没有来源或成交报价为零时跳过。 */
     private void createDealReward(Row intent) {
         Source source = bookings.source(intent);
         if (source == null || source.dealFen() <= 0) return;
@@ -169,6 +197,13 @@ public class LeaseService {
         boolean admin=actor.roles().contains("ROLE_ADMIN");
         return page(actor, page, size, admin ? "" : " WHERE i.owner_user_id=? OR i.tenant_user_id=?",
                 "i.id DESC", admin ? new Object[]{} : new Object[]{actor.userId(),actor.userId()});
+    }
+
+    /** 管理员按意向编号和状态筛选，审核与解约沿用同一回避条件。 */
+    @Transactional(readOnly=true)
+    public PageResult<Intent> reviewQueue(BusinessActor actor, Long id, String status, int page, int size) {
+        var filter = ReviewQueue.INTENTS.filter(actor, id, status);
+        return page(actor, page, size, filter.sql(), "i.id DESC", filter.values());
     }
 
     /** 用户端只分页读取本人指定身份的业务，不沿用管理员的全局队列视角。 */
@@ -232,24 +267,36 @@ public class LeaseService {
         return page(tenant, page, size, " WHERE i.tenant_user_id=?", "i.deadline ASC,i.id ASC", actor.userId());
     }
 
+    /** 管理明细一次联查审核人的产权关系，个人视角只查询本人数据。 */
     private PageResult<Intent> page(BusinessActor actor, int page, int size, String filter, String order, Object... params) {
         PageResult.validate(page, size);
+        boolean review = actor.roles().contains("ROLE_ADMIN");
         var args = new ArrayList<>(Arrays.asList(params));
+        if (review) args.addFirst(actor.userId());
         args.add(size);
         args.add((long)(page-1)*size);
-        var items = db.list(READ_INTENT + filter + " ORDER BY " + order + " LIMIT ? OFFSET ?", args.toArray())
+        var items = db.list((review ? REVIEW_INTENT : READ_INTENT) + filter + " ORDER BY " + order + " LIMIT ? OFFSET ?", args.toArray())
                 .stream().map(r -> view(r,actor)).toList();
         return new PageResult<>(items, page, size, db.count("SELECT COUNT(*)" + INTENT_BOOKING + filter, params));
     }
 
     /** 固定房源、预约、意向的锁顺序，避免与付款及退款产生相反锁序。 */
-    private Row locked(long id){Row intent=row(id);bookings.locked(intent.number("booking_id"));return db.one("SELECT * FROM lease_intent WHERE id=? FOR UPDATE",id);}
+    private Row locked(long id) {
+        Row intent = row(id);
+        bookings.locked(intent.number("booking_id"));
+        return db.one("""
+                SELECT i.*, b.verified_owner_id FROM lease_intent i JOIN booking b ON b.id=i.booking_id
+                WHERE i.id=? FOR UPDATE
+                """, id);
+    }
     /** 读取内部意向记录。 */
     private Row row(long id){Row result=db.one(READ_INTENT+" WHERE i.id=?",id);if(result==null)throw missing();return result;}
     /** 校验意向双方身份。 */
     private void participant(Row intent,BusinessActor actor){if(actor.userId()!=intent.number("owner_user_id") && actor.userId()!=intent.number("tenant_user_id"))throw missing();}
     /** 拒绝房东、租客或受益创作者审核自己参与的成交。 */
-    private void independent(Row intent,BusinessActor actor){Source source=bookings.source(intent);if(actor.userId()==intent.number("owner_user_id") || actor.userId()==intent.number("tenant_user_id") || (source!=null && actor.userId()==source.creatorUserId()))throw forbidden();}
+    private void independent(Row intent, BusinessActor actor) {
+        bookings.requireIndependentReviewer(intent, actor);
+    }
     /** 全额释放意向专用成交预留。 */
     private void release(Row intent,String reason){if(intent.nullable("deal_reservation_id")!=null)wallet.release(intent.number("owner_user_id"),intent.number("deal_reservation_id"),reason);}
     /** 解析固定格式的文件ID数组。 */
@@ -258,14 +305,16 @@ public class LeaseService {
     private Intent view(Row row,BusinessActor actor){
         boolean admin = actor.roles().contains("ROLE_ADMIN");
         var home = OrderHome.from(json.readTree(row.text("property_snapshot_json")),row.number("unit_id"));
+        Source original = bookings.source(row);
+        Boolean blocked = row.values().containsKey("reviewer_owns") ? bookings.reviewBlocked(row, original, actor.userId()) : null;
         return new Intent(row.number("id"),row.number("booking_id"),row.number("unit_id"),row.number("tenant_user_id"),
                 row.number("owner_user_id"),row.text("status"),row.number("version"),row.time("deadline"),
                 row.number("owner_confirmed")!=0,row.number("tenant_confirmed")!=0,
                 admin || actor.userId()==row.number("owner_user_id") ? ids(row.text("owner_evidence_json")) : List.of(),
                 admin || actor.userId()==row.number("tenant_user_id") ? ids(row.text("tenant_evidence_json")) : List.of(),
-                bookings.source(row),row.text("review_reason"),row.nullable("contract_id"),home,row.text("contract_status"),
+                original,row.text("review_reason"),row.nullable("contract_id"),home,row.text("contract_status"),
                 row.time("owner_signed_at"),row.time("tenant_signed_at"),row.nullable("first_bill_id"),
-                row.text("owner_name"),row.text("tenant_name"));
+                row.text("owner_name"),row.text("tenant_name"),blocked);
     }
     /** 保存与意向状态共同提交的人工操作记录。 */
     private void event(BusinessActor actor,long id,String action,String reason){promotion.event(actor,"INTENT",id,action,reason);}

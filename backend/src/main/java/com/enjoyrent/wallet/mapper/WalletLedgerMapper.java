@@ -36,6 +36,17 @@ public interface WalletLedgerMapper {
     @Select("SELECT * FROM wallet_entry WHERE transaction_id=#{transactionId} AND account_id=#{accountId} ORDER BY entry_number")
     List<WalletEntry> entries(@Param("transactionId") long transactionId,@Param("accountId") long accountId);
 
+    /** 按本页流水编号批量读取同一账户的分录，保留分录顺序与对手账户隔离。 */
+    @Select("""
+            <script>
+            SELECT transaction_id, account_id, entry_number, bucket, delta_fen, balance_after
+            FROM wallet_entry WHERE account_id=#{accountId} AND transaction_id IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+            ORDER BY transaction_id, entry_number
+            </script>
+            """)
+    List<WalletEntry> pageEntries(@Param("accountId") long accountId,@Param("ids") List<Long> ids);
+
     /** 写入或重复请求使用当前读取得本人分录，避免REPEATABLE_READ旧快照导致空响应。 */
     @Select("SELECT * FROM wallet_entry WHERE transaction_id=#{transactionId} AND account_id=#{accountId} ORDER BY entry_number FOR UPDATE")
     List<WalletEntry> currentEntries(@Param("transactionId") long transactionId,@Param("accountId") long accountId);
@@ -61,6 +72,7 @@ public interface WalletLedgerMapper {
             + SEARCH_FILTER + " ORDER BY t.id DESC LIMIT #{size} OFFSET #{offset}")
     List<WalletTransaction> search(@Param("accountId") long accountId,@Param("keyword") String keyword,@Param("size") int size,@Param("offset") int offset);
 
+    /** 与流水搜索共用账户和关键词条件，统计分页前匹配的业务流水总数。 */
     @Select("SELECT COUNT(*)" + SEARCH_FILTER)
     long searchCount(@Param("accountId") long accountId,@Param("keyword") String keyword);
 

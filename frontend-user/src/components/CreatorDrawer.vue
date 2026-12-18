@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch, useId } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch, useId } from 'vue'
 import OutlineIcon from './OutlineIcon.vue'
 const props = defineProps<{ open: boolean; title: string; subtitle?: string; busy?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const dialog = ref<HTMLDialogElement | null>(null),
   titleId = useId()
-watch(
-  () => props.open,
-  (value) => {
-    if (value && !dialog.value?.open) dialog.value?.showModal()
-    else if (!value) dialog.value?.close()
-  },
-  { flush: 'post', immediate: true },
-)
+function syncDialog() {
+  if (props.open && !dialog.value?.open) dialog.value?.showModal()
+  else if (!props.open) dialog.value?.close()
+}
+onMounted(syncDialog)
+watch(() => props.open, syncDialog, { flush: 'post' })
 function close() {
   if (!props.busy) emit('close')
 }

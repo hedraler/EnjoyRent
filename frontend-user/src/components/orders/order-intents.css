@@ -648,6 +648,16 @@
   border-top: 1px solid var(--oi-line);
   background: var(--oi-sage);
 }
+@media (max-width: 1050px) {
+  .oi-schedule-layout, .oi-evidence-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .oi-evidence-layout .oi-form { order: -1; }
+}
+@media (max-width: 600px) {
+  .oi-schedule .oi-agenda ol, .oi-schedule .oi-day, .oi-schedule .oi-detail-body,
+  .oi-form-content, .oi-empty { padding: 15px; }
+  .oi-schedule .oi-agenda li { grid-template-columns: 54px minmax(0, 1fr); }
+  .oi-schedule .oi-uploads .upload-well, .oi-schedule .oi-uploads .file-tags > span { max-width: 100%; }
+}
 @media (max-width: 1300px) {
   .oi-day {
     padding: 20px 22px;

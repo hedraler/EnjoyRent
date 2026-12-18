@@ -1,6 +1,6 @@
 import { mockConversationSocket } from './conversation-fixture'
 import { expect, test, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import type { ActivityNotice, FollowState } from '../src/social'
 
 const time = '2026-11-24T02:30:00Z'
@@ -197,12 +197,11 @@ test('通知分为三栏，评论具有头像昵称日期正文回复及首图�
   const deleted = page.locator('[data-notice-id="2"]')
   await expect(deleted).toContainText('该评论已删除')
   await expect(deleted.getByRole('button', { name: '回复', exact: true })).toHaveCount(0)
-  mkdirSync('../docs/designs', { recursive: true })
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-notifications-comments-desktop.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-notifications-comments-desktop.png') })
   await page.getByRole('tab', { name: '赞和收藏', exact: true }).click()
   await expect(page.locator('[data-notice-id="31"]')).toContainText('赞了你的房源')
   await expect(page.locator('[data-notice-id="32"]')).toContainText('收藏了你的房源')
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-notifications-reactions-desktop.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-notifications-reactions-desktop.png') })
 })
 
 test('通知正文独立滚动，侧栏和分类菜单固定，键盘支持切换栏目', async ({ page }) => {
@@ -239,7 +238,7 @@ test('关注按钮显示当前双向关系，回关后互相关注，历史取�
   await expect(old.getByRole('button', { name: /^关注，/ })).toBeVisible()
   await expect(old).toContainText('曾关注过你')
   await expect(oneWay.getByRole('button', { name: /^已关注，/ })).toBeVisible()
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-notifications-follows-desktop.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-notifications-follows-desktop.png') })
   await back.getByRole('button').click()
   await expect(back.getByRole('button', { name: /^互相关注，/ })).toBeVisible()
   expect(api.calls.at(-1)).toMatchObject({ path: '/api/users/151/follow', method: 'PUT' })

@@ -26,15 +26,24 @@ import static org.assertj.core.api.Assertions.*;
 @DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class CouponIssuanceIT {
     static final String PREFIX="enjoy-rent:coupon-test:"+UUID.randomUUID()+":";
+    /** 组装租金券发放测试所需的数据库事务和 Redis 消息流。由用例控制消费与重试时机。 */
     @Configuration @EnableTransactionManagement
     @Import({BusinessStore.class,CouponIssuer.class,CouponCampaigns.class,TenantCoupons.class})
     static class Config {
+        /** 根据项目结构创建临时 MySQL 库，随测试上下文一同关闭。 */
         @Bean(destroyMethod="close") WalletTestDatabase isolated() throws Exception {return new WalletTestDatabase("enjoy_rent_schema.sql");}
+        /** 为租金券业务和库存断言提供访问同一临时库的 JDBC 模板。 */
         @Bean JdbcTemplate jdbc(WalletTestDatabase db){return new JdbcTemplate(db.source());}
+        /** 将活动与发券服务的事务绑定到隔离数据源。 */
         @Bean DataSourceTransactionManager tx(WalletTestDatabase db){return new DataSourceTransactionManager(db.source());}
-        @Bean LettuceConnectionFactory factory(){return new LettuceConnectionFactory(System.getProperty("test.redis.host","127.0.0.1"),16379);}
+        /** 按测试主机和端口配置 Lettuce，连接独立的 Redis 测试实例。 */
+        @Bean LettuceConnectionFactory factory(){return new LettuceConnectionFactory(System.getProperty("test.redis.host","127.0.0.1"),
+                Integer.getInteger("test.redis.port",16379));}
+        /** 提供读写租金券库存和消息流的字符串操作模板。 */
         @Bean StringRedisTemplate redis(LettuceConnectionFactory f){return new StringRedisTemplate(f);}
+        /** 用本轮随机前缀隔离活动库存、领取标记和待处理的发券请求。 */
         @Bean CouponStream stream(StringRedisTemplate r){return new CouponStream(r,PREFIX);}
+        /** 关闭自动轮询，由测试显式触发消费和积压回收。 */
         @Bean CouponWorker worker(CouponStream s,CouponIssuer i,BusinessStore db){return new CouponWorker(s,i,db,false,0,400);}
     }
     @Autowired JdbcTemplate sql;

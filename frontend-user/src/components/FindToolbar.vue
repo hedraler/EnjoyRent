@@ -5,6 +5,7 @@ export interface FindFilters extends Region {
   rentalMode: string
   minRent: string
   maxRent: string
+  sort: string
 }
 </script>
 <script setup lang="ts">
@@ -21,6 +22,7 @@ const menu = ref<Menu | null>(null)
 const menuForm = ref<HTMLFormElement | null>(null)
 const draftRegion = ref<Region>({ province: '', city: '', district: '' })
 const draftRent = ref({ minRent: '', maxRent: '' })
+const rentError = ref('')
 let trigger: HTMLButtonElement | null = null
 const cityLabel = computed(
   () => Array.from(new Set([form.value.province, form.value.city].filter(Boolean))).join(' / ') || '选择城市',
@@ -42,6 +44,7 @@ async function toggleMenu(kind: Menu, event: MouseEvent, focusDistrict = false) 
   if (menu.value === kind && trigger === event.currentTarget) return closeMenu()
   trigger = event.currentTarget as HTMLButtonElement
   if (kind === 'rent') {
+    rentError.value = ''
     const { minRent, maxRent } = form.value
     draftRent.value = { minRent, maxRent }
   } else if (menu.value !== 'region') {
@@ -58,6 +61,14 @@ async function toggleMenu(kind: Menu, event: MouseEvent, focusDistrict = false) 
   target?.focus()
 }
 function applyMenu() {
+  if (menu.value === 'rent') {
+    const { minRent, maxRent } = draftRent.value
+    if (minRent && maxRent && Number(minRent) > Number(maxRent)) {
+      rentError.value = '最低月租不能大于最高月租'
+      menuForm.value?.querySelector('input')?.focus()
+      return
+    }
+  }
   form.value = { ...form.value, ...(menu.value === 'region' ? draftRegion.value : draftRent.value) }
   closeMenu(true)
   emit('apply')
@@ -101,6 +112,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </div>
+      <slot name="assistant" />
     </div>
     <div class="find-band" role="group" aria-label="房源筛选">
       <span class="find-filter-name"><OutlineIcon name="filter" :size="18" />筛选</span>
@@ -142,7 +154,7 @@ onBeforeUnmount(() => {
           ref="menuForm"
           class="find-popover find-rent-menu"
           @submit.prevent="applyMenu()"
-          @input="emit('edit')"
+          @input="rentError = ''; emit('edit')"
         >
           <label
             >最低月租（元）<input
@@ -164,6 +176,7 @@ onBeforeUnmount(() => {
               placeholder="不限"
               @input="draftRent.maxRent = ($event.target as HTMLInputElement).value"
           /></label>
+          <p v-if="rentError" role="alert" class="find-rent-error">{{ rentError }}</p>
           <div class="find-menu-actions">
             <button type="button" @click="clearRent">不限月租</button><button>应用筛选</button>
           </div>

@@ -46,4 +46,11 @@ public class WalletController {
     /** 管理员只读核对指定用户及全局账本，不提供自动修账动作。 */
     @GetMapping("/api/admin/wallet/reconciliation/{userId}")
     public ApiResponse<Reconciliation> reconcile(@PathVariable long userId,Authentication auth){return ApiResponse.success(query.reconcile(userId,BusinessActor.from(auth)));}
+
+    /** 从核对页查看指定账户的原始流水及该账户分录。 */
+    @GetMapping("/api/admin/wallet/{userId}/transactions")
+    public ApiResponse<PageResult<Transaction>> auditTransactions(@PathVariable long userId,Authentication auth,
+            @RequestParam(defaultValue="1") int page,@RequestParam(defaultValue="10") int size) {
+        return ApiResponse.success(query.auditTransactions(userId,BusinessActor.from(auth),page,size));
+    }
 }

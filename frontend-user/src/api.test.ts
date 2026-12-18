@@ -31,6 +31,64 @@ afterEach(() => {
 })
 
 describe('认证请求边界', () => {
+  it('跨标签切换身份尚未通知旧页面时，不向新账号提交旧页面的写操作', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = { ...newTokens, user: { ...newTokens.user, id: 99 } }
+    localStorage.setItem(api.TOKEN_KEY, JSON.stringify(switched))
+    const send = vi.fn(async () => ok(null))
+    vi.stubGlobal('fetch', send)
+    await expect(api.post('/api/support-cases', {})).rejects.toThrow('登录状态已变化')
+    await expect(api.privateImage(123)).rejects.toThrow('登录状态已变化')
+    await expect(api.logout()).rejects.toThrow('登录状态已变化')
+    expect(send).not.toHaveBeenCalled()
+    expect(api.storedTokens()).toEqual(switched)
+  })
+
+  it('普通业务请求返回成功时账号已变更，不展示旧响应也不覆盖新会话', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = { ...newTokens, user: { ...newTokens.user, id: 99 } }
+    vi.stubGlobal('fetch', async () => {
+      api.saveTokens(switched)
+      return ok({ id: 1, availableFen: 5500 })
+    })
+    await expect(api.request('/api/wallet')).rejects.toThrow('登录状态已变化')
+    expect(api.storedTokens()).toEqual(switched)
+  })
+
+  it('同一账号轮换凭证不影响正在读取的业务，请求仍允许匿名读取公开信息', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    vi.stubGlobal('fetch', async () => {
+      api.saveTokens(newTokens)
+      return ok('ok')
+    })
+    await expect(api.request('/api/wallet')).resolves.toBe('ok')
+    api.saveTokens(null)
+    vi.stubGlobal('fetch', async () => ok([]))
+    await expect(api.request('/api/properties/13/coupons')).resolves.toEqual([])
+  })
+
+  it('拒绝更换账号的刷新响应，旧请求不继续执行', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = { ...newTokens, user: { ...newTokens.user, id: 99 } }
+    const fetch = vi.fn(async (path: string) => (path.endsWith('/refresh') ? ok(switched) : denied()))
+    vi.stubGlobal('fetch', fetch)
+    await expect(api.request('/api/profile')).rejects.toThrow('登录状态已变化')
+    expect(api.storedTokens()).toBeNull()
+    expect(fetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('不支持跨标签锁时，旧连接刷新失败不清除已经轮换的凭证', async () => {
+    const api = await import('./api')
+    api.saveTokens(newTokens)
+    vi.stubGlobal('navigator', {})
+    await expect(api.refreshTokens(oldTokens.accessToken)).rejects.toThrow('不支持安全刷新')
+    expect(api.storedTokens()).toEqual(newTokens)
+  })
+
   it('普通请求只在Authorization中提交访问凭证，公开请求不提交任何凭证', async () => {
     const api = await import('./api')
     api.saveTokens(oldTokens)
@@ -166,6 +224,22 @@ describe('认证请求边界', () => {
     expect(send).toHaveBeenCalledTimes(1)
   })
 
+  it.each([42, 100])('退出回执到达前账号 %i 重新登录，不把旧回执当成新会话退出成功', async (id) => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const active = { ...newTokens, user: { ...newTokens.user, id } }
+    const send = vi.fn(async (_path: string, options: RequestInit) => {
+      expect(JSON.parse(options.body as string)).toEqual({ refreshToken: oldTokens.refreshToken })
+      api.saveTokens(active)
+      return ok(null)
+    })
+    vi.stubGlobal('fetch', send)
+    await expect(api.logout()).rejects.toThrow('登录状态已变化')
+    expect(api.storedTokens()).toEqual(active)
+    expect(api.user.value).toEqual(active.user)
+    expect(send).toHaveBeenCalledTimes(1)
+  })
+
   it('服务未确认退出时保留登录状态并显示失败', async () => {
     const api = await import('./api')
     api.saveTokens(oldTokens)
@@ -177,6 +251,94 @@ describe('认证请求边界', () => {
     )
     await expect(api.logout()).rejects.toThrow('连接失败')
     expect(api.storedTokens()).toEqual(oldTokens)
+  })
+
+  it.each(['通知前', '排队中'])('同一账号重新登录，%s的旧退出不撤销新会话', async (when) => {
+    const api = await import('./api')
+    api.saveTokens({ ...oldTokens, refreshToken: 'first.original' })
+    const signedIn = { ...newTokens, refreshToken: 'second.original' }
+    if (when === '通知前') {
+      localStorage.setItem(api.TOKEN_KEY, JSON.stringify(signedIn))
+    } else {
+      vi.stubGlobal('navigator', {
+        locks: {
+          request: async (_: string, work: () => Promise<void>) => {
+            api.saveTokens(signedIn)
+            return work()
+          },
+        },
+      })
+    }
+    const send = vi.fn(async () => ok(null))
+    vi.stubGlobal('fetch', send)
+    await expect(api.logout()).rejects.toMatchObject({ status: 409 })
+    expect(send).not.toHaveBeenCalled()
+    expect(api.storedTokens()).toEqual(signedIn)
+  })
+
+  it('排队退出时同一登录已正常刷新，使用轮换后的凭证退出', async () => {
+    const api = await import('./api')
+    api.saveTokens({ ...oldTokens, refreshToken: 'first.original' })
+    const rotated = { ...newTokens, refreshToken: 'first.rotated' }
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_: string, work: () => Promise<void>) => {
+          api.saveTokens(rotated)
+          return work()
+        },
+      },
+    })
+    const send = vi.fn(async (_path: string, _options: RequestInit) => ok(null))
+    vi.stubGlobal('fetch', send)
+    await api.logout()
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls[0][0]).toBe('/api/auth/logout')
+    expect(JSON.parse(String(send.mock.calls[0][1].body))).toEqual({ refreshToken: rotated.refreshToken })
+    expect(api.storedTokens()).toBeNull()
+  })
+
+  it('排队退出时更换了账号，不撤销新账号的会话', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = { ...newTokens, user: { ...newTokens.user, id: 100 } }
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (_: string, work: () => Promise<void>) => {
+          api.saveTokens(switched)
+          return work()
+        },
+      },
+    })
+    const send = vi.fn()
+    vi.stubGlobal('fetch', send)
+    await expect(api.logout()).rejects.toThrow('登录状态已变化')
+    expect(api.storedTokens()).toEqual(switched)
+    expect(send).not.toHaveBeenCalled()
+  })
+
+  it.each([200, 401])('私有材料返回 %i 时账号已变化，禁止展示和跨账号重试', async (status) => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const switched = { ...newTokens, user: { ...newTokens.user, id: 101 } }
+    const send = vi.fn(async () => {
+      api.saveTokens(switched)
+      return new Response('private file', { status })
+    })
+    vi.stubGlobal('fetch', send)
+    await expect(api.privateImage(53)).rejects.toThrow('登录状态已变化')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.storedTokens()).toEqual(switched)
+  })
+
+  it('角色核验过程中退出，不放行旧身份的私有页', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    vi.stubGlobal('fetch', async () => {
+      api.saveTokens(null)
+      return ok(oldTokens.user)
+    })
+    await expect(api.loadMe()).rejects.toThrow('登录状态已变化')
+    expect(api.user.value).toBeNull()
   })
 
   it('缺少跨标签页锁的浏览器要求重新登录而不冒险刷新', async () => {

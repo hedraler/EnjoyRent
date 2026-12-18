@@ -392,4 +392,13 @@ onMounted(async () => {
 .rent-bills small {
   color: var(--theme-muted, #65756b);
 }
+@media (max-width: 910px) {
+  .contracts-page .contract-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .contract-detail { min-width: 0; }
+}
+@media (max-width: 540px) {
+  .term-fields { grid-template-columns: minmax(0, 1fr); }
+  .contract-stages { flex-direction: column; gap: 6px; }
+  .contract-text { padding: 12px; }
+}
 </style>

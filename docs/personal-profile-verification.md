@@ -1,6 +1,6 @@
 # 个人资料页交付与验收
 
-2026 年 12 月 8 日，按[方案 A 调整稿](designs/personal-profile/a-expanded-desktop.png)实现 `/me/profile`。截图使用隔离测试账号和实际上传的 JPEG 文件。页面从当前账号读取资料。
+2026 年 12 月 8 日，按方案 A 调整稿实现 `/me/profile`。设计原稿 `designs/personal-profile/a-expanded-desktop.png` 仅供本机历史参考。下方实装截图使用隔离测试账号和实际上传的 JPEG 文件。页面从当前账号读取资料。当前页面巡检见[用户端验收](用户端页面验收.md)。
 
 ## 页面与接口
 
@@ -17,7 +17,7 @@
 
 新建库可用 [enjoy_rent_schema.sql](../infra/sql/enjoy_rent_schema.sql)。使用分模块初始化时，先建文件表，再执行 [create_support_tables.sql](../infra/sql/create_support_tables.sql)。两种新建方式均已包含新列，不需再跑增量迁移。
 
-本次仅在 `192.168.100.90` 的随机测试库验证了旧库迁移和新库初始化。验收结束后清理了测试库及本轮 Redis 键，未更改共享开发库。
+当时仅在旧环境的随机测试库验证了旧库迁移和新库初始化。验收结束后清理了测试库及本轮 Redis 键，未更改共享开发库。
 
 ## 实测结果
 
@@ -34,19 +34,18 @@
 
 ## 复现
 
-从仓库根目录，在已配置依赖及隔离测试凭据的开发机执行。先构建前端。最后一条命令启动随机端口的真实 Spring 应用和 Vite 预览，使用无头浏览器完成保存、重新登录及匿名访问，不模拟资料接口。
+按照[运行手册](runbook.md#验证和演示)准备 JDK 21 和本机隔离测试环境，在仓库根目录用 PowerShell 复查。先构建前端。最后一条命令启动随机端口的真实 Spring 应用和 Vite 预览，使用无头浏览器完成保存、重新登录及匿名访问，不模拟资料接口。
 
 ```powershell
 npm.cmd --prefix frontend-user test
 npm.cmd --prefix frontend-user run build
-npm.cmd --prefix frontend-user run test:e2e -- user-shell.spec.ts user-home.spec.ts post-comments.spec.ts owner-workspace.spec.ts:516 owner-reception.spec.ts:351
+npm.cmd --prefix frontend-user run test:e2e -- user-shell.spec.ts user-home.spec.ts post-comments.spec.ts owner-workspace.spec.ts owner-reception.spec.ts
 
-$env:JAVA_HOME='D:/JDK/jdk-21.0.9+10'
-$env:Path="$env:JAVA_HOME/bin;$env:Path"
-mvn -o -f backend/pom.xml `
+. .\infra\scripts\Common.ps1
+Use-DevJava
+mvn.cmd -f backend/pom.xml `
   '-Dtest=MembershipAgeTest,UserHomeWebTest,UserHomePersistenceIT,PersonalProfileHttpIT,PostCommentWebTest,PostCommentPersistenceIT' `
-  '-Dtest.mysql.host=192.168.100.90' '-Dspring.data.redis.host=192.168.100.90' `
-  '-Dspring.data.redis.port=16379' '-Dtest.profile.browser=true' '-DargLine=-XX:ActiveProcessorCount=4' clean test
+  '-Dtest.profile.browser=true' '-DargLine=-XX:ActiveProcessorCount=4' test
 ```
 
-后端针对性测试 18 项全部通过，包含上述真实 HTTP 与浏览器联调。前端生产构建通过，Vitest 28 项全部通过。独立运行的 Playwright 页面回归使用模拟业务接口，28 项全部通过。Maven 结果位于 `backend/target/surefire-reports`，真实浏览器输出位于 `.local/personal-profile-browser.log`。
+原验收仅选取了工作台和接待预约中的指定用例。上方命令改为按文件回归，当前用例数可能变化。原后端针对性测试 18 项全部通过，包含上述真实 HTTP 与浏览器联调。前端生产构建通过，Vitest 28 项全部通过。独立运行的 Playwright 页面回归使用模拟业务接口，28 项全部通过。Maven 结果位于 `backend/target/surefire-reports`，真实浏览器输出位于 `.local/personal-profile-browser.log`。

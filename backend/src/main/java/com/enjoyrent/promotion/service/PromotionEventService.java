@@ -35,7 +35,14 @@ public class PromotionEventService {
         }
         String title =
                 switch (type) {
-                    case "BOOKING" -> "看房预约有新进度";
+                    case "BOOKING" -> switch(action) {
+                        case "RESCHEDULE" -> "租客已修改看房时间";
+                        case "RESCHEDULE_REQUEST" -> "有新的看房改约提议";
+                        case "RESCHEDULE_ACCEPTED" -> "看房改约已确认";
+                        case "RESCHEDULE_REJECTED" -> "看房改约未通过";
+                        case "RESCHEDULE_WITHDRAWN" -> "看房改约提议已撤回";
+                        default -> "看房预约有新进度";
+                    };
                     case "INTENT" -> "成交意向有新进度";
                     case "REWARD" -> "推广奖励有新进度";
                     case "CONTRACT" -> "合同签约有新进度";

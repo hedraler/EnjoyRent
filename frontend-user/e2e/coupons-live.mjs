@@ -92,7 +92,7 @@ try {
     await layout(tenant)
     await tenant.getByRole('button', { name: /确认模拟支付.*2,750\.00/ }).scrollIntoViewIfNeeded()
     await tenant.screenshot({
-      path: resolve('docs/owner-coupons-' + (f.width === 390 ? 'mobile' : 'desktop') + '.png'),
+      path: resolve('.local/it-browser/owner-coupons-' + (f.width === 390 ? 'mobile' : 'desktop') + '.png'),
       animations: 'disabled',
     })
     await tenant.getByRole('button', { name: /确认模拟支付.*2,750\.00/ }).click()

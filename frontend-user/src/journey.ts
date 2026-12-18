@@ -74,6 +74,7 @@ export interface Booking {
   paymentDeadline: string | null
   paymentStatus: string
   arrivedAt: string | null
+  reschedule?: { proposedByUserId: number; startsAt: string; reason: string } | null
   reviewReason: string
   createdAt: string
 }
@@ -110,6 +111,7 @@ export interface Intent {
 }
 export interface Reward {
   id: number
+  version: number
   bookingId: number
   intentId: number | null
   kind: string

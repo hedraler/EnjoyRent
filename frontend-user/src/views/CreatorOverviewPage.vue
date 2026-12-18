@@ -63,11 +63,10 @@ onBeforeUnmount(() => {
     <header class="cw-page-heading">
       <div>
         <h1>你好，{{ user?.username }}</h1>
-        <p>开始今天的创作吧，每一次真实记录都值得被看见。</p>
+        <p>查看近期发布、合作进度和推荐收益。</p>
       </div>
       <div class="cw-date">
-        <strong>{{ today }}</strong
-        >记录生活，分享好房
+        <strong>{{ today }}</strong>北京时间
       </div>
     </header>
     <p v-if="error" class="cw-error" role="alert">
@@ -158,7 +157,7 @@ onBeforeUnmount(() => {
                     <span class="cw-tag" :class="{ green: item.post.cooperationId }">{{
                       item.post.cooperationId ? '推广帖' : '普通帖'
                     }}</span
-                    >{{ localTime(item.post.createdAt) }} 发布
+                    ><time :datetime="item.post.createdAt">{{ localTime(item.post.createdAt) }}&nbsp;发布</time>
                   </div>
                   <div class="cw-post-counts">
                     <span><OutlineIcon name="heart" class="cw-icon" />{{ item.likeCount }}</span

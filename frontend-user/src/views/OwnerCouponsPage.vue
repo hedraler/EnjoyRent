@@ -4,6 +4,7 @@ import { request, post, put } from '../api'
 import { emptyPage } from '../journey'
 import { localTime, money, type Page } from '../types'
 import { couponFen, type Campaign } from '../coupons'
+import { beijingInput, beijingInstant } from '../business-time'
 import PaginationBar from '../components/PaginationBar.vue'
 import '../coupons.css'
 
@@ -17,16 +18,14 @@ const busy = ref(false),
   notice = ref(''),
   stopping = ref(0)
 let generation = 0
-const dateField = (d: Date) =>
-  new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-const blank = () => ({
+const blank = (now = Date.now()) => ({
   name: '',
   threshold: '',
   discount: '',
   total: 100,
-  start: dateField(new Date()),
-  end: dateField(new Date(Date.now() + 7 * 86400_000)),
-  until: dateField(new Date(Date.now() + 30 * 86400_000)),
+  start: beijingInput(now),
+  end: beijingInput(now + 7 * 86400_000),
+  until: beijingInput(now + 30 * 86400_000),
 })
 const form = ref(blank())
 const labels: Record<string, string> = {
@@ -59,9 +58,9 @@ function edit(c?: Campaign) {
         threshold: String(c.thresholdFen / 100),
         discount: String(c.discountFen / 100),
         total: c.total,
-        start: dateField(new Date(c.claimStart)),
-        end: dateField(new Date(c.claimEnd)),
-        until: dateField(new Date(c.useUntil)),
+        start: beijingInput(c.claimStart),
+        end: beijingInput(c.claimEnd),
+        until: beijingInput(c.useUntil),
       }
     : blank()
 }
@@ -82,11 +81,14 @@ async function save() {
       thresholdFen: couponFen(f.threshold),
       discountFen: couponFen(f.discount),
       total: f.total,
-      claimStart: new Date(f.start).toISOString(),
-      claimEnd: new Date(f.end).toISOString(),
-      useUntil: new Date(f.until).toISOString(),
+      claimStart: beijingInstant(f.start, target.value?.claimStart),
+      claimEnd: beijingInstant(f.end, target.value?.claimEnd),
+      useUntil: beijingInstant(f.until, target.value?.useUntil),
       version: target.value?.version,
     }
+    const end = Date.parse(d.claimEnd)
+    if (Date.parse(d.claimStart) >= end) throw new Error('领券开始须早于结束')
+    if (Date.parse(d.useUntil) < end) throw new Error('用券截止不得早于领券结束')
     if (id) await put(api + '/' + id, d)
     else await post(api, d)
     editing.value = false
@@ -147,7 +149,7 @@ onMounted(() => load())
         <label>领券结束<input v-model="form.end" type="datetime-local" required /></label>
         <label>用券截止<input v-model="form.until" type="datetime-local" required /></label>
       </div>
-      <p class="muted">每位租客限领一张。发布后，优惠规则、时间和发行量将固定。</p>
+      <p class="muted">活动时间均为北京时间。每位租客限领一张。发布后，优惠规则、时间和发行量将固定。</p>
       <div class="coupon-actions">
         <button :disabled="busy">保存草稿</button
         ><button type="button" class="secondary" :disabled="busy" @click="editing = false">取消</button>

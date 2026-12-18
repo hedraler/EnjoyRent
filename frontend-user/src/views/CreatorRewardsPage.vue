@@ -57,7 +57,7 @@ async function dispute() {
   busy.value = true
   actionError.value = ''
   try {
-    await post(`/api/rewards/${selected.value.id}/dispute`, { version: 0, reason: reason.value.trim() })
+    await post(`/api/rewards/${selected.value.id}/dispute`, { version: selected.value.version, reason: reason.value.trim() })
     if (!alive) return
     selected.value = { ...selected.value, status: 'DISPUTED', reason: reason.value.trim() }
     disputing.value = false
@@ -162,20 +162,20 @@ onBeforeUnmount(() => (alive = false))
                 <p class="cm-cell-title" :title="item.propertyTitle">{{ item.propertyTitle }}</p>
                 <span class="cm-cell-sub">预约 #{{ item.bookingId }} · 奖励 #{{ item.id }}</span>
               </td>
-              <td>
+              <td data-label="奖励类型">
                 <span class="cm-kind"
                   ><OutlineIcon :name="item.kind === 'ARRIVAL_REWARD' ? 'pin' : 'cooperation'" :size="14" />{{
                     item.kind === 'ARRIVAL_REWARD' ? '到场奖励' : '独立成交'
                   }}</span
                 >
               </td>
-              <td class="cm-amount cm-right">¥{{ currency(item.grossFen) }}</td>
-              <td class="cm-amount cm-right cm-muted">¥{{ currency(item.feeFen) }}</td>
-              <td class="cm-amount cm-right cm-net">¥{{ currency(item.netFen) }}</td>
-              <td>
+              <td data-label="奖励总额" class="cm-amount cm-right">¥{{ currency(item.grossFen) }}</td>
+              <td data-label="服务费" class="cm-amount cm-right cm-muted">¥{{ currency(item.feeFen) }}</td>
+              <td data-label="净收益" class="cm-amount cm-right cm-net">¥{{ currency(item.netFen) }}</td>
+              <td data-label="状态">
                 <span class="cm-status" :class="statusTone(item.status)">{{ statusLabel(item.status) }}</span>
               </td>
-              <td class="cm-date">
+              <td data-label="状态时间" class="cm-date">
                 <template v-if="eventTime(item)"
                   >{{ dateOnly(eventTime(item)!)
                   }}<span class="cm-cell-sub"
@@ -286,6 +286,8 @@ onBeforeUnmount(() => (alive = false))
         <p v-if="selected.status === 'WAITING'" class="cm-drawer-note">
           异议期结束且没有争议后进行模拟结算，当前金额未计入账户余额。
         </p>
+        <RouterLink v-if="!disputing" class="cm-text-link"
+          :to="{ path: '/reports', query: { subjectType: 'REWARD', subjectId: selected.id } }">投诉推荐奖励</RouterLink>
         <form v-if="disputing" id="reward-dispute" class="cm-field" @submit.prevent="dispute">
           <label for="reward-reason">异议依据</label
           ><textarea

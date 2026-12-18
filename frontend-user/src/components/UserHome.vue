@@ -36,7 +36,6 @@ const dialog = ref<HTMLDialogElement | null>(null),
   more = ref<HTMLDetailsElement | null>(null)
 const grid = ref<HTMLElement | null>(null),
   columnCount = ref(5)
-let observer: ResizeObserver | null = null
 const columns = computed(() => {
   const groups: HomePost[][] = Array.from({ length: columnCount.value }, () => [])
   posts.value.items.forEach((item, index) => groups[index % columnCount.value]!.push(item))
@@ -215,15 +214,24 @@ watch(
 )
 watch(
   grid,
-  (element) => {
-    observer?.disconnect()
+  (element, _previous, onCleanup) => {
     if (!element) return
-    const resize = () => {
-      columnCount.value = Math.max(1, Math.min(5, Math.floor((element.clientWidth + 24) / 224)))
-    }
-    resize()
-    observer = new ResizeObserver(resize)
+    const columnsForWidth = () => Math.max(1, Math.min(5, Math.floor((element.clientWidth + 24) / 224)))
+    columnCount.value = columnsForWidth()
+    let frame: number | undefined
+    const observer = new ResizeObserver(() => {
+      // 重排会改变容器高度。在下一帧更新列数，避免在同一轮尺寸通知中再次改动容器。
+      if (frame !== undefined || columnCount.value === columnsForWidth()) return
+      frame = requestAnimationFrame(() => {
+        frame = undefined
+        columnCount.value = columnsForWidth()
+      })
+    })
     observer.observe(element)
+    onCleanup(() => {
+      observer.disconnect()
+      if (frame !== undefined) cancelAnimationFrame(frame)
+    })
   },
   { flush: 'post' },
 )
@@ -232,7 +240,6 @@ onMounted(() => {
   document.addEventListener('keydown', escape)
 })
 onBeforeUnmount(() => {
-  observer?.disconnect()
   alive = false
   epoch++
   listRun++

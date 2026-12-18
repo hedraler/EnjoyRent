@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } 
 import { useRoute } from 'vue-router'
 import { request, user } from '../api'
 import type { Page } from '../types'
-import type { PropertySummary } from '../creator-management'
+import type { ManagedCooperation, UnitEntry } from '../creator-management'
 import {
   budgetOptions,
   emptyDiscoveryFilters,
@@ -13,6 +13,7 @@ import {
 } from '../creator-discovery'
 import CreatorDiscoveryCard from '../components/CreatorDiscoveryCard.vue'
 import CreatorCooperationApply from '../components/CreatorCooperationApply.vue'
+import CreatorCooperationDetail from '../components/CreatorCooperationDetail.vue'
 import CreatorPager from '../components/CreatorPager.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 
@@ -29,7 +30,12 @@ const regions = ref<DiscoveryRegion[]>([]),
   regionsLoading = ref(false)
 const selectedId = ref<number | null>(null),
   initialUnitId = ref<number | undefined>(),
+  strictUnit = ref(false),
   applying = ref(false)
+const current = ref<ManagedCooperation | null>(null),
+  entryLoading = ref(false),
+  entryError = ref(''),
+  askIncludePast = ref(false)
 const notice = ref(''),
   submittedUnits = new Set<number>()
 const cities = computed(() => [...new Set(regions.value.map((region) => region.city))].filter(Boolean))
@@ -56,6 +62,7 @@ const query = computed(() => {
   return params.toString()
 })
 let sequence = 0,
+  entrySequence = 0,
   regionSequence = 0,
   alive = true,
   first = true,
@@ -133,9 +140,60 @@ function reset() {
   Object.assign(filters, emptyDiscoveryFilters())
 }
 function apply(property: DiscoveryProperty) {
+  // 用户已主动选择卡片，忽略更早的链接核对结果。
+  entrySequence++
+  entryLoading.value = false
+  entryError.value = ''
+  askIncludePast.value = false
+  strictUnit.value = false
   selectedId.value = property.propertyId
   initialUnitId.value = property.units[0]?.unitId
   applying.value = true
+}
+async function resolveEntry() {
+  const run = ++entrySequence
+  entryError.value = ''
+  askIncludePast.value = false
+  const value = route.query.unitId
+  const id = Number(value)
+  if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(id)) {
+    entryError.value = '出租对象链接无效，请重新选择房源'
+    return
+  }
+  entryLoading.value = true
+  try {
+    const entry = await request<UnitEntry>(`/api/creator/units/${id}/entry`)
+    if (!alive || run !== entrySequence) return
+    if (entry.unitId !== id || (entry.current && entry.current.cooperation.unitId !== id))
+      throw new Error('出租对象信息已变化，请重新核对')
+    if (entry.current) {
+      current.value = entry.current
+      return
+    }
+    if (!entry.propertyId) throw new Error('此房源暂不可申请')
+    if (entry.previouslyCooperated && !filters.includePast) {
+      askIncludePast.value = true
+      return
+    }
+    strictUnit.value = true
+    selectedId.value = entry.propertyId
+    initialUnitId.value = id
+    applying.value = true
+  } catch (e) {
+    if (alive && run === entrySequence) entryError.value = (e as Error).message
+  } finally {
+    if (alive && run === entrySequence) entryLoading.value = false
+  }
+}
+function continuePast() {
+  filters.includePast = true
+  void resolveEntry()
+}
+function revoked() {
+  current.value = null
+  notice.value = '合作已撤销，历史内容与收益记录保留'
+  void load()
+  void loadRegions()
 }
 function submitted(unitId: number) {
   submittedUnits.add(unitId)
@@ -151,31 +209,14 @@ function changePage(value: number) {
   if (main) main.scrollTop = 0
   void load(value)
 }
-onMounted(async () => {
+onMounted(() => {
   main = document.querySelector('.cw-main')
   if (main) {
     main.scrollTop = saved.scroll
     main.addEventListener('scroll', persist, { passive: true })
   }
   void loadRegions()
-  // 兼容旧房源入口，自动核对对象并进入抽屉，不要求用户输入编号。
-  if (route.query.unitId) {
-    const id = Number(route.query.unitId)
-    if (!Number.isSafeInteger(id) || id < 1) {
-      error.value = '出租对象链接无效，请重新选择房源'
-      return
-    }
-    try {
-      const property = await request<PropertySummary>(`/api/creator/units/${id}`)
-      if (!alive) return
-      if (!property.propertyId) throw new Error('此房源暂不可申请')
-      selectedId.value = property.propertyId
-      initialUnitId.value = id
-      applying.value = true
-    } catch (e) {
-      if (alive) error.value = (e as Error).message
-    }
-  }
+  if (route.query.unitId !== undefined) void resolveEntry()
 })
 onBeforeUnmount(() => {
   persist()
@@ -199,8 +240,16 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <p v-if="notice" class="cm-notice" role="status">
-      {{ notice
-      }}<RouterLink to="/creator/cooperations?status=PENDING" class="cm-text-link">查看进度</RouterLink>
+      {{ notice }}
+      <RouterLink v-if="submittedUnits.size" to="/creator/cooperations?status=PENDING" class="cm-text-link">查看进度</RouterLink>
+    </p>
+    <p v-if="entryLoading" class="cm-notice" role="status">正在核对原出租对象与合作状态…</p>
+    <p v-else-if="entryError" class="cw-error" role="alert">
+      {{ entryError }}<button @click="resolveEntry">重新核对链接</button>
+    </p>
+    <p v-else-if="askIncludePast" class="cm-notice" role="status">
+      你曾推广过这个出租对象，当前筛选不包含历史合作。
+      <button class="cm-text-link" @click="continuePast">包含曾合作房源并继续</button>
     </p>
     <div class="cd-filters" role="group" aria-label="筛选房源">
       <label class="cd-filter"
@@ -300,10 +349,12 @@ onBeforeUnmount(() => {
         />仅展示你当前可申请的房源，已授权及待确认的出租对象不会重复推荐。</span
       ><span>选房源 → 提出报价 → 房东确认</span>
     </div>
+    <CreatorCooperationDetail v-if="current" :selected="current" @close="current = null" @revoked="revoked" />
     <CreatorCooperationApply
       :open="applying"
       :property-id="selectedId"
       :initial-unit-id="initialUnitId"
+      :strict-unit="strictUnit"
       :include-past="filters.includePast"
       @close="applying = false"
       @submitted="submitted"

@@ -29,14 +29,18 @@ import static org.mockito.Mockito.*;
 /** 真实服务器和 HTTP 端口。所有 DDL、写入与基准样本仅在随机测试库执行。 */
 class HomePostSearchHttpIT {
     @TempDir Path keys;
+    /** 启用全文检索与优化查询的直读节点，使用固定排序样本核对搜索结果和执行耗时。 */
     @org.springframework.context.annotation.Import(HomeSearchRankFixture.class)
     @TestPropertySource(properties={"phase1.group=home-search","app.business-cache.mode=DIRECT","app.home-search.fulltext-enabled=true","app.home-search.optimized-enabled=true"})
     static class Full extends SearchNode {}
+    /** 保留全文检索并关闭查询优化，作为同一批样本的旧版全文查询对照。 */
     @org.springframework.context.annotation.Import(HomeSearchRankFixture.class)
     @TestPropertySource(properties={"phase1.group=home-before","app.business-cache.mode=DIRECT","app.home-search.fulltext-enabled=true","app.home-search.optimized-enabled=false"})
     static class Previous extends SearchNode {}
+    /** 关闭全文检索的直读节点，用于核对迁移前可用的字面匹配及其性能。 */
     @TestPropertySource(properties={"phase1.group=home-legacy","app.business-cache.mode=DIRECT","app.home-search.fulltext-enabled=false"})
     static class Legacy extends SearchNode {}
+    /** 搜索对照共用配置，隔离会话存储、登录限流与无关后台任务，保留真实 HTTP、账户读取和数据库查询。 */
     @TestPropertySource(properties={"app.coupons.worker-enabled=false","app.business-cache.invalidate-in-direct=false"})
     static abstract class SearchNode extends NodeConfig {
         @MockitoBean LoginSessionStore sessions;
@@ -45,16 +49,19 @@ class HomePostSearchHttpIT {
     static final List<String> QUERIES = List.of("地铁通勤","地铁 通勤","地铁地铁 通勤","地铁","通勤","地铁 猫","猫","猫 狗",
             "河景","合租室友","阳台 采光","整租","短租","主卧","电梯","公寓","隔音","厨房","押一付三","转租",
             "西溪绿道","1234","Loft","A座","WiFi","绝无匹配","-地铁* +通勤","!!!");
+    /** 从仓库或后端目录定位测试用 SQL 文件，读入脚本并去掉独立行注释。 */
     static String script(String name) throws Exception {
         var root=Files.isDirectory(Path.of("infra/sql")) ? Path.of("infra/sql") : Path.of("../infra/sql");
         return Files.readString(root.resolve(name)).replaceAll("(?m)^\\s*--.*$","");
     }
+    /** 用当前随机库的单个连接按顺序执行测试 DDL，给全文索引构建预留网络等待时间。 */
     static void execute(String source) throws Exception {
         try(var c=database.source().getConnection(); var s=c.createStatement()) {
             c.setNetworkTimeout(Runnable::run,120_000);
             for (String sql:source.split(";")) if (!sql.isBlank()) s.execute(sql);
         }
     }
+    /** 核对分步建库、整合建库及旧表升级得到相同的全文索引，在迁移后的样本上比较三种搜索方式。 */
     @Test void newInstallAndMigrationProduceTheSameSearchIndex() throws Exception {
         try(var fresh=new WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","create_promotion_tables.sql")) {
             freshIndex(new JdbcTemplate(fresh.source()));
@@ -101,12 +108,14 @@ class HomePostSearchHttpIT {
             }
         } finally { database=null; }
     }
+    /** 检查标题与正文的联合全文索引、ngram 解析器、分词长度和 MySQL 版本。 */
     static void index(JdbcTemplate db) {
         String ddl=db.queryForMap("SHOW CREATE TABLE community_post").get("Create Table").toString().toLowerCase(Locale.ROOT);
         assertThat(ddl).contains("fulltext key `ft_home_post_text` (`title`,`body`)","with parser `ngram`");
         assertThat(db.queryForObject("SELECT @@ngram_token_size",Integer.class)).isEqualTo(2);
         assertThat(db.queryForObject("SELECT VERSION()",String.class)).startsWith("8.4.");
     }
+    /** 在新库写入中英文混排的帖子，验证标题和正文都能通过全文索引检索。 */
     static void freshIndex(JdbcTemplate db) {
         index(db);
         db.update("INSERT INTO app_user(id,username,password_hash) VALUES(1,'index_probe','fixture')");
@@ -115,6 +124,7 @@ class HomePostSearchHttpIT {
             assertThat(db.queryForObject("SELECT COUNT(*) FROM community_post WHERE MATCH(title,body) AGAINST(? IN BOOLEAN MODE)",
                     Long.class, HomeSearchTerms.parse(term).booleanQuery())).isOne();
     }
+    /** 分批写入一万二千篇包含常见租房词、不同语言和可见状态的基准帖子。 */
     static void bulk(JdbcTemplate db) {
         for(int batch=0;batch<12;batch++) db.update("""
             INSERT INTO community_post(id,author_user_id,title,body,photo_ids_json,status,created_at)
@@ -124,6 +134,7 @@ class HomePostSearchHttpIT {
                    '[]',IF(MOD(n,19)=0,'HIDDEN','PUBLIC'),'2025-01-01' FROM seq
             """,1000+batch*1000);
     }
+    /** 补充普通帖、隐藏帖、不同授权期限的推广帖和个人浏览记录，构造能逐条核对的搜索边界。 */
     static void fixtures(JdbcTemplate db) {
         long owner=db.queryForObject("SELECT id FROM app_user WHERE username='phase1_owner'",Long.class);
         db.update("""
@@ -147,40 +158,56 @@ class HomePostSearchHttpIT {
         db.update("INSERT INTO user_post_view(user_id,post_id) VALUES(?,4)",owner);
         db.update("INSERT INTO user_property_view(user_id,property_id) VALUES(?,42)",owner);
     }
+    /** 并行执行索引迁移与单行更新，观察测试库内的元数据锁等待并记录两项操作的耗时。 */
     static void migrate(JdbcTemplate db) throws Exception {
         String migration=script("migrate_home_post_search.sql");
-        // A second connection measures a real post write during the ALTER, if it observes the lock.
-        try(var pool=Executors.newSingleThreadExecutor()) {
+        // 仅查看测试账号在当前随机库的连接，不为观察 DDL 授予跨库 PROCESS 或 performance_schema 权限。
+        try(var pool=Executors.newFixedThreadPool(2)) {
             long start=System.nanoTime();
             var ddl=pool.submit(()->{execute(migration); return System.nanoTime();});
-            boolean saw=false;
-            while(!ddl.isDone() && !saw) {
-                saw=db.queryForObject("""
-                    SELECT COUNT(*)>0 FROM performance_schema.metadata_locks WHERE OBJECT_SCHEMA=DATABASE()
-                    AND OBJECT_NAME='community_post' AND LOCK_TYPE='SHARED_NO_WRITE' AND LOCK_STATUS='GRANTED'
+            boolean alterVisible=false;
+            while(!ddl.isDone() && !alterVisible) {
+                alterVisible=db.queryForObject("""
+                    SELECT COUNT(*)>0 FROM information_schema.processlist
+                    WHERE db=DATABASE() AND id<>CONNECTION_ID() AND info LIKE 'ALTER TABLE community_post%'
                     """,Boolean.class);
-                if(!saw) Thread.sleep(5);
+                if(!alterVisible) Thread.sleep(5);
             }
-            long write=System.nanoTime();
-            try(var c=database.source().getConnection(); var probe=c.createStatement()) {
-                c.setNetworkTimeout(Runnable::run,120_000);
-                probe.executeUpdate("UPDATE community_post SET version=version+1 WHERE id=1");
+            var write=pool.submit(()->{
+                try(var c=database.source().getConnection(); var probe=c.createStatement()) {
+                    c.setNetworkTimeout(Runnable::run,120_000);
+                    long before=System.nanoTime();
+                    assertThat(probe.executeUpdate("UPDATE community_post SET version=version+1 WHERE id=1")).isOne();
+                    return System.nanoTime()-before;
+                }
+            });
+            boolean blocked=false;
+            while(!write.isDone() && !blocked) {
+                blocked=db.queryForObject("""
+                    SELECT COUNT(*)>0 FROM information_schema.processlist
+                    WHERE db=DATABASE() AND id<>CONNECTION_ID() AND info LIKE 'UPDATE community_post SET version=%'
+                      AND state='Waiting for table metadata lock'
+                    """,Boolean.class);
+                if(!blocked) Thread.sleep(5);
             }
-            long writeNanos=System.nanoTime()-write;
-            System.out.printf(Locale.ROOT,"HOME_DDL rows=%d ddlMs=%.1f sawWriteLock=%s writeMs=%.1f%n",
+            System.out.printf(Locale.ROOT,"HOME_DDL rows=%d ddlMs=%.1f sawAlter=%s sawWriteLock=%s writeMs=%.1f%n",
                     db.queryForObject("SELECT COUNT(*) FROM community_post",Integer.class),
-                    (ddl.get()-start)/1e6,saw,writeNanos/1e6);
+                    (ddl.get()-start)/1e6,alterVisible,blocked,write.get()/1e6);
         }
     }
+    /** 按 UTF-8 编码关键词并拼接首页搜索的页码与页大小参数。 */
     static String path(String q,int page,int size) {
         return "/api/posts?q="+URLEncoder.encode(q,StandardCharsets.UTF_8)+"&page="+page+"&size="+size;
     }
+    /** 以指定访问者身份请求某一页搜索结果，要求成功响应后返回业务数据。 */
     static JsonNode get(Node node,String q,int page,int size,String token) throws Exception {
         return node.data(node.send(path(q,page,size),"GET",null,token),200);
     }
+    /** 按返回顺序提取帖子编号，用于比较排序和跨页结果。 */
     static List<Long> ids(JsonNode data) {
         var values=new ArrayList<Long>(); data.path("items").forEach(p->values.add(p.path("id").asLong())); return values;
     }
+    /** 核对多词检索、单字匹配、分页和个人阅读标记，并逐项改变推广授权、上架状态、账号及租赁条件，检查可见性。 */
     static void verify(Node full,Node legacy,String viewer,JdbcTemplate db) throws Exception {
         for (String q:List.of("地铁通勤","地铁 通勤","地铁 地铁 通勤","+地铁* -通勤")) {
             var first=get(full,q,1,2,null); var second=get(full,q,2,2,null);
@@ -257,6 +284,7 @@ class HomePostSearchHttpIT {
             assertThat(ids(get(full,"河景",1,12,null))).containsExactly(4L);
         }
     }
+    /** 取出 MyBatis 实际生成并绑定参数的搜索 SQL，检查执行计划中帖子表使用的索引，单字查询单独处理。 */
     static void explain(Node node, String raw, boolean fulltext, String method) throws Exception {
         var cfg=node.context.getApplicationContext().getBean(SqlSessionFactory.class).getConfiguration();
         var ms=cfg.getMappedStatement(HomePostSearchMapper.class.getName()+"."+method);

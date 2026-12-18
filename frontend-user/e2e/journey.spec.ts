@@ -220,7 +220,7 @@ async function fixture(page: Page, person = tenant) {
         : list([{ id: 1, senderUserId: 77, body: '周末可以看房。', createdAt: time }])
     if (path === '/api/support-cases') return method === 'POST' ? send({ id: 1 }) : list([])
     if (path === '/api/favorites') return list([postItem])
-    if (path === '/api/deposit-transactions') return list([])
+    if (path === '/api/me/deposit-transactions') return list([])
     return send(null, 404)
   })
   return {
@@ -364,7 +364,7 @@ test('电脑端预约、社区与服务布局没有横向溢出', async ({ page 
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy()
   }
   await page.goto('/bookings')
-  await page.screenshot({ path: '../.local/journey-desktop-1280.png', fullPage: true })
+  await page.screenshot({ path: test.info().outputPath('journey-desktop-1280.png'), fullPage: true })
 })
 test('桌面奖励完整显示总额费用和创作者实得', async ({ page }) => {
   await fixture(page)
@@ -372,5 +372,5 @@ test('桌面奖励完整显示总额费用和创作者实得', async ({ page }) 
   const reward = page.getByRole('row').filter({ hasText: '奖励 #10' })
   for (const amount of ['¥20.00', '¥0.12', '¥19.88'])
     await expect(reward.getByRole('cell', { name: amount, exact: true })).toBeVisible()
-  await page.screenshot({ path: '../.local/journey-desktop.png', fullPage: true })
+  await page.screenshot({ path: test.info().outputPath('journey-desktop.png'), fullPage: true })
 })

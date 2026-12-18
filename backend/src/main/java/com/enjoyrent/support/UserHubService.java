@@ -19,25 +19,25 @@ public class UserHubService {
     /** 当前账号的未读通知数与未读会话数，消息按会话去重。 */
     public record Unread(long notifications,long messages) { }
     /** 分页读取本人仍公开的房源收藏，列表与总数使用相同公开条件。 */
-    @Transactional(readOnly=true)
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public PageResult<View> favorites(BusinessActor actor,int page,int size){
-        PageResult.validate(page,size);
-        String from=" FROM property_post_favorite f JOIN rental_property r ON r.id=f.property_id WHERE f.user_id=? AND r.status='APPROVED' AND r.published=TRUE";
-        return new PageResult<>(db.list("SELECT r.id"+from+" ORDER BY f.created_at DESC,r.id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size)
-                .stream().map(row->properties.publicDetail(row.number("id"))).toList(),page,size,db.count("SELECT COUNT(*)"+from,actor.userId()));
+        return properties.favorites(actor,page,size);
     }
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.context.ApplicationEventPublisher events;
     @org.springframework.beans.factory.annotation.Autowired(required=false)
     private com.enjoyrent.support.event.ChatEvents chatEvents;
 
+    /** 默认统计本人在个人身份下的未读通知数和未读会话数。 */
     @Transactional(readOnly=true)
     public Unread unread(BusinessActor actor) { return unread(actor,ChatScope.PERSONAL); }
 
+    /** 根据会话身份选择房东或租客通知范围，查询相应的未读数。 */
     @Transactional(readOnly=true)
     public Unread unread(BusinessActor actor,ChatScope scope) {
         return unread(actor,scope,scope==ChatScope.OWNER?"OWNER":"TENANT");
     }
+    /** 分别统计指定范围内的未读通知和当前身份参与的未读会话。启用分布式聊天后，工作台通知按接收角色单独计数。 */
     @Transactional(readOnly=true)
     public Unread unread(BusinessActor actor,ChatScope scope,String audience) {
         scope.authorize(actor);
@@ -54,11 +54,14 @@ public class UserHubService {
                         ChatAccess.unread(chatEvents!=null)+") AND "+ChatAccess.MEMBER,
                         me,me,scope.name(),me,scope.name()));
     }
+    /** 以个人身份将当前会话标记为已读。 */
     public void readConversation(long id,BusinessActor actor) { readConversation(id,actor,ChatScope.PERSONAL); }
 
+    /** 以指定身份将当前会话标记为已读，不指定截止消息。 */
     public void readConversation(long id,BusinessActor actor,ChatScope scope) {
         readConversation(id,actor,scope,null);
     }
+    /** 锁定会话并校验截止消息归属。启用分布式聊天后按截止编号推进已读位置，只有已读位置或通知状态发生变化才发布事件。 */
     public void readConversation(long id,BusinessActor actor,ChatScope scope,Long throughMessageId) {
         long target=ChatAccess.member(db,id,actor,scope,true).number("id");
         if (throughMessageId!=null && db.count("SELECT COUNT(*) FROM consultation_message WHERE conversation_id=? AND id=?",target,throughMessageId)!=1)

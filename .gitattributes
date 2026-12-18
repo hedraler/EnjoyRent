@@ -1,0 +1,5 @@
+infra/redis-sentinel/*.sh text eol=lf
+infra/scripts/Test-SentinelTopology.py text eol=lf
+infra/scripts/*.ps1 text eol=crlf
+infra/rocketmq/*.conf text eol=lf
+infra/*.yml text eol=lf

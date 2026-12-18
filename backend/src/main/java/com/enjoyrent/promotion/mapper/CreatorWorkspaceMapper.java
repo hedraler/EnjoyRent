@@ -9,7 +9,7 @@ import java.util.List;
 @Mapper
 public interface CreatorWorkspaceMapper {
     String CONTENT_FILTER = """
-            FROM community_post p WHERE p.author_user_id=#{userId} AND p.status='PUBLIC'
+            WHERE p.author_user_id=#{userId} AND p.status='PUBLIC'
             <if test="kind == 'normal'">AND p.cooperation_id IS NULL</if>
             <if test="kind == 'promotion'">AND p.cooperation_id IS NOT NULL</if>
             """;
@@ -29,18 +29,11 @@ public interface CreatorWorkspaceMapper {
     CreatorOverviewRecord stats(@Param("userId") long userId,@Param("projected") boolean projected);
 
     /** 按已校验类型分页读取本人最近发布的帖子和实时互动数。 */
-    @Select("<script>SELECT p.id,"
-            + "(SELECT COUNT(*) FROM community_post_like l WHERE l.post_id=p.id) like_count,"
-            + "(SELECT COUNT(*) FROM post_favorite f WHERE f.post_id=p.id) favorite_count,"
-            + "(SELECT COUNT(*) FROM community_post_comment c WHERE c.post_id=p.id AND c.deleted=FALSE) comment_count "
+    @Select("<script>SELECT " + CommunityPostMapper.CREATOR_FIELDS + CommunityPostMapper.PAGE_FROM
             + CONTENT_FILTER + " ORDER BY p.id DESC LIMIT #{size} OFFSET #{offset}</script>")
     List<CreatorContentRecord> posts(
             @Param("userId") long userId,
             @Param("kind") String kind,
             @Param("size") int size,
             @Param("offset") int offset);
-
-    /** 与类型列表共用完全相同的身份和公开条件进行计数。 */
-    @Select("<script>SELECT COUNT(*) " + CONTENT_FILTER + "</script>")
-    long count(@Param("userId") long userId, @Param("kind") String kind);
 }

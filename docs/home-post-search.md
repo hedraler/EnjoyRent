@@ -154,10 +154,10 @@
 
 ## 复验
 
-后端使用 JDK 21、MySQL 8.4 测试实例和仅供测试用的建库权限。`HomePostSearchHttpIT` 默认连接本机 13306，创建并清理随机库。使用 `-Dtest.mysql.host`、`-Dtest.mysql.port` 可指定测试实例。当前基准输出 `HOME_ENV`、`HOME_DDL`、`HOME_PLAN` 和 `HOME_COMPARE`，另保存逐请求样本及实际执行计划。上文的初版数字来自旧基准。
+按[运行手册](runbook.md#验证和演示)准备 JDK 21 和 MySQL 8.4 隔离测试环境。`HomePostSearchHttpIT` 默认连接本机 13306，以专用测试账号创建并清理随机库。测试夹具只接受 `127.0.0.1` 或 `localhost`。如更改本机端口，可使用 `-Dtest.mysql.port` 指定。当前基准输出 `HOME_ENV`、`HOME_DDL`、`HOME_PLAN` 和 `HOME_COMPARE`，另保存逐请求样本及实际执行计划。上文的初版数字来自旧基准。
 
-```sh
-mvn -f backend/pom.xml "-Dtest=HomeSearchTermsTest,HomePostSearchHttpIT" test
+```powershell
+mvn.cmd -f backend/pom.xml '-Dtest=HomeSearchTermsTest,HomePostSearchHttpIT' test
 ```
 
 用户端在 `frontend-user` 下运行 `npm run build`、`npm test`，再运行 `npm run test:e2e -- home-search.spec.ts`。管理端在 `frontend-admin` 下运行 `npm run build` 和 `npm run test:e2e -- admin.spec.ts`。两个 Playwright 项目使用本地构建和模拟业务接口，数据库集成测试另行使用真实 HTTP 和 MySQL。

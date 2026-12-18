@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import ChatContactButton from "../components/ChatContactButton.vue"
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { post } from '../api'
-import { localTime } from '../types'
 import {
   useCreatorQuery,
   currency,
@@ -14,7 +11,7 @@ import {
   type ManagedCooperation,
 } from '../creator-management'
 import CreatorPager from '../components/CreatorPager.vue'
-import CreatorDrawer from '../components/CreatorDrawer.vue'
+import CreatorCooperationDetail from '../components/CreatorCooperationDetail.vue'
 import CreatorPropertyCell from '../components/CreatorPropertyCell.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 const route = useRoute(),
@@ -34,49 +31,23 @@ const tabs = [
   { id: 'ended', label: '已结束' },
 ]
 const selected = ref<ManagedCooperation | null>(null),
-  notice = ref(''),
-  actionError = ref(''),
-  busy = ref(false),
-  confirmingRevoke = ref(false)
-let alive = true
-function openDetail(item: ManagedCooperation) {
-  selected.value = item
-  actionError.value = ''
-  confirmingRevoke.value = false
-}
-async function revoke() {
-  if (!selected.value || busy.value) return
-  busy.value = true
-  actionError.value = ''
-  try {
-    await post(`/api/cooperations/${selected.value.cooperation.id}/revoke`, {
-      version: selected.value.cooperation.version,
-      reason: '创作者撤销本次合作授权，停止新推广',
-    })
-    if (!alive) return
-    selected.value = null
-    notice.value = '合作已撤销，历史内容与收益记录保留'
-    await load()
-  } catch (e) {
-    if (alive) actionError.value = (e as Error).message
-  } finally {
-    busy.value = false
-  }
+  notice = ref('')
+function revoked() {
+  selected.value = null
+  notice.value = '合作已撤销，历史内容与收益记录保留'
+  void load()
 }
 function expiring(item: ManagedCooperation) {
   const delta = new Date(item.cooperation.expiresAt).getTime() - Date.now()
   return item.cooperation.status === 'ACTIVE' && delta > 0 && delta <= 3 * 86400000
 }
-onBeforeUnmount(() => {
-  alive = false
-})
 </script>
 <template>
   <section class="cm-page" aria-label="合作房源">
     <header class="cw-page-heading">
       <div>
         <h1>合作房源</h1>
-        <p>管理合作申请与已授权房源，让每一次推荐都有清晰约定。</p>
+        <p>核对报价、授权期限和每笔合作的实得金额。</p>
       </div>
       <RouterLink class="cm-button primary" to="/creator/discover">
         <OutlineIcon name="search" :size="16" />寻找合作
@@ -130,7 +101,7 @@ onBeforeUnmount(() => {
           <tbody>
             <tr v-for="item in data?.cooperations.items" :key="item.cooperation.id">
               <td><CreatorPropertyCell :property="item.property" /></td>
-              <td>
+              <td data-label="合作状态">
                 <span class="cm-status" :class="statusTone(item.cooperation.status)">{{
                   statusLabel(item.cooperation.status)
                 }}</span
@@ -138,9 +109,9 @@ onBeforeUnmount(() => {
                   >房源暂不可推广</span
                 >
               </td>
-              <td class="cm-right cm-amount">¥{{ currency(item.cooperation.arrivalNetFen) }}</td>
-              <td class="cm-right cm-amount">¥{{ currency(item.cooperation.dealNetFen) }}</td>
-              <td class="cm-date">
+              <td data-label="到场实得" class="cm-right cm-amount">¥{{ currency(item.cooperation.arrivalNetFen) }}</td>
+              <td data-label="独立成交实得" class="cm-right cm-amount">¥{{ currency(item.cooperation.dealNetFen) }}</td>
+              <td data-label="授权截止" class="cm-date">
                 {{ dateOnly(item.cooperation.expiresAt) }}<br /><span
                   v-if="expiring(item)"
                   class="cm-expiring"
@@ -154,7 +125,7 @@ onBeforeUnmount(() => {
                     class="cm-button soft small"
                     :to="`/creator/publish?cooperationId=${item.cooperation.id}`"
                     >发布推广帖</RouterLink
-                  ><button class="cm-text-link" @click="openDetail(item)">
+                  ><button class="cm-text-link" @click="selected = item">
                     {{ item.cooperation.status === 'PENDING' ? '查看报价' : '查看详情'
                     }}<OutlineIcon name="next" :size="14" />
                   </button>
@@ -173,56 +144,6 @@ onBeforeUnmount(() => {
       <OutlineIcon name="help" :size="14" />实得金额已扣除 0.6%
       服务费；到场与独立成交奖励分别计算。金额为模拟资金。
     </p>
-    <CreatorDrawer
-      :open="!!selected"
-      title="合作详情"
-      :subtitle="
-        selected ? `合作 #${selected.cooperation.id} · ${statusLabel(selected.cooperation.status)}` : ''
-      "
-      :busy="busy"
-      @close="selected = null"
-      ><template v-if="selected"
-        ><div class="cm-selected-property"><CreatorPropertyCell :property="selected.property" /></div>
-        <h3 class="cm-detail-heading">奖励与服务费</h3>
-        <div v-for="kind in ['arrival', 'deal'] as const" :key="kind" class="cm-estimate">
-          <h3>{{ kind === 'arrival' ? '到场奖励' : '独立成交奖励' }}</h3>
-          <div class="cm-detail-pair">
-            <span>奖励总额</span><strong>¥{{ currency(selected.cooperation[`${kind}Fen`]) }}</strong>
-          </div>
-          <div class="cm-detail-pair">
-            <span>服务费</span><strong>−¥{{ currency(selected.cooperation[`${kind}FeeFen`]) }}</strong>
-          </div>
-          <div class="cm-detail-pair net">
-            <span>实得金额</span><strong>¥{{ currency(selected.cooperation[`${kind}NetFen`]) }}</strong>
-          </div>
-        </div>
-        <div class="cm-detail-pair">
-          <span>授权截止</span><strong>{{ localTime(selected.cooperation.expiresAt) }}</strong>
-        </div>
-        <ChatContactButton type="COOPERATION" :id="selected.cooperation.id" label="联系房东"/>
-        <p v-if="selected.cooperation.reason" class="cm-body-copy">{{ selected.cooperation.reason }}</p>
-        <p v-if="selected.cooperation.status === 'PENDING'" class="cm-drawer-note">
-          报价已提交，等待房东确认。当前不能发布关联此合作的推广帖。
-        </p>
-        <p v-if="confirmingRevoke" class="cm-drawer-note">
-          确认撤销本次合作？撤销后不能再产生新推广，历史内容与奖励记录保留。
-        </p>
-        <p v-if="actionError" class="cw-error" role="alert">{{ actionError }}</p></template
-      ><template #footer
-        ><button
-          v-if="selected && ['ACTIVE', 'PENDING'].includes(selected.cooperation.status)"
-          class="cm-button"
-          :disabled="busy"
-          @click="confirmingRevoke ? revoke() : (confirmingRevoke = true)"
-        >
-          {{ busy ? '处理中…' : confirmingRevoke ? '确认撤销合作' : '撤销合作' }}</button
-        ><RouterLink
-          v-if="selected?.publishable && !confirmingRevoke"
-          class="cm-button primary"
-          :to="`/creator/publish?cooperationId=${selected.cooperation.id}`"
-          >发布推广帖</RouterLink
-        ><button v-else class="cm-button" :disabled="busy" @click="selected = null">关闭</button></template
-      ></CreatorDrawer
-    >
+    <CreatorCooperationDetail :selected="selected" @close="selected = null" @revoked="revoked" />
   </section>
 </template>

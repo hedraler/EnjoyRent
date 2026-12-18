@@ -36,6 +36,7 @@ import static org.awaitility.Awaitility.await;
 
 /** 实际 Broker 和随机 MySQL 库。只启动交易组，数据库补查由测试控制并发时刻。 */
 class WorkflowDeadlineIT {
+    /** 验证意向和奖励的到期任务与业务事务同步写入，并让定时消息、重复投递和数据库补查并发处理同一笔预留，核对只结算一次。 */
     @Test void committedDeadlinesAndRepeatedChecks() throws Exception {
         try (var broker = new IsolatedPropertyTopic("DELAY", "workflow", "consumer");
              var context = new AnnotationConfigApplicationContext()) {
@@ -131,23 +132,26 @@ class WorkflowDeadlineIT {
             assertThat(receive(route,json,intentKey,"INTENT_DUE")).isTrue();
             assertThat(leases.detail(intent.id(),owner).status()).isEqualTo("DISPUTED");
 
-            rewards.dispute(initial.id(),"到场事实待核实",owner);
+            rewards.dispute(initial.id(), new Action(initial.version(), "到场事实待核实"), owner);
             assertThat(receive(route,json,oldKey,"REWARD_DUE")).isTrue();
-            rewards.review(initial.id(),true,"独立审核重新给予异议期",admin);
+            var firstDispute = rewards.ownerDetail(initial.id(), owner);
+            rewards.review(initial.id(), new Decision(firstDispute.version(), true, "独立审核重新给予异议期"), admin);
             var reset = rewards.list(owner,1,10).items().getFirst();
             assertThat(reset.eligibleAt()).isAfter(initial.eligibleAt());
             assertThat(Duration.between(Instant.now(),reset.eligibleAt()).toSeconds()).isBetween(172785L,172800L);
             assertThat(receive(route,json,oldKey,"REWARD_DUE")).isTrue();
             assertThat(receive(route,json,key("REWARD_DUE",reset.id(),reset.eligibleAt()),"REWARD_DUE")).isFalse();
 
-            rewards.dispute(reset.id(),"再次复核到期时间",owner);
+            rewards.dispute(reset.id(), new Action(reset.version(), "再次复核到期时间"), owner);
             // 在本轮独立库压缩一次重排期限。正式复核方法读取落库时间并随事务写出该时间。
             jdbc.execute("""
                     CREATE TRIGGER fixture_due BEFORE UPDATE ON reward_claim FOR EACH ROW
                     SET NEW.eligible_at=IF(OLD.status='DISPUTED' AND NEW.status='WAITING',
                        UTC_TIMESTAMP(3)+INTERVAL 4 SECOND,NEW.eligible_at)
                     """);
-            rewards.review(initial.id(),true,"第二次核实条件成立",admin);
+            var secondDispute = rewards.ownerDetail(reset.id(), owner);
+            assertThat(secondDispute.version()).isGreaterThan(firstDispute.version());
+            rewards.review(initial.id(), new Decision(secondDispute.version(), true, "第二次核实条件成立"), admin);
             var accelerated = rewards.list(owner,1,10).items().getFirst();
             String dueKey = key("REWARD_DUE",initial.id(),accelerated.eligibleAt());
             race.key.set(dueKey);
@@ -181,6 +185,7 @@ class WorkflowDeadlineIT {
         }
     }
 
+    /** 分别创建未付和已付预约，向真实 Broker 重发超时消息，检查仅释放一次未付款预留且已付款流水不变。 */
     private void realPaymentTimeout(BookingService bookings, AnnotationConfigApplicationContext context, BusinessStore db,
                                     BusinessActor owner,long unit,long post,TransactionTemplate tx) throws Exception {
         var lateTenant = actor(tx,db,"TENANT");
@@ -204,16 +209,20 @@ class WorkflowDeadlineIT {
         System.out.println("BOOKING_V3 duplicateTimeoutRelease=1 paidDepositRows=1");
     }
 
+    /** 用任务类型、业务编号和毫秒截止时间构造事件键，区分重排前后的到期任务。 */
     private static String key(String type,long id,Instant time) { return type + ":" + id + ":" + time.toEpochMilli(); }
+    /** 按发件箱引用格式将指定事件交给实际订阅处理器，返回本次消费是否应当确认。 */
     private static boolean receive(RocketSubscription route,ObjectMapper json,String key,String type) {
         return route.handler().receive(key,json.writeValueAsBytes(new DomainOutbox.Reference(key,type,1)));
     }
 
+    /** 控制真实到期消费者首次处理目标消息的时机，便于与补查和重复消息同时竞争。分别记录消息到达和处理成功。 */
     private static final class BrokerRace implements BeanPostProcessor {
         final AtomicReference<String> key = new AtomicReference<>();
         final AtomicBoolean firstDelivery = new AtomicBoolean();
         final CountDownLatch brokerDelivery = new CountDownLatch(1), go = new CountDownLatch(1), brokerAck = new CountDownLatch(1);
 
+        /** 只包装工作流到期订阅，首条匹配的消息等待测试放行，其他消息直接交给原处理器。 */
         @Override public Object postProcessAfterInitialization(Object bean,String name) {
             if (!"workflowDeadlineSubscription".equals(name)) return bean;
             var route = (RocketSubscription) bean;
@@ -232,6 +241,7 @@ class WorkflowDeadlineIT {
             });
         }
     }
+    /** 在独立事务中创建指定角色的测试账号，返回与持久化角色一致的业务身份。 */
     private static BusinessActor actor(TransactionTemplate tx, BusinessStore db,String role) {
         return tx.execute(t -> {
             long id=db.insert("INSERT INTO app_user(username,password_hash) VALUES(?,'fixture')", "due_"+UUID.randomUUID().toString().substring(0,12));
@@ -240,6 +250,7 @@ class WorkflowDeadlineIT {
         });
     }
 
+    /** 为提交人在隔离库创建可用的私有租赁凭证记录，供双方分别确认意向。 */
     private static long proof(TransactionTemplate tx,BusinessStore db,BusinessActor actor) {
         return tx.execute(t -> db.insert("""
                 INSERT INTO file_object(uploader_user_id,storage_key,original_filename,media_type,size_bytes,visibility,purpose,status,sha256)

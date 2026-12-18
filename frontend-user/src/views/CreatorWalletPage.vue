@@ -173,13 +173,13 @@ onBeforeUnmount(() => sequence++)
                   </div>
                 </div>
               </td>
-              <td>
+              <td data-label="关联业务" class="cm-related">
                 <p class="cm-cell-title" :title="business(item)">{{ business(item) }}</p>
                 <span class="cm-cell-sub">{{
                   item.kind === 'REVERSAL' ? '独立冲正 · 原记录保留' : item.note
                 }}</span>
               </td>
-              <td
+              <td data-label="可用变动（元）"
                 class="cm-right cm-amount"
                 :class="
                   delta(item, 'AVAILABLE') > 0
@@ -191,7 +191,7 @@ onBeforeUnmount(() => sequence++)
               >
                 {{ signed(delta(item, 'AVAILABLE')) }}
               </td>
-              <td
+              <td data-label="冻结变动（元）"
                 class="cm-right cm-amount"
                 :class="
                   delta(item, 'FROZEN') > 0 ? 'cm-green' : delta(item, 'FROZEN') < 0 ? 'cm-red' : 'cm-muted'
@@ -199,8 +199,8 @@ onBeforeUnmount(() => sequence++)
               >
                 {{ signed(delta(item, 'FROZEN')) }}
               </td>
-              <td class="cm-right cm-amount">¥{{ currency(item.availableAfter) }}</td>
-              <td class="cm-date">
+              <td data-label="操作后可用" class="cm-right cm-amount">¥{{ currency(item.availableAfter) }}</td>
+              <td data-label="发生时间" class="cm-date">
                 {{ dateOnly(item.createdAt) }}<span class="cm-cell-sub">{{ clockOnly(item.createdAt) }}</span>
               </td>
               <td class="cm-right">
@@ -225,15 +225,15 @@ onBeforeUnmount(() => sequence++)
           <tbody>
             <tr v-for="item in reservations" :key="item.id">
               <td>{{ purposeName[item.purpose] }}</td>
-              <td>{{ item.businessKey }}</td>
-              <td class="cm-right cm-amount">¥{{ currency(item.amountFen) }}</td>
-              <td>
+              <td data-label="业务编号">{{ item.businessKey }}</td>
+              <td data-label="预留金额" class="cm-right cm-amount">¥{{ currency(item.amountFen) }}</td>
+              <td data-label="状态">
                 <span class="cm-status" :class="item.status === 'RESERVED' ? 'amber' : 'gray'">{{
                   item.status === 'RESERVED' ? '预留中' : item.status === 'SETTLED' ? '已结算' : '已释放'
                 }}</span>
               </td>
-              <td class="cm-date">{{ localTime(item.createdAt) }}</td>
-              <td>
+              <td data-label="创建时间" class="cm-date">{{ localTime(item.createdAt) }}</td>
+              <td data-label="关联流水">
                 <span class="cm-cell-sub">预留 #{{ item.reserveTransactionId }}</span
                 ><span v-if="item.releaseTransactionId" class="cm-cell-sub"
                   >释放 #{{ item.releaseTransactionId }}</span

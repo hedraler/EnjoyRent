@@ -32,10 +32,17 @@ public class BusinessNoticeService {
     @org.springframework.beans.factory.annotation.Value("${app.phase4.enabled:false}")
     private boolean snapshots;
     private static final String SNAPSHOT_FROM = " FROM business_notice_entry n WHERE n.user_id=? ";
-    private static final String SNAPSHOT_COLUMNS = "SELECT n.notice_id id,n.subject_type,n.created_at,n.read_at,n.display_title,n.display_intro,n.audience";
+    private static final String SNAPSHOT_COLUMNS = "SELECT n.notice_id id,n.subject_type,n.subject_id,n.created_at,n.read_at,n.display_title,n.display_intro,n.audience";
 
     /** 两行通知单元。工作台提醒省略交易类型、房源和业务编号。 */
-    public record Notice(long id, String title, String intro, String kind, String workspace, Instant createdAt, Instant readAt) {}
+    public record Notice(long id, String title, String intro, String kind, String workspace, Instant createdAt,
+                         Instant readAt, @com.fasterxml.jackson.annotation.JsonInclude(
+                                 com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) Long caseId) {
+        /** 创建不关联工单的普通通知或工作台提醒，省略工单编号。 */
+        public Notice(long id,String title,String intro,String kind,String workspace,Instant createdAt,Instant readAt) {
+            this(id,title,intro,kind,workspace,createdAt,readAt,null);
+        }
+    }
     /** 当前筛选的分页结果及完整收件箱的未读总数。 */
     public record Inbox(List<Notice> items, int page, int size, long total, long unreadTotal) {}
     /** 工作台通知保留原业务引用，用于房东打开对应报价、预约或合同。 */
@@ -58,14 +65,17 @@ public class BusinessNoticeService {
          LEFT JOIN booking b ON b.id=CASE WHEN n.subject_type='BOOKING' THEN n.subject_id ELSE i.booking_id END
          LEFT JOIN cooperation co ON n.subject_type='COOPERATION' AND co.id=n.subject_id
          LEFT JOIN reward_claim rw ON n.subject_type='REWARD' AND rw.id=n.subject_id
+         LEFT JOIN support_case sc ON n.subject_type='CASE' AND sc.id=n.subject_id
+                AND sc.reporter_user_id=n.user_id AND sc.status='CLOSED'
         """;
     private static final String SCOPE = """
          WHERE n.user_id=? AND (n.user_id IN (b.tenant_user_id,b.owner_user_id)
-            OR n.user_id IN (co.owner_user_id,co.creator_user_id) OR n.user_id IN (rw.owner_user_id,rw.creator_user_id))
+            OR n.user_id IN (co.owner_user_id,co.creator_user_id) OR n.user_id IN (rw.owner_user_id,rw.creator_user_id)
+            OR sc.id IS NOT NULL)
         """;
     private static final String COLUMNS = """
-        SELECT n.id,n.title,n.subject_type,n.created_at,n.read_at,e.action,
-            CASE WHEN n.user_id=b.tenant_user_id THEN 'TENANT'
+        SELECT n.id,n.title,n.subject_type,n.subject_id,n.created_at,n.read_at,e.action,
+            CASE WHEN sc.id IS NOT NULL OR n.user_id=b.tenant_user_id THEN 'TENANT'
                  WHEN n.user_id IN (co.creator_user_id,rw.creator_user_id) THEN 'CREATOR'
                  ELSE 'OWNER' END AS audience,
             CASE WHEN n.user_id=b.tenant_user_id THEN JSON_UNQUOTE(JSON_EXTRACT(b.property_snapshot_json,'$.input.title')) END AS home_title
@@ -151,12 +161,15 @@ public class BusinessNoticeService {
                 input.path("community").asText(""), photo, row.text("owner_name"));
     }
 
+    /** 按创建时间和原通知编号倒序分页，快照表和原通知表沿用同一排列规则。 */
     private String pageOrder() {
         return " ORDER BY n.created_at DESC,"+(snapshots ? "n.notice_id" : "n.id")+" DESC LIMIT ? OFFSET ?";
     }
 
+    /** 将收件箱快照转换为通知摘要。工单保留本人查看入口，房东与创作者收到前往对应工作台的提示。 */
     private Notice snapshot(Row row) {
         if (row==null) throw missing();
+        if ("CASE".equals(row.text("subject_type"))) return caseNotice(row);
         String workspace=switch(row.text("audience")) {
             case "OWNER","OWNER_HINT" -> "房东工作台";
             case "CREATOR" -> "创作者工作台";
@@ -166,8 +179,15 @@ public class BusinessNoticeService {
                 workspace==null?row.text("subject_type"):"WORKSPACE",workspace,row.time("created_at"),row.time("read_at"));
     }
 
+    /** 只携带工单编号，具体内容由本人专用接口复核提交人后读取。 */
+    private Notice caseNotice(Row row) {
+        return new Notice(row.number("id"),"举报与申诉已有处理结论","查看处理结果和原提交记录",
+                "CASE",null,row.time("created_at"),row.time("read_at"),row.number("subject_id"));
+    }
+
     /** 按业务参与身份生成旧版列表文案。 */
     private Notice summary(Row row) {
+        if ("CASE".equals(row.text("subject_type"))) return caseNotice(row);
         String audience = row.text("audience");
         String workspace = switch (audience) { case "OWNER" -> "房东工作台"; case "CREATOR" -> "创作者工作台"; default -> null; };
         if (workspace != null) {
@@ -187,6 +207,10 @@ public class BusinessNoticeService {
         String kind = row.text("subject_type");
         String event = kind + "/" + row.text("action");
         return switch (event) {
+            case "BOOKING/RESCHEDULE_REQUEST" -> new Copy("有新的看房改约提议","改约提议","请打开预约确认或拒绝提议。双方同意前仍按原时间看房，原付款期限不变。");
+            case "BOOKING/RESCHEDULE_ACCEPTED" -> new Copy("看房改约已确认","改约结果","双方已同意新时间，请按预约记录中的时间看房。原付款期限不变。");
+            case "BOOKING/RESCHEDULE_REJECTED" -> new Copy("看房改约未通过","改约结果","原看房时间和付款安排保持不变。");
+            case "BOOKING/RESCHEDULE_WITHDRAWN" -> new Copy("看房改约提议已撤回","改约结果","原看房时间和付款安排保持不变。");
             case "BOOKING/ACCEPT" -> new Copy("看房预约已确认", "预约成功提示", "房东已确认您的看房时间。请在确认后的 15 分钟内支付预约款，以保留本次看房安排。");
             case "BOOKING/PAYMENT_TIMEOUT" -> new Copy("看房预约已超时关闭", "预约关闭提示", "本次预约在付款截止前未收到预约款，现已关闭。");
             case "BOOKING/CANCEL" -> new Copy("看房预约已取消", "预约取消提示", "本次看房预约已取消。预约款的支付及退款情况可在预约记录中核对。");

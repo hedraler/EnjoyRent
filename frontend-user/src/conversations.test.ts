@@ -69,7 +69,9 @@ beforeEach(() => {
   auth.save.mockReset()
   FakeSocket.instances = []
   vi.stubGlobal('WebSocket', FakeSocket)
-  vi.stubGlobal('window', { location: { href: 'http://127.0.0.1:5173/service?tab=conversations' } })
+  vi.stubGlobal('window', Object.assign(new EventTarget(), {
+    location: { href: 'http://127.0.0.1:5173/service?tab=conversations' },
+  }))
   callbacks = { state: vi.fn(), ready: vi.fn(), event: vi.fn(), error: vi.fn() }
   client = new ConversationSocket(callbacks)
 })
@@ -193,5 +195,101 @@ describe('原生WebSocket咨询连接', () => {
     await pending
     await vi.advanceTimersByTimeAsync(60000)
     expect(FakeSocket.instances).toHaveLength(1)
+  })
+
+  it('整页跳转先发送正常关闭帧，导航取消后自动恢复', async () => {
+    const socket = connected()
+    const close = vi.spyOn(socket, 'close')
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(close).toHaveBeenCalledWith(1000, 'PAGE_CLOSED')
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    const resumed = FakeSocket.instances[1]
+    resumed.open()
+    resumed.receive('AUTHENTICATED')
+    expect(callbacks.ready).toHaveBeenCalledTimes(2)
+    expect(resumed.readyState).toBe(FakeSocket.OPEN)
+  })
+
+  it('离开时的延迟恢复不会在已隐藏或已卸载的页面重连', async () => {
+    const socket = connected()
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(socket.readyState).toBe(3)
+    window.dispatchEvent(new Event('pagehide'))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    window.dispatchEvent(new Event('pageshow'))
+    expect(FakeSocket.instances).toHaveLength(2)
+    window.dispatchEvent(new Event('beforeunload'))
+    client.stop()
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(FakeSocket.instances).toHaveLength(2)
+  })
+
+  it('有消息等待确认或导航已取消时，不提前断开正常会话', async () => {
+    const socket = connected()
+    const cancelled = new Event('beforeunload', { cancelable: true })
+    cancelled.preventDefault()
+    window.dispatchEvent(cancelled)
+    expect(socket.readyState).toBe(FakeSocket.OPEN)
+    const pending = client.sendMessage(8, '你好', 'pending')
+    window.dispatchEvent(new Event('beforeunload'))
+    expect(socket.readyState).toBe(FakeSocket.OPEN)
+    socket.receive('MESSAGE_ACK', { requestId: 'pending', conversationId: 8, message: saved })
+    await expect(pending).resolves.toEqual(saved)
+    expect(FakeSocket.instances).toHaveLength(1)
+  })
+
+  it('整页离开时主动关闭连接，返回时只恢复一次原工作台', async () => {
+    client = new ConversationSocket(callbacks, 'OWNER')
+    const first = connected()
+    const close = vi.spyOn(first, 'close')
+    const pending = expect(client.sendMessage(8, '未确认的留言', 'pending')).rejects.toThrow('连接已关闭')
+    window.dispatchEvent(new Event('pagehide'))
+    expect(close).toHaveBeenCalledWith(1000, 'PAGE_CLOSED')
+    await pending
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    window.dispatchEvent(new Event('pageshow'))
+    window.dispatchEvent(new Event('pageshow'))
+    expect(FakeSocket.instances).toHaveLength(2)
+    const second = FakeSocket.instances[1]
+    second.open()
+    second.receive('AUTHENTICATED')
+    expect(second.sent).toEqual([{ type: 'AUTH', accessToken: 'access-old', workspace: 'OWNER' }])
+    expect(callbacks.ready).toHaveBeenCalledTimes(2)
+  })
+
+  it('恢复页面时只允许原用户重连，卸载后不会被浏览器事件唤醒', async () => {
+    const first = connected()
+    window.dispatchEvent(new Event('pagehide'))
+    auth.tokens = { accessToken: 'other-user', user: { id: 86 } }
+    window.dispatchEvent(new Event('pageshow'))
+    expect(first.readyState).toBe(3)
+    expect(FakeSocket.instances).toHaveLength(1)
+    client.stop()
+    window.dispatchEvent(new Event('pagehide'))
+    window.dispatchEvent(new Event('pageshow'))
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(FakeSocket.instances).toHaveLength(1)
+    expect(auth.save).not.toHaveBeenCalled()
+  })
+
+  it('旧页面的刷新请求迟到不能再次创建连接或关闭已经恢复的连接', async () => {
+    let finish!: () => void
+    auth.refresh.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve }))
+    connected().close(4001)
+    window.dispatchEvent(new Event('pagehide'))
+    auth.tokens = { accessToken: 'access-new', user: { id: 42 } }
+    window.dispatchEvent(new Event('pageshow'))
+    expect(FakeSocket.instances).toHaveLength(2)
+    const restored = FakeSocket.instances[1]
+    restored.open()
+    restored.receive('AUTHENTICATED')
+    finish()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(FakeSocket.instances).toHaveLength(2)
+    expect(restored.readyState).toBe(FakeSocket.OPEN)
+    expect(restored.sent[0]).toMatchObject({ type: 'AUTH', accessToken: 'access-new' })
   })
 })

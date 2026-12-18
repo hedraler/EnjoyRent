@@ -22,4 +22,6 @@ public class HousingApplication {
     private Instant reviewedAt;
     @TableField(insertStrategy = FieldStrategy.NEVER, updateStrategy = FieldStrategy.NEVER) private Instant createdAt;
     private Long rentalPropertyId;
+    /** 仅审核列表联查，禁止写入申请记录。 */
+    @TableField(exist = false) private Boolean reviewBlocked;
 }

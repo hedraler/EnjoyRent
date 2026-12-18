@@ -4,6 +4,8 @@ import com.enjoyrent.common.api.PageResult;
 import com.enjoyrent.common.security.BusinessActor;
 import com.enjoyrent.wallet.dto.WalletContracts.*;
 import com.enjoyrent.wallet.mapper.*;
+import com.enjoyrent.wallet.model.WalletEntry;
+import com.enjoyrent.wallet.model.WalletTransaction;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -33,10 +35,30 @@ public class WalletQueryService {
 
     /** 分页读取本人业务流水及本人分录，不返回系统对手账户。 */
     public PageResult<Transaction> transactions(BusinessActor actor,int page,int size) {
-        PageResult.validate(page,size);var account=accounts.findUser(actor.userId());
+        return transactionsFor(actor.userId(),page,size);
+    }
+
+    /** 校验管理员权限及目标用户是否存在，分页查询该用户的业务流水和账户分录。 */
+    public PageResult<Transaction> auditTransactions(long userId,BusinessActor actor,int page,int size) {
+        actor.require("ADMIN");
+        if(accounts.userExists(userId)!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND,"账号不存在");
+        return transactionsFor(userId,page,size);
+    }
+
+    /** 校验分页参数后按用户查找钱包并查询流水，尚未开通钱包时返回空页。 */
+    private PageResult<Transaction> transactionsFor(long userId,int page,int size) {
+        PageResult.validate(page,size);var account=accounts.findUser(userId);
         if(account==null)return new PageResult<>(List.of(),page,size,0);
-        return new PageResult<>(ledger.list(account.getId(),size,(page-1)*size).stream()
-                .map(transaction->WalletViews.transaction(transaction,ledger.entries(transaction.getId(),account.getId()))).toList(),page,size,ledger.count(account.getId()));
+        return new PageResult<>(transactionsWithEntries(account.getId(),ledger.list(account.getId(),size,(page-1)*size)),
+                page,size,ledger.count(account.getId()));
+    }
+
+    /** 批量读取当前页内属于指定账户的分录，按流水编号分组后按原页顺序组装结果。 */
+    private List<Transaction> transactionsWithEntries(long accountId,List<WalletTransaction> rows) {
+        if (rows.isEmpty()) return List.of();
+        var entries = ledger.pageEntries(accountId, rows.stream().map(WalletTransaction::getId).toList())
+                .stream().collect(java.util.stream.Collectors.groupingBy(WalletEntry::getTransactionId));
+        return rows.stream().map(row -> WalletViews.transaction(row,entries.getOrDefault(row.getId(),List.of()))).toList();
     }
 
     /** 按本人流水号、关联业务或备注搜索，不改变全账户余额。 */
@@ -47,8 +69,8 @@ public class WalletQueryService {
         var account=accounts.findUser(actor.userId());
         if(account==null)return new PageResult<>(List.of(),page,size,0);
         String query=keyword.trim();
-        return new PageResult<>(ledger.search(account.getId(),query,size,(page-1)*size).stream()
-                .map(transaction->WalletViews.transaction(transaction,ledger.entries(transaction.getId(),account.getId()))).toList(),page,size,ledger.searchCount(account.getId(),query));
+        return new PageResult<>(transactionsWithEntries(account.getId(),ledger.search(account.getId(),query,size,(page-1)*size)),
+                page,size,ledger.searchCount(account.getId(),query));
     }
 
     /** 分页读取本人预留与释放记录，仅展示而不提供手工资金变更。 */

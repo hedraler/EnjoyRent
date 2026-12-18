@@ -15,6 +15,7 @@ import PropertyCoupons from '../components/PropertyCoupons.vue'
 import UnitRelatedPosts from '../components/UnitRelatedPosts.vue'
 
 const route = useRoute(), router = useRouter()
+const fromAssistant = window.history.state?.back === '/agent'
 const propertyId = positiveId(route.params.id)
 const unitId = positiveId(route.query.unitId)
 const detail = ref<PublicUnit | null>(null)
@@ -22,6 +23,8 @@ const error = ref(''), busy = ref(true)
 const status = ref<Record<number, string>>({}), statusBusy = ref(true), statusError = ref(false)
 const contactBusy = ref(false), contactError = ref('')
 const failedCovers = ref(new Set<number>())
+const showCoupons = ref(false), showRelated = ref(false)
+const lifetime = new AbortController()
 const room = computed(() => detail.value?.rentalMode === 'ROOM')
 const details = computed(() => detail.value?.unit.details)
 const facilities = computed(() => {
@@ -34,7 +37,10 @@ const facilities = computed(() => {
   ]
 })
 let active = true
-onBeforeUnmount(() => { active = false })
+onBeforeUnmount(() => {
+  active = false
+  lifetime.abort()
+})
 
 function statusName(id: number) {
   if (statusBusy.value) return '查询中'
@@ -46,7 +52,7 @@ async function loadStatus() {
   statusBusy.value = true
   statusError.value = false
   try {
-    const rows = await request<{ unitId: number; status: string }[]>(`/api/properties/${propertyId}/availability`, {}, false)
+    const rows = await request<{ unitId: number; status: string }[]>(`/api/properties/${propertyId}/availability`, { signal: lifetime.signal }, false)
     status.value = Object.fromEntries(rows.map(row => [row.unitId, row.status]))
     statusError.value = !status.value[unitId]
   } catch {
@@ -62,18 +68,22 @@ async function load() {
     if (!propertyId) throw new Error('房源编号无效')
     const base = `/api/properties/${propertyId}`
     if (route.query.unitId === undefined) {
-      const legacy = await request<Property>(base, {}, false)
+      const legacy = await request<Property>(base, { signal: lifetime.signal }, false)
       const first = legacy.units[0]?.id
       if (!first) throw new Error('房源暂无公开出租单元')
       if (active) await router.replace(unitPath(propertyId, first))
       return
     }
     if (!unitId) throw new Error('出租单元编号无效')
-    const item = await request<PublicUnit>(`${base}/units/${unitId}`, {}, false)
+    const item = await request<PublicUnit>(`${base}/units/${unitId}`, { signal: lifetime.signal }, false)
     if (!active) return
     detail.value = item
-    void rememberView('properties', propertyId, account)
-    void loadStatus()
+    // 首屏优先读取出租状态和房东名片。浏览历史本地立即更新，等状态完成后再同步。
+    // 两路请求分别结束后再加载优惠券与关联帖子，避免降级时同页请求争用服务端并发额度。
+    const availability = loadStatus()
+    void Promise.all([availability, rememberView('properties', propertyId, account, availability)]).then(() => {
+      if (active) showCoupons.value = true
+    })
   } catch (e) {
     error.value = (e as Error).message
   } finally { busy.value = false }
@@ -103,7 +113,8 @@ onMounted(() => {
     <header class="unit-mast">
       <nav aria-label="面包屑">
         <RouterLink class="unit-brand" to="/" aria-label="享租客首页"><OutlineIcon name="home" :size="32" />享租客</RouterLink>
-        <RouterLink to="/find">找房</RouterLink>
+        <button v-if="fromAssistant" type="button" class="text-button" @click="router.back()">返回 AI 找房</button>
+        <RouterLink v-else to="/find">找房</RouterLink>
         <OutlineIcon name="next" :size="14" />
         <span aria-current="page">{{ detail ? (room ? '房间详情' : '整租详情') : '出租单元详情' }}</span>
       </nav>
@@ -129,7 +140,7 @@ onMounted(() => {
             <div><dt>{{ room ? '房间面积' : '房屋面积' }}</dt><dd><b>{{ detail.unit.area }}</b> m²</dd></div>
             <div><dt>朝向</dt><dd>{{ details?.orientation || '待补充' }}</dd></div>
           </dl>
-          <UnitLandlord :property-id="propertyId">
+          <UnitLandlord :property-id="propertyId" @settled="showRelated = true">
             <button class="unit-ask" :disabled="contactBusy" @click="contact"><OutlineIcon name="message" :size="20" />{{ contactBusy ? '联系中…' : '咨询房东' }}</button>
           </UnitLandlord>
           <div class="unit-actions">
@@ -143,7 +154,7 @@ onMounted(() => {
           <p v-if="contactError" class="unit-warning" role="alert">{{ contactError }}</p>
         </article>
       </div>
-      <PropertyCoupons :property-id="propertyId" />
+      <PropertyCoupons v-if="showCoupons" :property-id="propertyId" />
       <div class="unit-spec">
         <section>
           <h2>{{ room ? '房间设施' : '屋内设施' }}</h2>
@@ -170,7 +181,7 @@ onMounted(() => {
           </RouterLink>
         </div>
       </section>
-      <UnitRelatedPosts :property-id="detail.propertyId" :unit-id="detail.unit.id" />
+      <UnitRelatedPosts v-if="showRelated" :property-id="detail.propertyId" :unit-id="detail.unit.id" />
     </template>
   </div>
 </template>

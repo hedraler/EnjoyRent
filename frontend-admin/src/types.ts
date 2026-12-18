@@ -24,6 +24,7 @@ export interface ReviewEvent {
   createdAt: string
 }
 export interface HousingApplication {
+  reviewBlocked?: boolean
   id: number
   applicantUserId: number
   identityApplicationId: number | null
@@ -94,6 +95,7 @@ export interface PropertyContent {
   units: Unit[]
 }
 export interface Property extends Omit<PropertyContent, 'address'> {
+  reviewBlocked?: boolean
   updatedAt?: string
   address: string | null
   id: number

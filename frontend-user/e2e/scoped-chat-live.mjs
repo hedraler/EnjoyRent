@@ -249,6 +249,22 @@ try {
   }, a)
   const page = await ctx.newPage()
   const errors = []
+  const httpErrors = []
+  function checkPage(view, account) {
+    view.on('pageerror', (error) => errors.push(error.message))
+    view.on('response', (response) => {
+      if (response.status() < 400) return
+      const request = response.request()
+      httpErrors.push({
+        account,
+        method: request.method(),
+        path: new URL(response.url()).pathname,
+        workspace: request.headers()['x-chat-workspace'],
+        status: response.status(),
+      })
+    })
+  }
+  checkPage(page, 'a')
   const sentFrames = []
   page.on('websocket', (socket) =>
     socket.on('framesent', ({ payload }) => {
@@ -256,11 +272,14 @@ try {
       if (frame.type === 'SEND_MESSAGE') sentFrames.push(frame)
     }),
   )
-  page.on('pageerror', (e) => errors.push(e.message))
-  page.on('response', (r) => {
-    if (r.status() >= 400) console.log('browser HTTP', r.status(), new URL(r.url()).pathname)
-  })
-  await page.goto(base + '/homes/' + f.second.propertyId + '?unitId=' + f.second.unitId)
+  const unitPosts = '/api/properties/' + f.second.propertyId + '/units/' + f.second.unitId + '/posts'
+  const [related] = await Promise.all([
+    page.waitForResponse((r) => new URL(r.url()).pathname === unitPosts && r.request().method() === 'GET'),
+    page.goto(base + '/homes/' + f.second.propertyId + '?unitId=' + f.second.unitId),
+  ])
+  expect(related.status(), unitPosts).toBe(200)
+  expect(await related.json()).toMatchObject({ code: 0, data: { items: expect.any(Array) } })
+  await expect(page.locator('.unit-posts [role=alert]')).toHaveCount(0)
   await page.getByRole('button', { name: '咨询房东' }).click()
   await expect(page).toHaveURL(/\/messages\?conversation=/)
   await expect(page.locator('.messages-connection')).toHaveText('已连接')
@@ -281,7 +300,7 @@ try {
     const latest = (await history(b, 'OWNER', pb)).items[0]
     return {body:latest.body, context:latest.context ?? null}
   }).toEqual({body:'浏览器咨询第二套房', context:null})
-  await page.screenshot({ path: resolve('.local', 'scoped-chat-live.png'), animations: 'disabled' })
+  await page.screenshot({ path: resolve('.local/it-browser', 'scoped-chat-live.png'), animations: 'disabled' })
   await draft.fill('保留这套房的草稿')
   await page.getByRole('link', { name: '查看对方主页' }).click()
   await page.getByRole('button', { name: '私信联系' }).click()
@@ -295,6 +314,9 @@ try {
   await page.goto(base + '/owner/messages?conversation=' + pb)
   await expect(page.locator('.messages-welcome [role=alert]')).toBeVisible()
   await expect(draft).toHaveCount(0)
+  // Only this deliberate cross-workspace link may fail, once and on the correct account.
+  const wrongWorkspace = { account: 'a', method: 'GET', path: chat(pb), workspace: 'OWNER', status: 404 }
+  expect(httpErrors).toEqual([wrongWorkspace])
   await page.goto(base + '/owner/messages?conversation=' + op)
   await expect(page.locator('.messages-bubble').filter({ hasText: other.body })).toBeVisible()
   await expect(draft).toHaveValue('')
@@ -315,6 +337,7 @@ try {
     b,
   )
   const ownerPage = await landlord.newPage()
+  checkPage(ownerPage, 'b')
   await ownerPage.goto(base + '/owner/cooperations?id=' + f.cooperation)
   await ownerPage.getByRole('button', { name: '联系创作者', exact: true }).click()
   await expect(ownerPage).toHaveURL(
@@ -335,6 +358,8 @@ try {
     'Live UI: creator and landlord cooperation buttons opened the same conversation, and share picker distinguished both identities of the same peer.',
   )
   expect(errors).toEqual([])
+  expect(httpErrors).toEqual([wrongWorkspace])
+  console.log('Browser HTTP: unit posts loaded, one intentional wrong-workspace 404, no other errors.')
   console.log(
     'Edge 1440x960: consulted from an actual home, sent plain text without a business object, switched to personal profile chat, restored draft, checked creator/owner deep links and reloaded reverse chat.',
   )

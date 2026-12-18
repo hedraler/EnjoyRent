@@ -12,7 +12,7 @@ const server = await preview({
   preview: { host: '127.0.0.1', port: 0, proxy: { '/api': apiBase, '/ws': { target: apiBase, ws: true } } },
 })
 const base = 'http://127.0.0.1:' + server.httpServer.address().port
-const output = resolve('docs/designs/my-orders-suite/implemented-b')
+const output = resolve('.local/it-browser/orders')
 let browser
 try {
   await mkdir(output, { recursive: true })

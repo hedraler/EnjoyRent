@@ -9,6 +9,7 @@ import com.enjoyrent.promotion.service.PostCommentService;
 import com.enjoyrent.booking.service.*;
 import com.enjoyrent.infrastructure.file.service.FileReferenceValidator;
 import com.enjoyrent.wallet.WalletTestDatabase;
+import com.enjoyrent.wallet.QueryBudget;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
@@ -34,6 +35,7 @@ class PostSharePersistenceIT {
     @Autowired SupportService support;
     @Autowired PostCommentService posts;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactions;
     private BusinessActor sender,author,first,second,outsider;
     private long postId,one,two;
     /** 准备虚构公开帖子及两位有实际聊天记录的收件人。 */
@@ -82,6 +84,7 @@ class PostSharePersistenceIT {
         var hidden=support.messages(one,first,1,20).items().getFirst().sharedPost();assertThat(hidden.available()).isFalse();assertThat(hidden.body()).isNull();assertThat(hidden.authorUsername()).isNull();
         assertThat(shares.share(postId,input,sender)).isEqualTo(sent);status(404,()->shares.share(postId,new Share(List.of(one),"",UUID.randomUUID()),sender));
     }
+    /** 验证从房源会话分享帖子时，卡片和附言均不继承房源入口，重复分享返回原结果。 */
     @Test void sharesAndNotesDoNotBindToConversationEntryPoints() {
         jdbc.update("INSERT INTO conversation_context VALUES(?,'PROPERTY',72)",one);
         var request=new Share(List.of(one),"关于这套房",UUID.randomUUID());
@@ -91,6 +94,28 @@ class PostSharePersistenceIT {
         assertThat(history.get(0).context()).isNull();
         assertThat(history.get(1).context()).isNull();
         assertThat(history.get(1).sharedPost().postId()).isEqualTo(postId);
+    }
+
+    /** 核对分页查询次数与跨节点推送内容，确保摘要截取保留完整表情，作者停用后隐藏卡片详情。 */
+    @Test void messagePageAndCrossNodeDeliveryRespectDisabledAuthorsAndUnicode() {
+        String excerpt="房".repeat(279)+"🏡";
+        jdbc.update("UPDATE community_post SET body=? WHERE id=?",excerpt+"余下内容",postId);
+        var sent=shares.share(postId,new Share(List.of(one),"",UUID.randomUUID()),sender);
+        long cardId=sent.recipients().getFirst().postMessageId();
+        for(int i=0;i<48;i++) seed(one,first);
+        var page=QueryBudget.read(jdbc,transactions,3,()->support.messages(one,first,1,50));
+        assertThat(page.total()).isEqualTo(50);
+        assertThat(page.items()).hasSize(50).extracting(SupportContracts.Message::id).isSortedAccordingTo(Comparator.reverseOrder());
+        var card=page.items().get(48);
+        assertThat(card.id()).isEqualTo(cardId);
+        assertThat(card.sharedPost().body()).isEqualTo(excerpt+"…");
+        assertThat(support.pushEvent("MessageStored",one,cardId,0).message()).isEqualTo(card);
+        jdbc.update("UPDATE app_user SET enabled=FALSE WHERE id=?",author.userId());
+        var hidden=QueryBudget.read(jdbc,transactions,3,()->support.messages(one,sender,1,50)).items().get(48);
+        assertThat(hidden.sharedPost()).isEqualTo(new SupportContracts.SharedPost(postId,false,null,null,null,null,null));
+        assertThat(support.pushEvent("MessageStored",one,cardId,0).message()).isEqualTo(hidden);
+        assertThat(support.pushEvent("MessageStored",two,cardId,0)).isNull();
+        status(404,()->shares.share(postId,new Share(List.of(one),"",UUID.randomUUID()),sender));
     }
 
     /** 帖子点赞为明确设置关系，重复请求不增加计数，当前账号状态相互隔离。 */

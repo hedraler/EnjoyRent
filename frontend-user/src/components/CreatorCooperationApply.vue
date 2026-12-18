@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { ApiError, post, request } from '../api'
 import { toFen } from '../journey'
+import { beijingInput, beijingInstant } from '../business-time'
 import { currency, quoteFee } from '../creator-management'
 import { rentLabel, type DiscoveryProperty } from '../creator-discovery'
 import CreatorDrawer from './CreatorDrawer.vue'
@@ -11,6 +12,7 @@ const props = defineProps<{
   open: boolean
   propertyId: number | null
   initialUnitId?: number
+  strictUnit?: boolean
   includePast: boolean
 }>()
 const emit = defineEmits<{ close: []; submitted: [unitId: number] }>()
@@ -28,7 +30,7 @@ const arrival = ref('20.00'),
   formId = useId()
 let sequence = 0,
   alive = true,
-  previousProperty: number | null = null,
+  previousTarget = '',
   requestId = crypto.randomUUID(),
   lastPayload = ''
 const estimate = computed(() => {
@@ -41,10 +43,7 @@ const estimate = computed(() => {
   }
 })
 const selectedUnit = computed(() => property.value?.units.find((unit) => unit.unitId === unitId.value))
-function futureDate() {
-  const date = new Date(Date.now() + 30 * 86400000)
-  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
-}
+const missingOriginal = '原出租对象目前无法申请，请关闭后重新选择房源，或到合作房源查看已有报价。'
 async function loadProperty() {
   if (!props.propertyId) return
   const run = ++sequence
@@ -58,6 +57,19 @@ async function loadProperty() {
       `/api/creator/discovery/properties/${props.propertyId}?includePast=${props.includePast}`,
     )
     if (!alive || run !== sequence) return
+    if (value.propertyId !== props.propertyId) throw new Error('房源信息已变化，请重新核对')
+    // 旧链接始终指向原单元，不能拿同套住房的其他房间替代它。
+    if (props.strictUnit) {
+      const original = value.units.find((unit) => unit.unitId === props.initialUnitId)
+      if (!original) {
+        unitId.value = 0
+        error.value = missingOriginal
+        return
+      }
+      property.value = { ...value, units: [original] }
+      unitId.value = original.unitId
+      return
+    }
     property.value = value
     const preferred = unitId.value || props.initialUnitId
     unitId.value =
@@ -66,26 +78,27 @@ async function loadProperty() {
     if (alive && run === sequence)
       error.value =
         e instanceof ApiError && e.status === 404
-          ? '此房源暂无可申请对象，可能已出租、下架或已提交合作。请返回刷新房源。'
+          ? props.strictUnit ? missingOriginal : '此房源暂无可申请对象，可能已出租、下架或已提交合作。请返回刷新房源。'
           : (e as Error).message
   } finally {
     if (alive && run === sequence) loading.value = false
   }
 }
 watch(
-  () => [props.open, props.propertyId] as const,
-  ([open, id]) => {
+  () => [props.open, props.propertyId, props.initialUnitId, props.strictUnit] as const,
+  ([open, id, initial, strict]) => {
     if (!open) {
       sequence++
       return
     }
     success.value = false
-    if (id !== previousProperty) {
-      previousProperty = id
+    const target = String(id) + ':' + (strict ? initial : 'choose')
+    if (target !== previousTarget) {
+      previousTarget = target
       unitId.value = props.initialUnitId ?? 0
       arrival.value = '20.00'
       deal.value = '1000.00'
-      expires.value = futureDate()
+      expires.value = beijingInput(Date.now() + 30 * 86400000)
       requestId = crypto.randomUUID()
       lastPayload = ''
     }
@@ -96,19 +109,21 @@ watch(
 
 async function offer() {
   if (busy.value || loading.value || !selectedUnit.value || stale.value) return
+  if (props.strictUnit && unitId.value !== props.initialUnitId) return
   error.value = ''
   try {
     const a = toFen(arrival.value),
       d = toFen(deal.value),
-      expiry = new Date(expires.value).getTime()
+      expiresAt = beijingInstant(expires.value),
+      expiry = Date.parse(expiresAt)
     if (!a && !d) throw new Error('到场与成交奖励不能同时为零')
-    if (!Number.isFinite(expiry) || expiry <= Date.now() || expiry > Date.now() + 366 * 86400000)
+    if (expiry <= Date.now() || expiry > Date.now() + 366 * 86400000)
       throw new Error('授权到期时间须在未来一年内')
     const values = {
       unitId: unitId.value,
       arrivalFen: a,
       dealFen: d,
-      expiresAt: new Date(expiry).toISOString(),
+      expiresAt,
     }
     const payload = JSON.stringify(values)
     if (lastPayload && payload !== lastPayload) requestId = crypto.randomUUID()
@@ -220,7 +235,14 @@ onBeforeUnmount(() => {
           </div>
           <div class="cm-field">
             <label :for="`${formId}-expires`">授权截止时间</label
-            ><input :id="`${formId}-expires`" v-model="expires" type="datetime-local" required />
+            ><input
+              :id="`${formId}-expires`"
+              v-model="expires"
+              type="datetime-local"
+              required
+              :aria-describedby="`${formId}-zone`"
+            />
+            <p :id="`${formId}-zone`" class="cm-tip">请按北京时间填写。</p>
           </div>
           <div class="cm-estimate">
             <h3>按当前报价，扣费后实得<span>服务费 0.6%</span></h3>

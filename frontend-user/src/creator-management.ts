@@ -35,6 +35,12 @@ export interface ManagedCooperation {
   property: PropertySummary
   publishable: boolean
 }
+export interface UnitEntry {
+  propertyId: number | null
+  unitId: number
+  current: ManagedCooperation | null
+  previouslyCooperated: boolean
+}
 export interface CooperationPage {
   counts: Record<string, number>
   expiringCount: number
@@ -42,6 +48,7 @@ export interface CooperationPage {
 }
 export interface ManagedReward {
   id: number
+  version: number
   bookingId: number
   intentId: number | null
   kind: string

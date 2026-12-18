@@ -160,21 +160,21 @@ async function commit() {
           </p>
         </div>
         <h3>奖励报价</h3>
-        <table class="ow-rewards">
-          <thead>
-            <tr>
-              <th scope="col">达成条件</th>
-              <th scope="col">房东承担</th>
-              <th scope="col">平台服务费</th>
-              <th scope="col">创作者实得</th>
+        <table class="ow-rewards" aria-label="奖励报价" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">达成条件</th>
+              <th scope="col" role="columnheader">房东承担</th>
+              <th scope="col" role="columnheader">平台服务费</th>
+              <th scope="col" role="columnheader">创作者实得</th>
             </tr>
           </thead>
-          <tbody>
-            <tr v-for="r in rows" :key="r.label">
-              <th scope="row">{{ r.label }}</th>
-              <td>{{ amount(r.gross) }}</td>
-              <td>{{ amount(r.fee) }}</td>
-              <td>{{ amount(r.net) }}</td>
+          <tbody role="rowgroup">
+            <tr v-for="r in rows" :key="r.label" role="row">
+              <th scope="row" role="rowheader">{{ r.label }}</th>
+              <td role="cell" data-label="房东承担">{{ amount(r.gross) }}</td>
+              <td role="cell" data-label="平台服务费">{{ amount(r.fee) }}</td>
+              <td role="cell" data-label="创作者实得">{{ amount(r.net) }}</td>
             </tr>
           </tbody>
         </table>
@@ -192,8 +192,8 @@ async function commit() {
       </template>
       <template v-else>
         <p v-if="confirming === 'approve'" class="ow-decision-note">
-          授权截止至 {{ localTime(quote.expiresAt) }}。到场奖励 {{ amount(quote.arrivalFen) }}，成交奖励
-          {{ amount(quote.dealFen) }}。
+          授权截止至 {{ localTime(quote.expiresAt) }}。到场奖励 <span>{{ amount(quote.arrivalFen) }}</span>，成交奖励
+          <span>{{ amount(quote.dealFen) }}</span>。
         </p>
         <p v-else class="ow-decision-note">
           {{

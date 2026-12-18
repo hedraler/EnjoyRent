@@ -1,0 +1,31 @@
+-- 房东双认证增量。现有库显式执行，历史身份和已发布房源保留。
+CREATE TABLE IF NOT EXISTS owner_housing_application (
+    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+    applicant_user_id BIGINT NOT NULL,
+    identity_application_id BIGINT NULL,
+    request_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    legal_name VARCHAR(80) NOT NULL,
+    certificate_file_ids_json JSON NOT NULL,
+    certificate_number VARCHAR(160) NOT NULL,
+    property_location VARCHAR(200) NOT NULL,
+    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    reviewer_user_id BIGINT NULL,
+    review_reason VARCHAR(500) NULL,
+    reviewed_at TIMESTAMP(3) NULL,
+    created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    rental_property_id BIGINT NULL,
+    UNIQUE KEY uk_housing_identity (identity_application_id),
+    UNIQUE KEY uk_housing_request (applicant_user_id,request_id),
+    UNIQUE KEY uk_housing_listing (rental_property_id),
+    KEY idx_housing_review (status,id),
+    KEY idx_housing_certificate (applicant_user_id,certificate_number),
+    FOREIGN KEY (applicant_user_id) REFERENCES app_user(id),
+    FOREIGN KEY (identity_application_id) REFERENCES owner_application(id),
+    FOREIGN KEY (reviewer_user_id) REFERENCES app_user(id),
+    FOREIGN KEY (rental_property_id) REFERENCES rental_property(id),
+    CHECK (JSON_TYPE(certificate_file_ids_json)='ARRAY' AND JSON_LENGTH(certificate_file_ids_json) BETWEEN 1 AND 10),
+    CHECK (status IN ('PENDING','APPROVED','REJECTED')),
+    CHECK ((status='PENDING' AND reviewer_user_id IS NULL AND reviewed_at IS NULL)
+        OR (status<>'PENDING' AND reviewer_user_id IS NOT NULL AND reviewed_at IS NOT NULL)),
+    CHECK (rental_property_id IS NULL OR status='APPROVED')
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

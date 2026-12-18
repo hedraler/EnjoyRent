@@ -39,26 +39,8 @@ class OwnerCatalogLiveIT {
     /** 为隔离测试后端提供临时密钥、上传目录和独立Redis命名空间。 */
     @DynamicPropertySource
     static void environment(DynamicPropertyRegistry registry) throws Exception {
-        var generator = java.security.KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        var pair = generator.generateKeyPair();
-        writeKey("jwt-private.pem", "PRIVATE KEY", pair.getPrivate().getEncoded());
-        writeKey("jwt-public.pem", "PUBLIC KEY", pair.getPublic().getEncoded());
-        registry.add("app.auth.key-directory", testFiles::toString);
-        Path key = testFiles.resolve("identity-test.key");
-        Files.write(key, new byte[32]);
-        registry.add("app.owner.identity-key-file", key::toString);
-        registry.add("app.files.storage-root", () -> testFiles.resolve("uploads").toString());
-        registry.add("spring.datasource.password", () -> "isolated-test");
-        registry.add("app.booking.jobs-enabled", () -> false);
+        com.enjoyrent.identity.IsolatedHttpEnvironment.configure(registry,testFiles,NAMESPACE);
         registry.add("app.booking.mq-enabled", () -> false);
-        registry.add("app.auth.redis-namespace",()->NAMESPACE);
-        registry.add("server.address",()->"127.0.0.1");
-    }
-
-    /** 保存仅用于本次临时后端的RSA测试密钥。 */
-    private static void writeKey(String file, String type, byte[] bytes) throws Exception {
-        Files.writeString(testFiles.resolve(file), "-----BEGIN "+type+"-----\n"+Base64.getMimeEncoder().encodeToString(bytes)+"\n-----END "+type+"-----\n");
     }
 
     /** 通过真实HTTP完成上传、双审、追加产权及房源发布。 */

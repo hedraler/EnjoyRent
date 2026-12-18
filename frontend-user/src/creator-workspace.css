@@ -23,10 +23,8 @@
     sans-serif;
   min-width: 1180px;
 }
-.creator-app button,
-.creator-app input,
-.creator-app textarea,
-.creator-app select {
+/* 作者主页与帖子详情使用共享组件，保留其字号、图片控件和操作按钮。 */
+.creator-app :is(button, input, textarea, select):not(:where(.user-home-page *, .single-post-page *)) {
   font: inherit;
 }
 .creator-app button,
@@ -36,12 +34,9 @@
 .creator-app button {
   cursor: pointer;
 }
-.creator-app a {
+.creator-app :is(a, button):not(:where(.user-home-page *, .single-post-page *)) {
   color: inherit;
   text-decoration: none;
-}
-.creator-app button {
-  color: inherit;
 }
 .creator-app button:focus-visible,
 .creator-app a:focus-visible,
@@ -51,7 +46,7 @@
   outline: 3px solid var(--theme-accent, #85c7bc);
   outline-offset: 3px;
 }
-.creator-app button {
+.creator-app button:not(:where(.user-home-page *, .single-post-page *)) {
   border: 0;
   background: none;
 }
@@ -65,10 +60,7 @@
   stroke-linejoin: round;
   flex: none;
 }
-.creator-app h1,
-.creator-app h2,
-.creator-app h3,
-.creator-app p {
+.creator-app :is(h1, h2, h3, p):not(:where(.user-home-page *, .single-post-page *)) {
   margin: 0;
 }
 .creator-app .cw-muted {

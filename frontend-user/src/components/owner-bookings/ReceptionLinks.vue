@@ -2,19 +2,30 @@
 import { computed, ref, watch } from 'vue'
 import { contractState } from '../../contracts'
 import { stateName, type Booking, type Intent, type Reward } from '../../journey'
-import { readOwnerPages } from '../../owner-reception'
+import { readOwnerPages, type ReceptionBooking } from '../../owner-reception'
+import OfflineIntent from './OfflineIntent.vue'
 import OutlineIcon from '../OutlineIcon.vue'
 
-const props = defineProps<{ record: Booking }>()
+const props = defineProps<{ record: ReceptionBooking; latestArrival?: Booking; disabled: boolean }>()
+const emit = defineEmits<{ busy: [value: boolean]; updated: [booking: Booking] }>()
 const unitIntents = ref<Intent[]>([])
-const intents = computed(() => unitIntents.value.filter((item) => item.bookingId === props.record.id))
+const occupying = computed(() =>
+  unitIntents.value.find((item) => ['DRAFT', 'REVIEW', 'DISPUTED', 'ACTIVE'].includes(item.status)),
+)
+const intents = computed(() =>
+  unitIntents.value.filter(
+    (item) =>
+      item.bookingId === props.record.id ||
+      (item === occupying.value && item.tenantUserId === props.record.tenantUserId),
+  ),
+)
 const rewards = ref<Reward[]>([])
 const loading = ref(true),
   intentError = ref(''),
   rewardError = ref(''),
   retry = ref(0)
 watch(
-  () => [props.record.id, props.record.version, retry.value],
+  [() => props.record.id, () => props.record.version, retry],
   async (_, __, onCleanup) => {
     const controller = new AbortController()
     onCleanup(() => controller.abort())
@@ -43,16 +54,17 @@ watch(
   },
   { immediate: true },
 )
-const invite = computed(
-  () =>
-    props.record.status === 'ARRIVED' &&
-    !intentError.value &&
-    !unitIntents.value.some(
-      (item) =>
-        ['REVIEW', 'DISPUTED', 'ACTIVE'].includes(item.status) ||
-        (item.status === 'DRAFT' && (item.bookingId !== props.record.id || !!item.contractId)),
-    ),
-)
+const alreadyRewarded = computed(() => unitIntents.value.some((item) =>
+  item.bookingId === props.latestArrival?.id && item.status === 'ENDED' && (item.source?.dealFen ?? 0) > 0))
+const eligible = computed(() => props.record.status === 'ARRIVED' && !loading.value &&
+  !intentError.value && !alreadyRewarded.value)
+const invite = computed(() => {
+  const item = occupying.value
+  return eligible.value && (!item || (item.status === 'DRAFT' && !item.contractId &&
+    item.bookingId === props.record.id && !item.tenantConfirmed && !item.ownerConfirmed &&
+    Date.parse(item.deadline) > Date.now()))
+})
+const canStartOffline = computed(() => eligible.value && !occupying.value)
 </script>
 <template>
   <div class="ob-related">
@@ -91,7 +103,22 @@ const invite = computed(
       >
         <OutlineIcon name="file" :size="17" />发送合同签约邀请
       </RouterLink>
+      <small
+        v-if="occupying && occupying.tenantUserId !== record.tenantUserId && record.status === 'ARRIVED'"
+      >
+        该出租单元已有其他有效意向或租赁。
+      </small>
+      <small v-else-if="alreadyRewarded">该预约已产生成交奖励，请在新的有效到场后发起意向。</small>
     </template>
+    <OfflineIntent
+      :record="record"
+      :latest-arrival="latestArrival"
+      :available="canStartOffline"
+      :disabled="disabled"
+      @busy="emit('busy', $event)"
+      @updated="emit('updated', $event)"
+      @reload="retry++"
+    />
   </div>
 </template>
 <style scoped>

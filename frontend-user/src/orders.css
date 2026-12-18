@@ -63,4 +63,25 @@
   background: var(--theme-accent, #285640); border-radius: 2px 2px 0 0;
 }
 .orders-create:hover, .orders-tabs button:hover { color: var(--theme-accent, #147d73); }
+.orders-page:has(.ob-month-empty) .orders-create {
+  background: var(--theme-action, #147d73);
+  color: var(--theme-on-action, #fff);
+  border-color: transparent;
+}
 .orders-content { padding-top: 28px; }
+@media (max-width: 750px) {
+  .orders-in-action .orders-mast { display: none; }
+  .orders-in-action .orders-title { min-height: 0; }
+  .orders-in-action .orders-title h1 { font-size: 23px; }
+  .orders-in-action .orders-content { padding-top: 8px; }
+  .orders-inside { width: calc(100% - 28px); }
+  .orders-mast { height: 42px; }
+  .orders-title { min-height: 65px; gap: 8px; flex-wrap: wrap; padding: 12px 0 4px; }
+  .orders-title h1 { font-size: 27px; white-space: nowrap; }
+  .orders-title .orders-booking-links { gap: 8px; }
+  .orders-title .orders-create { padding-inline: 9px; font-size: 13px; gap: 4px; }
+  .orders-tabs { gap: 12px; justify-content: space-between; }
+  .orders-tabs button { min-height: 48px; }
+  .orders-content { padding-top: 17px; }
+  .orders-content .ob .ob-heading h2, .orders-content .oi-schedule h2 { font-size: 19px; }
+}

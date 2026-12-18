@@ -10,6 +10,8 @@ User=enjoy-rent
 Group=enjoy-rent
 WorkingDirectory=/srv/enjoy-rent/backend
 EnvironmentFile=/etc/enjoy-rent/backend.env
+# 单机部署脚本生成的哨兵参数。外部哨兵也可直接配置在 backend.env。
+EnvironmentFile=-/etc/enjoy-rent/redis.env
 Environment=SPRING_PROFILES_ACTIVE=prod
 Environment=SERVER_ADDRESS=127.0.0.1
 ExecStart=/usr/bin/java -jar /srv/enjoy-rent/backend/enjoy-rent-backend.jar

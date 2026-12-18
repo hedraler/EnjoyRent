@@ -3,11 +3,10 @@ package com.enjoyrent.promotion.model;
 import lombok.Getter;
 import lombok.Setter;
 
-/** 创作者本人最近公开帖子的标识和互动聚合，不包含其他账号私有资料。 */
+/** 创作者本人当页帖子及实时互动统计。作者和可见状态由各列表在分页前限定。 */
 @Getter
 @Setter
-public class CreatorContentRecord {
-    private long id;
+public class CreatorContentRecord extends PostPageRecord {
     private long likeCount;
     private long favoriteCount;
     private long commentCount;

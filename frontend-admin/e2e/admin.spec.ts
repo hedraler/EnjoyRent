@@ -132,11 +132,36 @@ async function fixture(
     )
   const calls: { path: string; method: string; body: unknown }[] = []
   const creatorApplications = [
-    { id: 14, sampleType: 'DRAFT', postId: null, displayName: '城西手记', sampleTitle: '雨天看房', sampleBody: '下雨时再走一次上班路。', photoFileIds: [] },
-    { id: 15, sampleType: 'POST', postId: 65, displayName: '木木', sampleTitle: '窗边的采光', sampleBody: '下午三点，房间仍有自然光。', photoFileIds: [11] },
-  ].map((item) => ({ ...item, username: `writer_${item.id}`, applicantUserId: item.id + 30,
-    bio: '租房生活记录', status: 'PENDING', agreeRules: true, rulesVersion: 'v1', createdAt: time,
-    reviewedAt: null as string | null, reviewReason: null as string | null }))
+    {
+      id: 14,
+      sampleType: 'DRAFT',
+      postId: null,
+      displayName: '城西手记',
+      sampleTitle: '雨天看房',
+      sampleBody: '下雨时再走一次上班路。',
+      photoFileIds: [],
+    },
+    {
+      id: 15,
+      sampleType: 'POST',
+      postId: 65,
+      displayName: '木木',
+      sampleTitle: '窗边的采光',
+      sampleBody: '下午三点，房间仍有自然光。',
+      photoFileIds: [11],
+    },
+  ].map((item) => ({
+    ...item,
+    username: `writer_${item.id}`,
+    applicantUserId: item.id + 30,
+    bio: '租房生活记录',
+    status: 'PENDING',
+    agreeRules: true,
+    rulesVersion: 'v1',
+    createdAt: time,
+    reviewedAt: null as string | null,
+    reviewReason: null as string | null,
+  }))
   await mockConversationSocket(page, user.id, (body) =>
     calls.push({ path: '/ws/conversations', method: 'WS', body }),
   )
@@ -164,6 +189,25 @@ async function fixture(
         ...(photos[Math.floor(Number(path.split('/')[3]) / 10) - 1] ?? photos[0]!),
       })
     if (path === '/api/me') return send(user)
+    if (path === '/api/admin/overview')
+      return send({
+        asOf: time,
+        owners: 2,
+        housing: 1,
+        properties: 2,
+        creators: 2,
+        bookingReviews: 0,
+        intentReviews: 0,
+        rewardDisputes: 0,
+        openCases: 1,
+        accounts: 4,
+        published: 1,
+        publicPosts: 1,
+        activeCooperations: 0,
+        bookings: 1,
+        contracts: 0,
+        waitingRewards: 0,
+      })
     if (path === '/api/auth/login')
       return send({
         accessToken: 'design-access',
@@ -334,7 +378,7 @@ async function fixture(
 
 async function screenshot(page: Page, name: string) {
   await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({ path: `../.local/desktop-${name}.png`, fullPage: true })
+  await page.screenshot({ path: test.info().outputPath(`desktop-${name}.png`), fullPage: true })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 }
 
@@ -361,7 +405,11 @@ test.describe('批次三：审核工作台', () => {
     await page.getByLabel('审核状态').selectOption('APPROVED')
     await expect(page.getByRole('heading', { name: '窗边的采光' })).toBeVisible()
     expect(calls.filter((call) => call.path.startsWith('/api/admin/creator-applications/'))).toEqual([
-      { method: 'POST', path: '/api/admin/creator-applications/14/review', body: { approve: false, reason: '请补充步行时间和观察到的实际路况。' } },
+      {
+        method: 'POST',
+        path: '/api/admin/creator-applications/14/review',
+        body: { approve: false, reason: '请补充步行时间和观察到的实际路况。' },
+      },
       { method: 'POST', path: '/api/admin/creator-applications/15/review', body: { approve: true } },
     ])
   })
@@ -426,17 +474,35 @@ test.describe('批次三：审核工作台', () => {
 })
 
 for (const width of [1440, 390]) {
-  test(`管理端全部路由没有关键词搜索框 ${width}px`, async ({page}) => {
+  test(`管理端全部路由没有关键词搜索框 ${width}px`, async ({ page }) => {
     await fixture(page)
-    await page.setViewportSize({width,height:900})
+    await page.setViewportSize({ width, height: 900 })
     const requests: URL[] = []
-    page.on('request', request => {const url=new URL(request.url()); if(url.pathname.startsWith('/api/')) requests.push(url)})
-    for (const path of ['/admin','/bookings','/contracts','/service','/wallet','/login']) {
-      await page.goto(path+'?q=旧词&keyword=旧词')
-      await expect(page.locator('h1,h2').first()).toBeVisible()
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.startsWith('/api/')) requests.push(url)
+    })
+    for (const path of [
+      '/overview',
+      '/admin',
+      '/bookings',
+      '/contracts',
+      '/service',
+      '/wallet',
+      '/accounts',
+      '/cooperations',
+      '/posts',
+      '/login',
+    ]) {
+      await page.goto(path + '?q=旧词&keyword=旧词')
+      await expect(page.locator('main h1').first()).toBeVisible()
       expect(new URL(page.url()).pathname).toBe(path)
-      await expect(page.locator('[role="search"],input[type="search"],input[placeholder*="搜索"],input[aria-label*="查找"]')).toHaveCount(0)
+      await expect(
+        page.locator(
+          '[role="search"],input[type="search"],input[placeholder*="搜索"],input[aria-label*="查找"]',
+        ),
+      ).toHaveCount(0)
     }
-    expect(requests.every(url => !url.searchParams.has('q') && !url.searchParams.has('keyword'))).toBe(true)
+    expect(requests.every((url) => !url.searchParams.has('q') && !url.searchParams.has('keyword'))).toBe(true)
   })
 }

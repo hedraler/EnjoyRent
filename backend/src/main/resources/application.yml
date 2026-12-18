@@ -8,10 +8,9 @@ spring:
       max-request-size: 6MB
 
   datasource:
-    # Windows 后端通过虚拟机发布的 13306 端口连接开发库。
-    # sslMode、allowPublicKeyRetrieval 用于当前开发私网。
+    # 开发库只发布在 Windows 本机回环地址，生产由部署环境提供独立的 JDBC URL。
     # 驱动按 UTC 处理连接时区，并将数据库连接的会话时区设置为 UTC。
-    url: "jdbc:mysql://${app.infra.host}:13306/${MYSQL_DATABASE:enjoy_rent}?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=5000&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
+    url: "jdbc:mysql://${app.infra.host}:${MYSQL_PORT:13306}/${MYSQL_DATABASE:enjoy_rent}?sslMode=DISABLED&allowPublicKeyRetrieval=true&connectTimeout=3000&socketTimeout=5000&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true"
     username: ${MYSQL_USER:enjoy_rent_app}
 
     # 从运行环境读取密码，不将密码直接写入配置文件。
@@ -24,8 +23,6 @@ spring:
 
   data:
     redis:
-      host: ${app.infra.host}
-      port: 16379
       connect-timeout: 2s
       timeout: 2s
 
@@ -47,11 +44,12 @@ management:
       show-details: never
 
       group:
-        # 自定义 infra 健康检查组，必须检查这两个组件。
+        # Redis 可连接时，应用仍可能因主节点许可失效而无法签发登录状态。
         infra:
           include:
             - db
             - redis
+            - cachePermit
 
 app:
   coupons:
@@ -85,10 +83,15 @@ app:
     mode: ${BUSINESS_CACHE_MODE:TWO_LEVEL}
     redis-prefix: "${BUSINESS_CACHE_REDIS_PREFIX:enjoy-rent:biz:v1:}"
     max-fallback-loads: ${BUSINESS_CACHE_MAX_FALLBACK_LOADS:2}
+    # 仅非生产环境的本地 Sentinel 可启用。锁的 WAITAOF 确认仍由 Redisson 完成。
+    replica-ack-enabled: ${BUSINESS_CACHE_REPLICA_ACK_ENABLED:false}
     hot-ids: "${BUSINESS_CACHE_HOT_IDS:}"
     warmup-enabled: ${BUSINESS_CACHE_WARMUP_ENABLED:false}
     public-miss-limit-enabled: ${BUSINESS_CACHE_PUBLIC_MISS_LIMIT_ENABLED:true}
   cache:
+    topology:
+      # 部署侧签发的主节点许可，应用只读。换主后由部署侧更新。
+      manifest: ${CACHE_MASTER_PERMIT_FILE:}
     property-events:
       enabled: ${PROPERTY_EVENTS_ENABLED:false}
       topic: ${PROPERTY_EVENTS_TOPIC:enjoy-rent-property-events}
@@ -107,8 +110,8 @@ app:
       bitmap-bytes: ${PROPERTY_BLOOM_BITMAP_BYTES:119816}
       hashes: ${PROPERTY_BLOOM_HASHES:7}
   infra:
-    # MySQL、Redis 和 RocketMQ 共用的 Docker 虚拟机内网 IP。
-    host: 192.168.100.90
+    # Docker Desktop 上的开发中间件均只发布到 Windows 本机。
+    host: 127.0.0.1
   location:
     amap-key: ${AMAP_WEB_SERVICE_KEY:}
   conversations:
@@ -139,3 +142,18 @@ app:
     access-ttl: 15m
     refresh-ttl: 7d
     redis-namespace: ${AUTH_REDIS_NAMESPACE:enjoy-rent:auth}
+
+---
+# 开发和生产默认通过哨兵发现主节点。单机连接仅由测试资源提供。
+spring:
+  config:
+    activate:
+      on-profile: "!test | prod"
+  data:
+    redis:
+      database: ${REDIS_DATABASE:${REDIS_SIM_DATABASE:0}}
+      password: ${REDIS_PASSWORD:${REDIS_SIM_PASSWORD:}}
+      sentinel:
+        master: ${REDIS_SENTINEL_MASTER:enjoy-cache}
+        nodes: "${REDIS_SENTINEL_NODES:${app.infra.host}:27379,${app.infra.host}:27380,${app.infra.host}:27381}"
+        password: ${REDIS_SENTINEL_PASSWORD:${spring.data.redis.password}}

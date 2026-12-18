@@ -1,32 +1,34 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { hasRole, loadMe, storedTokens } from './api'
-import PropertyPage from './views/PropertyPage.vue'
-import AuthPage from './views/AuthPage.vue'
-import OwnerPage from './views/OwnerPage.vue'
-import PropertiesPage from './views/PropertiesPage.vue'
-import NotFoundPage from './views/NotFoundPage.vue'
-import WalletPage from './views/WalletPage.vue'
-import BookingsPage from './views/BookingsPage.vue'
-import SupportPage from './views/SupportPage.vue'
-import ContractsPage from './views/ContractsPage.vue'
-import NotificationsPage from './views/NotificationsPage.vue'
-import MessagesPage from './views/MessagesPage.vue'
 import FeedPage from './views/FeedPage.vue'
-import PostPage from './views/PostPage.vue'
-import ProfilePage from './views/ProfilePage.vue'
-import FavoritesPage from './views/FavoritesPage.vue'
-import WorkspacePage from './views/WorkspacePage.vue'
-import CreatorPosts from './views/CreatorPosts.vue'
-import OrdersPage from './views/OrdersPage.vue'
-import CreatorEnrollmentPage from './views/CreatorEnrollmentPage.vue'
-import PublicProfilePage from './views/PublicProfilePage.vue'
-import CreatorWorkspace from './views/CreatorWorkspace.vue'
-import CreatorOverviewPage from './views/CreatorOverviewPage.vue'
-import CreatorPublishPage from './views/CreatorPublishPage.vue'
-import CreatorCooperationsPage from './views/CreatorCooperationsPage.vue'
-import CreatorRewardsPage from './views/CreatorRewardsPage.vue'
-import CreatorWalletPage from './views/CreatorWalletPage.vue'
-import CreatorDiscoveryPage from './views/CreatorDiscoveryPage.vue'
+
+// 次要页面按需加载，进入首页不提前下载订单、工作台和编辑器。
+const PropertyPage = () => import('./views/PropertyPage.vue')
+const AuthPage = () => import('./views/AuthPage.vue')
+const OwnerPage = () => import('./views/OwnerPage.vue')
+const PropertiesPage = () => import('./views/PropertiesPage.vue')
+const NotFoundPage = () => import('./views/NotFoundPage.vue')
+const WalletPage = () => import('./views/WalletPage.vue')
+const BookingsPage = () => import('./views/BookingsPage.vue')
+const SupportPage = () => import('./views/SupportPage.vue')
+const ContractsPage = () => import('./views/ContractsPage.vue')
+const NotificationsPage = () => import('./views/NotificationsPage.vue')
+const MessagesPage = () => import('./views/MessagesPage.vue')
+const PostPage = () => import('./views/PostPage.vue')
+const ProfilePage = () => import('./views/ProfilePage.vue')
+const FavoritesPage = () => import('./views/FavoritesPage.vue')
+const WorkspacePage = () => import('./views/WorkspacePage.vue')
+const CreatorPosts = () => import('./views/CreatorPosts.vue')
+const OrdersPage = () => import('./views/OrdersPage.vue')
+const CreatorEnrollmentPage = () => import('./views/CreatorEnrollmentPage.vue')
+const PublicProfilePage = () => import('./views/PublicProfilePage.vue')
+const CreatorWorkspace = () => import('./views/CreatorWorkspace.vue')
+const CreatorOverviewPage = () => import('./views/CreatorOverviewPage.vue')
+const CreatorPublishPage = () => import('./views/CreatorPublishPage.vue')
+const CreatorCooperationsPage = () => import('./views/CreatorCooperationsPage.vue')
+const CreatorRewardsPage = () => import('./views/CreatorRewardsPage.vue')
+const CreatorWalletPage = () => import('./views/CreatorWalletPage.vue')
+const CreatorDiscoveryPage = () => import('./views/CreatorDiscoveryPage.vue')
 
 const PropertyEditor = () => import('./views/PropertyEditor.vue')
 
@@ -35,6 +37,7 @@ export const router = createRouter({
   routes: [
     { path: '/', component: FeedPage },
     { path: '/find', component: () => import('./views/BrowsePage.vue') },
+    { path: '/agent', name: 'rent-assistant', component: () => import('./views/AgentPage.vue'), meta: { login: true } },
     {
       path: '/posts/new',
       name: 'post-compose',
@@ -94,6 +97,7 @@ export const router = createRouter({
     { path: '/login', component: AuthPage },
     { path: '/owner-application', component: OwnerPage, meta: { login: true } },
     { path: '/wallet', component: WalletPage, meta: { login: true } },
+    { path: '/reports', component: () => import('./views/ReportsPage.vue'), meta: { login: true } },
     {
       path: '/community',
       redirect: (to) => (to.query.tab === 'cooperations' ? '/creator/cooperations' : '/'),

@@ -98,6 +98,7 @@ public class PromotionController {
             @RequestParam(defaultValue = "") String rentalMode,
             @RequestParam(required = false) Long minRentFen,
             @RequestParam(required = false) Long maxRentFen,
+            @RequestParam(defaultValue = "latest") String sort,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "12") int size,
             Authentication auth) {
@@ -110,6 +111,7 @@ public class PromotionController {
                         rentalMode,
                         minRentFen,
                         maxRentFen,
+                        sort,
                         page,
                         size,
                         viewer(auth)));

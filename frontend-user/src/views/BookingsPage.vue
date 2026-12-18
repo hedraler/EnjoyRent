@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { positiveId } from '../business-notices'
+import { beijingInput, beijingInstant } from '../business-time'
+import { bookingWindow } from '../components/orders/booking-calendar'
+import BookingWindowHint from '../components/orders/BookingWindowHint.vue'
 import { unitPath } from '../unit-details'
 import { post, request, user } from '../api'
 import { money, localTime, type Page } from '../types'
@@ -39,6 +42,9 @@ const unit = ref(linkedUnit || null),
   rentPaid = ref(false),
   uploading = ref(false)
 const paymentOptionsReady = ref(false)
+const windowRange = ref(bookingWindow(Date.now()))
+const invalidTime = computed(() => !!starts.value && !windowRange.value.allows(Date.parse(starts.value + ':00+08:00')))
+let clock: number | undefined
 const recordId = positiveId(route.query.id)
 const contractPath = props.perspective === 'owner' ? '/owner/contracts' : '/contracts'
 function single<T>(item: T): Page<T> {
@@ -103,9 +109,12 @@ function action(version: number) {
 }
 function create() {
   return act(async () => {
+    const startsAt = beijingInstant(starts.value)
+    windowRange.value = bookingWindow(Date.now())
+    if (!windowRange.value.allows(Date.parse(startsAt))) throw new Error('请在可预约时段内选择看房时间')
     await post('/api/bookings', {
       unitId: linkedUnit || unit.value,
-      startsAt: new Date(starts.value).toISOString(),
+      startsAt,
       requestId: requestId.value,
     })
     requestId.value = crypto.randomUUID()
@@ -157,7 +166,13 @@ function switchTab(value: string) {
   confirmation.value = null
   load()
 }
-onMounted(() => load())
+onMounted(() => {
+  if (props.perspective === 'tenant') {
+    clock = window.setInterval(() => { windowRange.value = bookingWindow(Date.now()) }, 1000)
+  }
+  void load()
+})
+onBeforeUnmount(() => window.clearInterval(clock))
 </script>
 <template>
   <section class="container page bookings-page">
@@ -367,7 +382,7 @@ onMounted(() => load())
                 v-if="r.status === 'WAITING'"
                 class="secondary"
                 :disabled="busy"
-                @click="act(() => post(`/api/rewards/${r.id}/dispute`, action(0)))"
+                @click="act(() => post(`/api/rewards/${r.id}/dispute`, action(r.version)))"
               >
                 提出异议，冻结结算
               </button>
@@ -383,11 +398,16 @@ onMounted(() => load())
             <summary>预约看房</summary>
             <form class="form-stack" @submit.prevent="create">
               <label>出租对象编号<input v-model.number="unit" :readonly="!!linkedUnit" type="number" min="1" required /></label
-              ><label>希望看房时间<input v-model="starts" type="datetime-local" required /></label>
+              ><label>希望看房时间（北京时间）
+                <input v-model="starts" type="datetime-local" required
+                  :min="beijingInput(windowRange.firstMinute)" :max="beijingInput(windowRange.lastMinute)"
+                  :aria-invalid="invalidTime" :aria-describedby="invalidTime ? 'booking-window-hint' : undefined" />
+              </label>
+              <BookingWindowHint v-if="invalidTime" id="booking-window-hint" :range="windowRange" />
               <p class="hint">
                 房东接受后15分钟内支付50元。到场不租可全退；临近取消须协商核查。推广来源在创建时固定。
               </p>
-              <button :disabled="busy">提交预约</button>
+              <button :disabled="busy || !starts || invalidTime">提交预约</button>
             </form>
           </details>
         </section>

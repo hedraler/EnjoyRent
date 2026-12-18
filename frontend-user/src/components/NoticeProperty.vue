@@ -25,7 +25,7 @@ const location = computed(() =>
     <figcaption>
       <span v-if="layout === 'letter'">关联房源</span>
       <strong
-        >{{ home.title }} <span v-if="home.unit">· {{ home.unit }}</span></strong
+        >{{ home.title }} <span v-if="home.unit">·&nbsp;{{ home.unit }}</span></strong
       >
       <small v-if="location"><OutlineIcon name="pin" :size="14" />{{ location }}</small>
     </figcaption>

@@ -122,6 +122,7 @@ async function markRead(n: BusinessNotice) {
   readError.value = ''
   try {
     await post(`/api/notifications/${n.id}/read`, {})
+    if (failedRead.value?.id === n.id) failedRead.value = null
     if (alive) {
       const readAt = new Date().toISOString()
       if (opened.value?.id === n.id) opened.value = { ...opened.value, readAt }
@@ -177,6 +178,13 @@ function keepHint() {
 }
 async function open(n: BusinessNotice) {
   dismissHint()
+  if (n.kind === 'CASE') {
+    if (reading.has(n.id)) return
+    await markRead(n)
+    if (alive && failedRead.value?.id !== n.id)
+      await router.push({ path: '/reports', query: n.caseId ? { id: n.caseId } : {} })
+    return
+  }
   lastIndex = Math.max(
     0,
     [...(list.value?.querySelectorAll('[data-notice]') ?? [])].indexOf(rowButton(n.id)!),

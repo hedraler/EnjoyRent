@@ -21,12 +21,13 @@ public class DepositService {
         post(bookingId,DepositMovementType.PAY,"模拟支付50元预约款");
     }
     /** 将尚在托管的预约款全额处理为唯一去向，重复同去向安全返回，其他去向冲突。 */
-    public void dispose(long bookingId,String status,String reason){
-        var payment=db.one("SELECT * FROM booking_payment WHERE booking_id=? FOR UPDATE",bookingId);if(payment==null)return;
-        if(payment.text("status").equals(status))return;if(!payment.text("status").equals("PAID"))throw conflict("预约款已退款、抵租或补偿，不能重复处理");
+    public boolean dispose(long bookingId,String status,String reason){
+        var payment=db.one("SELECT * FROM booking_payment WHERE booking_id=? FOR UPDATE",bookingId);if(payment==null)return false;
+        if(payment.text("status").equals(status))return false;if(!payment.text("status").equals("PAID"))throw conflict("预约款已退款、抵租或补偿，不能重复处理");
         DepositMovementType kind=switch(status){case "REFUNDED"->DepositMovementType.REFUND;case "RENT_CREDIT"->DepositMovementType.RENT_CREDIT;case "COMPENSATED"->DepositMovementType.COMPENSATE;default->throw bad("预约款去向不合法");};
         post(bookingId,kind,reason);
         if(db.update("UPDATE booking_payment SET status=?,disposed_at=UTC_TIMESTAMP(3) WHERE booking_id=? AND status='PAID'",status,bookingId)!=1)throw conflict("预约款状态已变化");
+        return true;
     }
     /** 根据已锁定预约的真实参与者生成资金方向，不接受客户端提供科目或用户ID。 */
     private void post(long bookingId,DepositMovementType kind,String reason){

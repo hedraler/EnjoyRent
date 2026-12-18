@@ -1,7 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
-import { existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 
-mkdirSync('../docs/designs', { recursive: true })
 
 const fallbackPhoto = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
@@ -259,7 +258,7 @@ test('房源浮窗兼容入口保留分区、切图和焦点约束', async ({ pa
   const dialog = await openFirstPost(page)
   await expect(page).toHaveURL('/find?homePost=1')
   await expect(dialog.getByText(homes[0]!.description, { exact: true })).toBeVisible()
-  await page.screenshot({ path: '../docs/designs/enjoy-rent-post-desktop.png' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-post-desktop.png') })
   await dialog.getByRole('button', { name: '下一张图片' }).click()
   await expect(dialog.locator('.post-media > img')).toHaveAttribute('src', '/api/files/12/content')
   await page.keyboard.press('ArrowLeft')

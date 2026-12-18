@@ -30,7 +30,7 @@ watch([kind, inAction], () => document.getElementById('main')?.scrollTo(0, 0))
 </script>
 
 <template>
-  <section class="orders-page">
+  <section class="orders-page" :class="{ 'orders-in-action': inAction }">
     <div class="orders-inside">
       <header class="orders-mast">
         <nav aria-label="面包屑"><RouterLink to="/me">我的</RouterLink><OutlineIcon name="next" :size="11" /><b aria-current="page">我的订单</b></nav>

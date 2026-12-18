@@ -14,4 +14,8 @@ public interface VerifiedOwnerMapper extends BaseMapper<VerifiedOwner> {
     /** 锁定已存在的稳定身份以完成姓名与关联校验。 */
     @Select("SELECT * FROM verified_owner WHERE identity_hash=#{hash} FOR UPDATE")
     VerifiedOwner byHash(String hash);
+
+    /** 产权后审时沿用身份审核的行锁，串行核验同一产权人的账号关联与授权。 */
+    @Select("SELECT id FROM verified_owner WHERE id=#{id} FOR UPDATE")
+    Long lockById(long id);
 }

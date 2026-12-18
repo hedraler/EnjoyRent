@@ -26,6 +26,19 @@ CREATE TRIGGER IF NOT EXISTS booking_status_time_insert BEFORE INSERT ON booking
 CREATE TRIGGER IF NOT EXISTS booking_status_time_update BEFORE UPDATE ON booking FOR EACH ROW
  SET NEW.status_changed_at = IF(NEW.status <> OLD.status, CURRENT_TIMESTAMP(3), COALESCE(OLD.status_changed_at, NEW.status_changed_at));
 
+CREATE TABLE IF NOT EXISTS booking_reschedule (
+ booking_id BIGINT PRIMARY KEY,
+ requested_starts_at TIMESTAMP(3) NOT NULL COMMENT '原始预约时间用于创建请求重放',
+ proposed_by_user_id BIGINT NOT NULL,
+ starts_at TIMESTAMP(3) NOT NULL,
+ reason VARCHAR(500) NOT NULL,
+ status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+ CONSTRAINT fk_reschedule_booking FOREIGN KEY(booking_id) REFERENCES booking(id),
+ CONSTRAINT fk_reschedule_proposer FOREIGN KEY(proposed_by_user_id) REFERENCES app_user(id),
+ CONSTRAINT ck_reschedule_status CHECK(status IN ('PENDING','ACCEPTED','REJECTED','WITHDRAWN','INVALIDATED'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
 CREATE TABLE booking_payment (
  booking_id BIGINT PRIMARY KEY, amount_fen BIGINT NOT NULL DEFAULT 5000, status VARCHAR(16) NOT NULL,
  paid_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3), disposed_at TIMESTAMP(3) NULL,

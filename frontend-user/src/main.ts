@@ -20,5 +20,6 @@ import './post-compose.css'
 import './find.css'
 import './unit-detail.css'
 import './theme.css'
+import './responsive.css'
 
 createApp(App).use(router).mount('#app')

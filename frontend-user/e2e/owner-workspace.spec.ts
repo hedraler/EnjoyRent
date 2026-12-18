@@ -1,4 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test'
+import { expectRecordLayout } from './record-layout'
 import { readFileSync } from 'node:fs'
 import { mockConversationSocket } from './conversation-fixture'
 import type { OwnerHome, OwnerOffer, OwnerVisit, OwnerNotice } from '../src/owner-workspace'
@@ -317,7 +318,10 @@ test('双角色从更多在新标签页打开房东首页，租客页保留', as
   await link.click()
   const work = await popup
   await expect(work).toHaveURL('/owner')
-  await expect(work.getByRole('navigation', { name: '房东工作台导航' }).getByRole('link')).toHaveCount(6)
+  const links = work.getByRole('navigation', { name: '房东工作台导航' }).getByRole('link')
+  await expect(links).toHaveCount(7)
+  await expect(links).toHaveText(['工作台首页', '房源管理', '接待预约', '租赁合同', '推广合作', '推广预算', '优惠券活动'])
+  await expect(links.filter({ hasText: '优惠券活动' })).toHaveAttribute('href', '/owner/coupons')
   await expect(work.locator('.discovery-sidebar')).toHaveCount(0)
   await expect(page).toHaveURL('/')
 })
@@ -352,7 +356,7 @@ test('日程、真实房源照片和报价抽屉适配桌面，通知已读保�
   await expect(page.getByText(/待收租金 2 期/)).toContainText('4,800.00')
   await expect(page.locator('.ow-next-visit figure img')).toBeVisible()
   await page.screenshot({
-    path: '../docs/designs/owner-workspace/overview-implemented.png',
+    path: test.info().outputPath('overview-implemented.png'),
     animations: 'disabled',
   })
   await page.getByRole('button', { name: '明天', exact: true }).click()
@@ -365,7 +369,7 @@ test('日程、真实房源照片和报价抽屉适配桌面，通知已读保�
   await expect(page.getByRole('dialog').getByRole('row', { name: /有效到场/ })).toContainText('¥19.88')
   await expect(page.locator('.ow-quote-total')).toContainText('¥1,020.00')
   await page.screenshot({
-    path: '../docs/designs/owner-workspace/cooperation-implemented.png',
+    path: test.info().outputPath('cooperation-implemented.png'),
     animations: 'disabled',
   })
   await page.keyboard.press('Escape')
@@ -619,4 +623,137 @@ test('刷新时已移除的意向不会把取消操作转给另一条记录', as
   await page.getByRole('button', { name: '确认取消意向' }).click()
   await expect(page.getByRole('heading', { name: '成交意向 #35 · 已取消' })).toBeVisible()
   expect(cancelled).toEqual(['/api/intents/35/cancel'])
+})
+
+test.describe('手机房东工作台', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  test('同一房源的不同房间可从报价列表和待办区分，打开原报价', async ({ page, context }) => {
+    const api = await fixture(context)
+    const title = '听雨西庭 · 阳台主卧与安静次卧'
+    const names = ['朝南主卧带阳台', '北向次卧带书桌']
+    api.offers.forEach((offer, i) => {
+      offer.home = { ...offer.home, propertyId: 3, title, mode: 'ROOM', unit: names[i]! }
+    })
+    await enter(page)
+    await page.getByRole('button', { name: /创作者报价待确认/ }).tap()
+    const inbox = page.locator('.ow-inbox-items')
+    await expect(inbox.locator('.ow-inbox-item')).toHaveCount(2)
+    for (const width of [320, 390, 1024]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expectRecordLayout(inbox, '.ow-row-copy small', '房东待办 ' + width)
+    }
+    await page.keyboard.press('Escape')
+    await page.goto('/owner/cooperations')
+    const panel = page.locator('.ow-records-panel')
+    const records = panel.locator('.ow-record-row')
+    await expect(records).toHaveCount(2)
+    for (const [index, name] of names.entries()) {
+      await expect(records.nth(index)).toContainText(title)
+      await expect(records.nth(index)).toContainText(name)
+    }
+    for (const width of [320, 390, 700, 701, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expectRecordLayout(panel, '.ow-row-copy > *, .ow-record-row > span', '同一套房的报价 ' + width)
+    }
+    await page.setViewportSize({ width: 320, height: 844 })
+    await records.filter({ hasText: names[1] }).tap()
+    const drawer = page.getByRole('dialog')
+    await expect(drawer).toContainText('合作申请 #14')
+    await expect(drawer).toContainText(names[1]!)
+    await expect(drawer).not.toContainText(names[0]!)
+    await expect(drawer.getByRole('button', { name: '接受报价' })).toBeVisible()
+    expect(api.writes).toEqual([])
+  })
+
+  test('报价详情的分隔点与短房间名保持同行', async ({ page, context }) => {
+    const api = await fixture(context)
+    const row = api.offers[0]!
+    row.home = { ...row.home, title: '云栖南苑 · 带生活阳台的三居', unit: '整套三居' }
+    await page.clock.install({ time: new Date(now) })
+    await page.goto('/owner/cooperations')
+    await page.getByRole('button', { name: /报价 #12/ }).tap()
+    const title = page.getByRole('dialog').locator('.ow-detail-property strong')
+    await expect(title).toContainText('整套三居')
+    for (const width of [320, 375, 390, 400, 420, 521, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 })
+      const lines = await title.evaluate((node) => {
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+        let text: Node | null
+        while ((text = walker.nextNode())) {
+          const value = text.textContent || ''
+          if (!/·\s*整套三居/.test(value)) continue
+          const range = document.createRange()
+          range.setStart(text, value.lastIndexOf('·'))
+          range.setEnd(text, value.trimEnd().length)
+          return range.getClientRects().length
+        }
+        return 0
+      })
+      expect.soft(lines, '报价详情房间名 ' + width).toBe(1)
+    }
+    expect(api.writes).toEqual([])
+  })
+
+  for (const maximum of [false, true]) {
+    test('房东报价的承担金额、平台服务费和实得不用横向拖动 ' + (maximum ? '上限' : '常规'), async ({ page, context }) => {
+      const api = await fixture(context)
+      if (maximum) {
+        const row = api.offers[0]!
+        row.home = { ...row.home, title: '长标题住宅'.repeat(16), unit: 'A'.repeat(40) }
+        Object.assign(row.quote, {
+          arrivalFen: 100000000, arrivalFeeFen: 600000, arrivalNetFen: 99400000,
+          dealFen: 100000000, dealFeeFen: 600000, dealNetFen: 99400000,
+        })
+      }
+      await page.clock.install({ time: new Date(now) })
+      await page.goto('/owner/cooperations')
+      const panel = page.locator('.ow-records-panel')
+      await expect(panel.locator('.ow-record-row')).toHaveCount(2)
+      await page.setViewportSize({ width: 320, height: 844 })
+      await expectRecordLayout(panel, '.ow-row-copy > *, .ow-record-row > span', '报价摘要')
+      await page.getByRole('button', { name: /报价 #12/ }).tap()
+      const drawer = page.getByRole('dialog')
+      const body = drawer.locator('.ow-drawer-body')
+      const table = drawer.locator('.ow-rewards')
+      await expect(table.getByRole('columnheader')).toHaveText(['达成条件', '房东承担', '平台服务费', '创作者实得'])
+      await expect(table.getByRole('rowheader')).toHaveText(['有效到场', '租赁成交'])
+      const amounts = maximum
+        ? ['¥1,000,000.00', '¥6,000.00', '¥994,000.00', '¥1,000,000.00', '¥6,000.00', '¥994,000.00']
+        : ['¥20.00', '¥0.12', '¥19.88', '¥1,000.00', '¥6.00', '¥994.00']
+      await expect(table.getByRole('cell')).toHaveText(amounts)
+      await expect(drawer.locator('.ow-quote-total strong')).toHaveText(maximum ? '¥2,000,000.00' : '¥1,020.00')
+      for (const width of [320, 390, 520, 521, 700, 768, 1440]) {
+        await page.setViewportSize({ width, height: 844 })
+        await expectRecordLayout(body, '.ow-detail-property strong, .ow-rewards, tbody td, .ow-quote-total > *', '报价详情 ' + width)
+        if (width === 320 || width === 390) {
+          await table.screenshot({ path: test.info().outputPath('reward-split-' + width + '.png'), animations: 'disabled' })
+        }
+      }
+      await page.setViewportSize({ width: 320, height: 844 })
+      await drawer.getByRole('button', { name: '接受报价' }).tap()
+      await expect(drawer.getByRole('heading', { name: '确认授予推广权限？' })).toBeVisible()
+      await expectRecordLayout(body, '.ow-intro, .ow-decision-note, .ow-detail-property strong', '授权二次确认')
+      await expect(drawer.getByRole('button', { name: '确认授权' })).toBeVisible()
+      expect(api.writes).toEqual([])
+    })
+  }
+
+  test('菜单可触屏开合，点选路由后关闭，对话框打开时转回大屏恢复侧栏', async ({ page, context }) => {
+    await fixture(context)
+    await page.goto('/owner')
+    const trigger = page.getByRole('button', { name: '打开房东工作台菜单' })
+    await trigger.tap()
+    const menu = page.getByRole('dialog', { name: '房东工作台菜单' })
+    await expect(menu).toBeInViewport()
+    await menu.getByRole('link', { name: '推广合作' }).tap()
+    await expect(page).toHaveURL(/\/owner\/cooperations/)
+    await expect(menu).toBeHidden()
+    await trigger.tap()
+    await page.setViewportSize({ width: 1360, height: 880 })
+    await expect(menu).toBeHidden()
+    await expect(trigger).toBeHidden()
+    await expect(page.getByRole('navigation', { name: '房东工作台导航' })).toBeInViewport()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  })
 })

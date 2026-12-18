@@ -26,7 +26,7 @@ public final class PromotionContracts {
 
     /** 合作决定，版本用于防止旧页面覆盖，原因用于审计。 */
     public record Decision(
-            @Min(0) long version, boolean approve, @NotBlank @Size(max = 500) String reason) {}
+            @Min(0) long version, @NotNull Boolean approve, @NotBlank @Size(max = 500) String reason) {}
 
     /** 帖子内容输入，图片可为空；创作者发布入口必须关联一个已经生效的本人推广合作。 */
     public record PostInput(

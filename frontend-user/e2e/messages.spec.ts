@@ -1,5 +1,4 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mkdirSync } from 'node:fs'
 import { mockConversationSocket } from './conversation-fixture'
 
 const person = { id: 42, username: '小林同学', roles: ['TENANT'] }
@@ -43,7 +42,7 @@ const text = [
 /** 使用虚构会话、HTTP响应和原生WebSocket模拟帧验收桌面消息界面。 */
 async function fixture(
   page: Page,
-  options: { failList?: boolean; failMessages?: boolean; longHistory?: boolean } = {},
+  options: { failList?: boolean; failMessages?: boolean; longHistory?: boolean; waitForIdentity?: Promise<void> } = {},
 ) {
   await page.addInitScript(
     (user) =>
@@ -70,7 +69,10 @@ async function fixture(
           data,
         },
       })
-    if (path === '/api/me') return send(person)
+    if (path === '/api/me') {
+      await options.waitForIdentity
+      return send(person)
+    }
     if (path === '/api/me/unread-counts') return send({messages:0, notifications:0})
     if (/^\/api\/me\/conversations\/\d+\/read$/.test(path)) return send(null)
     if (/^\/api\/conversations\/\d+$/.test(path)) {
@@ -106,6 +108,21 @@ async function fixture(
   return { socket, calls, missed }
 }
 
+test('直达消息页时路由鉴权完成前不提前连接，页面只建立一条咨询连接', async ({ page }) => {
+  let resume!: () => void
+  const waitForIdentity = new Promise<void>(resolve => { resume = resolve })
+  const { socket, calls } = await fixture(page, { waitForIdentity })
+  await page.goto('/messages')
+  await expect.poll(() => calls.includes('/api/me')).toBe(true)
+  const initialRequests = [...calls]
+  resume()
+  await expect(page.getByRole('heading', { name: '消息', exact: true })).toBeVisible()
+  await expect.poll(() => socket.authentications).toBeGreaterThan(0)
+  expect(initialRequests).not.toContain('/api/me/unread-counts')
+  expect(socket.attempts).toBe(1)
+  expect(socket.workspaces).toEqual(['PERSONAL'])
+})
+
 /** 用整行会话入口选择联系人。 */
 async function selectFirst(page: Page) {
   await page.getByTitle('与林间的房东的对话', { exact: true }).click()
@@ -131,8 +148,7 @@ test('消息页复用全局侧栏，左右分栏显示真实会话摘要和聊�
   await page.getByRole('log').evaluate((element) => {
     element.scrollTop = 0
   })
-  mkdirSync('../.local', { recursive: true })
-  await page.screenshot({ path: '../.local/enjoy-rent-messages-desktop.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('enjoy-rent-messages-desktop.png'), animations: 'disabled' })
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
 })
 
@@ -259,4 +275,25 @@ test('订阅恢复后补齐漏收的消息，随后重复投递只显示一次�
   socket.push({ type: 'NEW_MESSAGE', conversationId: 2, message })
   await expect(bubble).toHaveCount(1)
   await expect(draft).toHaveValue('还没有发送的回复')
+})
+
+test.describe('手机消息', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  test('返回会话列表后重新打开同一对话，草稿保留，同屏不挤占输入区', async ({ page }) => {
+    await fixture(page)
+    await page.goto('/messages')
+    const first = page.getByTitle('与林间的房东的对话', { exact: true })
+    await first.tap()
+    await expect(first).toBeHidden()
+    const input = page.getByLabel('文字留言', { exact: true })
+    await input.fill('周日上午也可以。')
+    await expect(input).toBeInViewport()
+    await page.getByRole('button', { name: '返回会话列表' }).tap()
+    await expect(first).toBeVisible()
+    await expect(input).toBeHidden()
+    await first.tap()
+    await expect(input).toHaveValue('周日上午也可以。')
+    await page.getByRole('button', { name: '发送', exact: true }).tap()
+    await expect(page.getByRole('log')).toContainText('周日上午也可以。')
+  })
 })

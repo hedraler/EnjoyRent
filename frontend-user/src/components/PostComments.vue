@@ -90,6 +90,7 @@ async function focus(target: PropertyComment | null = null) {
   reply.value = target
   await nextTick()
   composer.value?.focus({ preventScroll: true })
+  composer.value?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 }
 /** 重试复用UUID，只有服务端成功后清空草稿，回复目标改变时生成新请求。 */
 async function send() {
@@ -273,6 +274,7 @@ onBeforeUnmount(() => {
             maxlength="1000"
             rows="1"
             @click="!user && signedIn()"
+            @keydown.enter="!user && signedIn()"
           ></textarea
           ><button
             v-if="draft.trim()"

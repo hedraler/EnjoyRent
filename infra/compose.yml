@@ -1,74 +1,112 @@
-name: enjoy-rent
+name: enjoy-rent-dev
+
+x-common: &common
+  restart: unless-stopped
+  logging:
+    driver: local
+    options: {max-size: "10m", max-file: "3"}
 
 services:
-  namesrv:
-    image: apache/rocketmq:5.3.4
-    command: ["sh", "mqnamesrv"]
-    environment:
-      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m"
-    ports:
-      - "192.168.100.90:9876:9876"
-
-  broker:
-    image: apache/rocketmq:5.3.4
-    command:
-      - sh
-      - mqbroker
-      - -n
-      - namesrv:9876
-      - -c
-      - /home/rocketmq/broker.conf
-    environment:
-      JAVA_OPT_EXT: "-Xms512m -Xmx512m -Xmn128m"
-    depends_on:
-      - namesrv
-    ports:
-      - "192.168.100.90:10911:10911"
-      - "192.168.100.90:10909:10909"
-    volumes:
-      - ./rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
-      - mq-data:/home/rocketmq/store
-
-  dashboard:
-    image: apacherocketmq/rocketmq-dashboard:2.1.0
-    profiles: ["dashboard"]
-    depends_on:
-      - broker
-    # 管理页面监听虚拟机的开发网卡，供 Windows 浏览器直接访问。
-    network_mode: host
-    environment:
-      ROCKETMQ_CONFIG_NAMESRVADDRS: "192.168.100.90:9876"
-      SERVER_ADDRESS: "192.168.100.90"
-      SERVER_PORT: "8082"
-
   mysql:
+    <<: *common
     image: mysql:8.4
     environment:
-      # ${变量名:?提示}：变量未设置或为空时，直接报错。
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在.env中设置管理员密码}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:?请在.env中设置数据库名}
-      MYSQL_USER: ${MYSQL_USER:?请在.env中设置应用账号}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在.env中设置应用账号密码}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?missing MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:?missing MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER:?missing MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?missing MYSQL_PASSWORD}
+      MYSQL_ROOT_HOST: localhost
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
-    ports:
-      - "192.168.100.90:13306:3306"
-    volumes:
-      - mysql-data:/var/lib/mysql
+      - --default-time-zone=+00:00
+      - --log-bin-trust-function-creators=1
+    ports: ["127.0.0.1:${MYSQL_PORT:-13306}:3306"]
+    volumes: ["mysql-data:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp -h127.0.0.1 -u"$$MYSQL_USER" "$$MYSQL_DATABASE" -Nse "SELECT 1"']
+      start_period: 40s
+      interval: 5s
+      timeout: 4s
+      retries: 15
 
+  # The independent test instance never joins the Sentinel group.
   redis:
+    <<: *common
     image: redis:7.4
-    command:
-      - redis-server
-      - --appendonly
-      - "yes"
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "192mb", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:${REDIS_TEST_PORT:-16379}:6379"]
+    volumes: ["redis-test-data:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  namesrv:
+    <<: *common
+    image: apache/rocketmq:5.3.4
+    command: ["sh", "mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: "-Xms128m -Xmx256m -Xmn64m -XX:ActiveProcessorCount=2"
+    ports: ["127.0.0.1:9876:9876"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/9876"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # Only set ownership on the dedicated mount point. Broker runs as uid 3000.
+  mq-init:
+    image: apache/rocketmq:5.3.4
+    user: "0:0"
+    entrypoint: ["chown", "rocketmq:rocketmq", "/home/rocketmq/store"]
+    volumes: ["mq-data:/home/rocketmq/store"]
+    restart: "no"
+
+  # Dashboard uses the broker's network namespace. Both clients can reach
+  # the same advertised loopback address without exposing broker ports on LAN.
+  broker:
+    <<: *common
+    image: apache/rocketmq:5.3.4
+    command: ["sh", "mqbroker", "-n", "namesrv:9876", "-c", "/home/rocketmq/broker.conf"]
+    environment:
+      JAVA_OPT_EXT: "-Xms384m -Xmx512m -Xmn128m -XX:ActiveProcessorCount=4"
+    depends_on:
+      namesrv: {condition: service_healthy}
+      mq-init: {condition: service_completed_successfully}
     ports:
-      - "192.168.100.90:16379:6379"
+      - "127.0.0.1:10911:10911"
+      - "127.0.0.1:10909:10909"
+      - "127.0.0.1:8082:8082"
     volumes:
-      - redis-data:/data
+      - ./rocketmq/broker.conf:/home/rocketmq/broker.conf:ro
+      - mq-data:/home/rocketmq/store
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/10911"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 20s
+
+  dashboard:
+    <<: *common
+    image: apacherocketmq/rocketmq-dashboard:2.1.0
+    network_mode: service:broker
+    depends_on:
+      broker: {condition: service_healthy, restart: true}
+    environment:
+      JAVA_OPTS: "-Xms96m -Xmx256m -Drocketmq.namesrv.addr=namesrv:9876 -Dserver.port=8082"
+      ROCKETMQ_CONFIG_NAMESRVADDRS: "namesrv:9876"
+      SERVER_PORT: "8082"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8082/ || curl -fsS -o /dev/null http://127.0.0.1:8082/"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
 
 volumes:
-  mq-data:
-  mysql-data:
-  redis-data:
+  mq-data: {}
+  mysql-data: {}
+  redis-test-data: {}

@@ -53,6 +53,7 @@ import org.springframework.web.server.ResponseStatusException;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class BookingBrokerRecoveryIT {
     @Autowired BookingService bookings;
+    @Autowired BookingDelivery delivery;
     @Autowired RocketMqClients clients;
     @Autowired @org.springframework.beans.factory.annotation.Qualifier("bookingNoticeSubscription")
     RocketSubscription noticeRoute;
@@ -70,6 +71,7 @@ class BookingBrokerRecoveryIT {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry properties) {
         String topic = isolatedTopic();
+        properties.add("app.booking.namesrv", () -> "127.0.0.1:9876");
         properties.add("app.booking.topic", () -> topic);
         properties.add("app.booking.group-prefix", () -> topic);
         properties.add("app.booking.notice-topic", () -> topic + "-notice");
@@ -177,15 +179,44 @@ class BookingBrokerRecoveryIT {
         assertThat(jdbc.queryForObject("SELECT status FROM booking WHERE id=?", String.class, unpaid)).isEqualTo("EXPIRED");
         assertThat(count("SELECT COUNT(*) FROM operation_event WHERE subject_type='BOOKING' AND subject_id=? AND action='PAYMENT_TIMEOUT'",
                 unpaid)).isOne();
+        verifyManualReplayAndConsumerRetry(owner, unit);
         verifyNoticeGroupOutage(owner, unit);
+    }
+
+    /** 首次发出前失败，按原事件重试。消费者首次拒收后，只有真实 Broker 再次投递才会完成通知。 */
+    private void verifyManualReplayAndConsumerRetry(BusinessActor owner, long unit) throws Exception {
+        long id = create(unit, actor("TENANT"));
+        doThrow(new IllegalStateException("fixture: before first notice send")).doCallRealMethod()
+                .when(mq).send(argThat(task -> task != null && task.bookingId() == id && task.isNotice()), any());
+        bookings.accept(id, new Action(0, "按原事件恢复通知"), owner);
+        var pending = notice(id);
+        await().atMost(Duration.ofSeconds(40)).until(() -> checked(id));
+        verify(mq, times(1)).send(eq(pending), any());
+        assertThat(outbox.load(pending).sent()).isFalse();
+        assertThat(noticeCount(pending)).isZero();
+        doThrow(new IllegalStateException("fixture: reject first delivery")).doCallRealMethod()
+                .when(inbox).receive(eq(pending.key()), any());
+        assertThat(delivery.replay(pending.key())).isTrue();
+        await().atMost(Duration.ofSeconds(55)).until(() -> outbox.load(pending).sent() && noticeCount(pending) == 1);
+        verify(mq, times(2)).send(eq(pending), any());
+        verify(inbox, times(2)).receive(eq(pending.key()), any());
+        var api = noticeConsumer().getDefaultMQPushConsumerImpl().getmQClientFactory().getMQClientAPIImpl();
+        long retries = api.getTopicStatsInfo("127.0.0.1:10911", "%RETRY%" + noticeRoute.group(), 5000)
+                .getOffsetTable().values().stream().mapToLong(offset -> offset.getMaxOffset()).sum();
+        assertThat(retries).isPositive();
+        System.out.printf("BOOKING_MANUAL_REPLAY=%s BROKER_RETRIES=%d NOTICES=1%n", pending.key(), retries);
+    }
+
+    /** 按通知消费组定位实际订阅客户端，供重试统计和消费暂停后的积压恢复验证使用。 */
+    private org.apache.rocketmq.client.consumer.DefaultMQPushConsumer noticeConsumer() {
+        var consumers = (List<?>) ReflectionTestUtils.getField(clients, "consumers");
+        return consumers.stream().map(org.apache.rocketmq.client.consumer.DefaultMQPushConsumer.class::cast)
+                .filter(client -> client.getConsumerGroup().equals(noticeRoute.group())).findFirst().orElseThrow();
     }
 
     /** 单独停掉通知组，检查接受审计、预算和超时投递，再恢复同组订阅读取积压。 */
     private void verifyNoticeGroupOutage(BusinessActor owner, long unit) throws Exception {
-        var consumers = (List<?>) ReflectionTestUtils.getField(clients, "consumers");
-        var noticeConsumer = consumers.stream()
-                .map(org.apache.rocketmq.client.consumer.DefaultMQPushConsumer.class::cast)
-                .filter(client -> client.getConsumerGroup().equals(noticeRoute.group())).findFirst().orElseThrow();
+        var noticeConsumer = noticeConsumer();
         var api = noticeConsumer.getDefaultMQPushConsumerImpl().getmQClientFactory().getMQClientAPIImpl();
         noticeConsumer.shutdown();
         var tenant = actor("TENANT");
@@ -280,7 +311,8 @@ class BookingBrokerRecoveryIT {
                     "com.enjoyrent.infrastructure.messaging.BookingCrashWorker").redirectErrorStream(true)
                     .redirectOutput(Path.of("target", "booking-crash-worker.log").toFile()).start();
             try (var stdin = new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8)) {
-                stdin.write(String.join("\n", database.source().getJdbcUrl(), database.source().getPassword(),
+                stdin.write(String.join("\n", database.source().getJdbcUrl(), database.source().getUsername(),
+                        database.source().getPassword(),
                         isolatedTopic(), Long.toString(task.bookingId()), Long.toString(task.noticeEventId())) + "\n");
             }
             assertThat(child.waitFor(45, TimeUnit.SECONDS)).isTrue();

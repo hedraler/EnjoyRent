@@ -5,7 +5,10 @@ import com.enjoyrent.promotion.ranking.PostRankEvents;
 import com.enjoyrent.support.SupportContracts.*;
 import com.enjoyrent.support.event.ConversationChanged;
 import com.enjoyrent.support.profile.MembershipAge;
+import com.enjoyrent.support.notice.CaseNoticeSnapshot;
+import com.enjoyrent.support.share.PostShareCards;
 import com.enjoyrent.common.api.PageResult;
+import com.enjoyrent.common.business.ReviewQueue;
 import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
 import com.enjoyrent.common.security.BusinessActor;
@@ -66,10 +69,14 @@ public class SupportService {
         return profile(actor);
     }
     // 聊天通知仅用于本身份的消息中心，通用通知列表也不得泄露或标读另一身份的会话。
-    private static final String NOTICE_SCOPE = " FROM notification n WHERE n.user_id=? AND (n.subject_type<>'CONVERSATION' OR EXISTS "+
+    private static final String NOTICE_SCOPE = " FROM notification n WHERE n.user_id=? AND (n.subject_type<>'CASE' OR EXISTS "+
+            "(SELECT 1 FROM support_case sc WHERE sc.id=n.subject_id AND sc.reporter_user_id=n.user_id AND sc.status='CLOSED')) "+
+            "AND (n.subject_type<>'CONVERSATION' OR EXISTS "+
             "(SELECT 1 FROM conversation c WHERE c.id=n.subject_id AND "+ChatAccess.MEMBER+"))";
+    /** 默认以个人身份分页查询本人收到的通知。 */
     @Transactional(readOnly=true)
     public PageResult<Notice> notices(BusinessActor actor,int page,int size) {return notices(actor,page,size,ChatScope.PERSONAL);}
+    /** 根据会话身份选择默认通知范围，房东查询房东工作台，其余身份查询租客通知。 */
     @Transactional(readOnly=true)
     public PageResult<Notice> notices(BusinessActor actor,int page,int size,ChatScope scope) {
         return notices(actor,page,size,scope,scope==ChatScope.OWNER?"OWNER":"TENANT");
@@ -81,9 +88,10 @@ public class SupportService {
             """+ChatAccess.MEMBER+"""
                )) OR (s.notice_id IS NOT NULL AND (?='TENANT' OR s.audience=?))
                OR (?='TENANT' AND s.notice_id IS NULL AND n.subject_type NOT IN
-                   ('BOOKING','INTENT','CONTRACT','RENT_BILL','COOPERATION','REWARD','CONVERSATION','OWNER_CHAT_HINT')))
+                   ('BOOKING','INTENT','CONTRACT','RENT_BILL','COOPERATION','REWARD','CONVERSATION','OWNER_CHAT_HINT','CASE')))
             """;
 
+    /** 按接收人和会话身份查询通知，列表与总数使用相同条件。启用通知快照时，租客端只显示房东和创作者工作台的通用提示，隐藏具体业务编号。 */
     @Transactional(readOnly=true)
     public PageResult<Notice> notices(BusinessActor actor,int page,int size,ChatScope scope,String audience) {
         scope.authorize(actor);
@@ -103,10 +111,13 @@ public class SupportService {
         return page(NOTICE_SCOPE,new Object[]{me,me,scope.name(),me,scope.name()},page,size,
                 r->new Notice(r.number("id"),r.text("title"),r.text("subject_type"),r.number("subject_id"),r.time("read_at"),r.time("created_at")));
     }
+    /** 默认以个人身份标记本人收到的通知为已读。 */
     public void read(long id,BusinessActor actor) { read(id,actor,ChatScope.PERSONAL); }
+    /** 按会话身份选择房东或租客通知范围，再标记指定通知为已读。 */
     public void read(long id,BusinessActor actor,ChatScope scope) {
         read(id,actor,scope,scope==ChatScope.OWNER?"OWNER":"TENANT");
     }
+    /** 锁定当前身份可见的通知。仅当会话通知首次变为已读时，才发布会话已读事件。 */
     public void read(long id,BusinessActor actor,ChatScope scope,String audience) {
         scope.authorize(actor);
         long me=actor.userId();
@@ -119,8 +130,10 @@ public class SupportService {
                 && "CONVERSATION".equals(row.text("subject_type")))
             events.publishEvent(ConversationChanged.read(row.number("subject_id"),me,scope));
     }
+    /** 默认以个人身份从指定入口发起咨询。 */
     public Conversation contact(Contact input, BusinessActor actor) { return contact(input, actor, ChatScope.PERSONAL); }
 
+    /** 从用户主页、帖子、房源或合作记录确定咨询对象，拒绝向本人发起咨询。按双方账号及会话身份复用或创建会话，并关联本次业务来源。 */
     public Conversation contact(Contact input, BusinessActor actor, ChatScope scope) {
         scope.authorize(actor);
         long other;
@@ -184,6 +197,7 @@ public class SupportService {
             LEFT JOIN user_profile p ON p.user_id=u.id
             LEFT JOIN consultation_message m ON m.id=(SELECT MAX(recent.id) FROM consultation_message recent WHERE recent.conversation_id=c.id)
             """;
+    /** 校验当前身份及会话成员资格，读取双方角色、最近一条消息和未读标记。 */
     private Row summaryRow(long id,BusinessActor actor,ChatScope scope) {
         scope.authorize(actor);
         long me = actor.userId();
@@ -192,10 +206,12 @@ public class SupportService {
         if (row == null) throw missing();
         return row;
     }
+    /** 根据账号排序确定的列前缀，提取一方的账号、会话身份及所持角色。 */
     private Participant party(Row c,String end) {
         return new Participant(c.number("user_"+end),ChatScope.valueOf(c.text(end+"_scope")),
                 c.number(end+"_creator") != 0,c.number(end+"_owner") != 0);
     }
+    /** 按当前用户区分会话双方，优先显示本次进入会话的业务来源。仅在查询详情时加载所有关联来源。 */
     private Conversation summary(Row row,BusinessActor actor,boolean detail,Context entered) {
         boolean low = row.number("user_low")==actor.userId();
         Participant me=party(row,low?"low":"high"), other=party(row,low?"high":"low");
@@ -206,17 +222,22 @@ public class SupportService {
         return new Conversation(id,other.userId(),context==null?"USER":context.type(),context==null?0:context.id(),
                 row.text("other_display_name"),row.text("last_message"),row.time("last_message_at"),me,other,contexts,row.number("unread")!=0);
     }
+    /** 提取消息关联的业务类型和编号，未记录来源时返回空值。 */
     private Context source(Row row) {
         return row.text("context_type")==null ? null : new Context(row.text("context_type"),row.number("context_id"));
     }
+    /** 默认以个人身份查询本人参与的会话详情。 */
     @Transactional(readOnly=true)
     public Conversation conversationDetail(long id,BusinessActor actor) {return conversationDetail(id,actor,ChatScope.PERSONAL);}
+    /** 校验指定身份的成员资格，返回会话摘要及全部关联来源。 */
     @Transactional(readOnly=true)
     public Conversation conversationDetail(long id,BusinessActor actor,ChatScope scope) {
         return summary(summaryRow(id,actor,scope),actor,true,null);
     }
+    /** 默认以个人身份分页查询本人参与的会话。 */
     @Transactional(readOnly=true)
     public PageResult<Conversation> conversations(BusinessActor actor,int page,int size) {return conversations(actor,page,size,ChatScope.PERSONAL);}
+    /** 按最近消息时间倒序列出当前身份参与的会话，列表和总数使用相同的成员条件。 */
     @Transactional(readOnly=true)
     public PageResult<Conversation> conversations(BusinessActor actor,int page,int size,ChatScope scope) {
         PageResult.validate(page,size);
@@ -229,14 +250,25 @@ public class SupportService {
                 db.count("SELECT COUNT(*) FROM conversation c"+filter,me,scope.name(),me,scope.name()));
     }
 
+    /** 默认以个人身份分页读取会话消息。 */
     @Transactional(readOnly=true)
     public PageResult<Message> messages(long id,BusinessActor actor,int page,int size) {return messages(id,actor,page,size,ChatScope.PERSONAL);}
+    /** 核实成员身份后按消息编号倒序分页，分享卡片按帖子当前的公开状态展示。 */
     @Transactional(readOnly=true)
     public PageResult<Message> messages(long id,BusinessActor actor,int page,int size,ChatScope scope) {
+        PageResult.validate(page,size);
         long target=ChatAccess.member(db,id,actor,scope,false).number("id");
-        return page(" FROM consultation_message WHERE conversation_id=?",new Object[]{target},page,size,this::message);
+        var rows=db.list(PostShareCards.MESSAGE_SELECT+"WHERE m.conversation_id=? ORDER BY m.id DESC LIMIT ? OFFSET ?",
+                target,size,(page-1)*size);
+        return new PageResult<>(rows.stream().map(this::message).toList(),page,size,
+                db.count("SELECT COUNT(*) FROM consultation_message WHERE conversation_id=?",target));
     }
+    /** 默认以个人身份向指定会话发送文字消息。 */
     public Message send(long id,Send input,BusinessActor actor) {return send(id,input,actor,ChatScope.PERSONAL);}
+    /**
+     * 锁定会话并按发送人和请求编号识别重试。
+     * 仅当会话与去除首尾空格后的文字一致且原消息不是分享卡片时才复用结果，新消息入库后发布会话变更事件。
+     */
     public Message send(long id,Send input,BusinessActor actor,ChatScope scope) {
         Row c=ChatAccess.member(db,id,actor,scope,true);
         long target=c.number("id");
@@ -272,14 +304,15 @@ public class SupportService {
         if ("ConversationCreated".equals(type))
             return new ConversationChanged(conversation,first,low,second,high,null,null,"CONVERSATION_CREATED");
         if (!"MessageStored".equals(type)) return null;
-        Row m=db.one("SELECT * FROM consultation_message WHERE id=? AND conversation_id=?",messageId,conversation);
+        Row m=db.one(PostShareCards.MESSAGE_SELECT+"WHERE m.id=? AND m.conversation_id=?",messageId,conversation);
         if (m==null || (m.number("sender_user_id")!=first && m.number("sender_user_id")!=second)) return null;
         return new ConversationChanged(conversation,first,low,second,high,UUID.fromString(m.text("request_id")),message(m),"NEW_MESSAGE");
     }
+    /** 根据是否关联帖子组装文字或分享消息，卡片内容由分享组件按可见性筛选。 */
     private Message message(Row row) {
-        Row share=db.one("SELECT post_id FROM message_post_share WHERE message_id=?",row.number("id"));
+        Long postId=row.nullable("post_id");
         return new Message(row.number("id"),row.number("sender_user_id"),row.text("body"),row.time("created_at"),
-                share==null?"TEXT":"POST_SHARE",share==null?null:com.enjoyrent.support.share.PostShareCards.read(db,json,share.number("post_id")),source(row));
+                postId==null?"TEXT":"POST_SHARE",postId==null?null:PostShareCards.card(row,json,postId),source(row));
     }
     /** 收藏或取消收藏公开帖子，重复操作不产生重复关系。 */
     public void favorite(long postId,boolean enabled,BusinessActor actor){
@@ -294,30 +327,183 @@ public class SupportService {
                 : db.update("DELETE FROM post_favorite WHERE user_id=? AND post_id=?",actor.userId(),postId);
         if (changed == 1 && postRank != null) postRank.changed(postId);
     }
-    /** 读取本人收藏中当前仍公开的帖子，隐藏内容不会被收藏入口重新公开。 */
+    /** 由推广模块按本人身份批量读取仍公开且作者未停用的收藏帖子。 */
     @Transactional(readOnly=true)
-    public PageResult<com.enjoyrent.promotion.dto.PromotionContracts.Post> favorites(BusinessActor actor,int page,int size){PageResult.validate(page,size);String filter=" FROM community_post WHERE status='PUBLIC' AND id IN (SELECT post_id FROM post_favorite WHERE user_id=?)";return new PageResult<>(db.list("SELECT id"+filter+" ORDER BY id DESC LIMIT ? OFFSET ?",actor.userId(),size,(page-1)*size).stream().map(r->promotion.detail(r.number("id"))).toList(),page,size,db.count("SELECT COUNT(*)"+filter,actor.userId()));}
+    public PageResult<com.enjoyrent.promotion.dto.PromotionContracts.Post> favorites(
+            BusinessActor actor, int page, int size) {
+        return promotion.favorites(actor, page, size);
+    }
     /** 本人对公开内容或有权访问的业务提出运营申诉，私有证据仅本人及管理员可读。 */
     public Case report(Report input,BusinessActor actor){
-        switch(input.subjectType()){case "POST"->promotion.detail(input.subjectId());case "BOOKING"->bookings.detail(input.subjectId(),actor);case "INTENT"->leases.detail(input.subjectId(),actor);case "REWARD"->{Row reward=db.one("SELECT booking_id FROM reward_claim WHERE id=?",input.subjectId());if(reward==null)throw missing();bookings.detail(reward.number("booking_id"),actor);}default->throw bad("申诉对象不合法");}
+        switch(input.subjectType()) {
+            case "POST" -> promotion.detail(input.subjectId());
+            case "BOOKING" -> bookings.detail(input.subjectId(),actor);
+            case "INTENT" -> leases.detail(input.subjectId(),actor);
+            case "REWARD" -> {
+                Row reward=db.one("SELECT booking_id FROM reward_claim WHERE id=?",input.subjectId());
+                if(reward==null)throw missing();
+                bookings.detail(reward.number("booking_id"),actor);
+            }
+            default -> throw bad("申诉对象不合法");
+        }
+        if(new HashSet<>(input.evidenceFileIds()).size()!=input.evidenceFileIds().size())throw bad("请勿重复上传同一份凭证");
         for(Long id:input.evidenceFileIds())files.require(id,actor.userId(),FilePurpose.LEASE_EVIDENCE);
-        long id=db.insert("INSERT INTO support_case(reporter_user_id,subject_type,subject_id,reason,evidence_json) VALUES(?,?,?,?,?)",actor.userId(),input.subjectType(),input.subjectId(),input.reason().trim(),json.writeValueAsString(input.evidenceFileIds()));promotion.event(actor,"CASE",id,"REPORT",input.reason());return caseView(db.one("SELECT * FROM support_case WHERE id=?",id));
+        String evidence=json.writeValueAsString(input.evidenceFileIds());
+        // 同一举报人并发重试先串行化。仅复用内容完全相同、仍未处理的工单。
+        if(db.one("SELECT id FROM app_user WHERE id=? AND enabled=TRUE FOR UPDATE",actor.userId())==null)throw forbidden();
+        Row existing=db.one("""
+                SELECT * FROM support_case WHERE reporter_user_id=? AND subject_type=? AND subject_id=?
+                  AND status='OPEN' AND CAST(reason AS BINARY)=CAST(? AS BINARY) AND evidence_json=CAST(? AS JSON)
+                ORDER BY id DESC LIMIT 1 FOR UPDATE
+                """,actor.userId(),input.subjectType(),input.subjectId(),input.reason(),evidence);
+        if(existing!=null)return caseView(existing);
+        long id=db.insert("""
+                INSERT INTO support_case(reporter_user_id,subject_type,subject_id,reason,evidence_json)
+                VALUES(?,?,?,?,?)
+                """,actor.userId(),input.subjectType(),input.subjectId(),input.reason(),evidence);
+        promotion.event(actor,"CASE",id,"REPORT",input.reason());
+        return myCase(id,actor);
     }
     /** 本人读取申诉，管理员读取核查队列。 */
     @Transactional(readOnly=true)
-    public PageResult<Case> cases(BusinessActor actor,int page,int size){return actor.roles().contains("ROLE_ADMIN")?page(" FROM support_case",new Object[]{},page,size,this::caseView):page(" FROM support_case WHERE reporter_user_id=?",new Object[]{actor.userId()},page,size,this::caseView);}
+    public PageResult<Case> cases(BusinessActor actor,int page,int size){
+        return actor.roles().contains("ROLE_ADMIN") ? page(" FROM support_case",new Object[]{},page,size,this::caseView)
+                : myCases(actor,page,size);
+    }
+    /** 分页查询本人提交的举报和申诉，管理员在个人页面也只看自己的记录。 */
+    @Transactional(readOnly=true)
+    public PageResult<Case> myCases(BusinessActor actor,int page,int size) {
+        return page(" FROM support_case WHERE reporter_user_id=?",new Object[]{actor.userId()},page,size,this::caseView);
+    }
+    /** 按工单编号和提交人读取详情，记录不存在或由他人提交时均返回未找到。 */
+    @Transactional(readOnly=true)
+    public Case myCase(long id,BusinessActor actor) {
+        Row row=db.one("SELECT * FROM support_case WHERE id=? AND reporter_user_id=?",id,actor.userId());
+        if(row==null)throw missing();
+        return caseView(row);
+    }
+    /** 先按工单筛选并分页，再按主键关联原帖或原预约。缺少关联记录时保留工单并禁止在列表办理。 */
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public PageResult<Case> reviewQueue(BusinessActor actor, Long id, String status, int page, int size) {
+        var filter = ReviewQueue.CASES.filter(actor, id, status);
+        PageResult.validate(page, size);
+        String from = " FROM support_case" + filter.sql();
+        var args = new ArrayList<>(Arrays.asList(filter.values()));
+        args.add(size);
+        args.add((page - 1) * size);
+        args.add(actor.userId());
+        var rows = db.list("""
+                SELECT sc.*, p.author_user_id, b.id AS linked_booking, b.tenant_user_id, b.source_json,
+                       COALESCE(b.owner_user_id,c.owner_user_id) AS owner_user_id,
+                       (reviewer.user_id IS NOT NULL) AS reviewer_owns
+                FROM (SELECT *
+                """ + from + """
+                 ORDER BY id DESC LIMIT ? OFFSET ?) sc
+                LEFT JOIN community_post p ON sc.subject_type='POST' AND p.id=sc.subject_id
+                LEFT JOIN cooperation c ON c.id=p.cooperation_id
+                LEFT JOIN rental_unit u ON u.id=c.unit_id
+                LEFT JOIN rental_property h ON h.id=u.property_id
+                LEFT JOIN lease_intent i ON sc.subject_type='INTENT' AND i.id=sc.subject_id
+                LEFT JOIN reward_claim r ON sc.subject_type='REWARD' AND r.id=sc.subject_id
+                LEFT JOIN booking b ON b.id=CASE sc.subject_type
+                    WHEN 'BOOKING' THEN sc.subject_id WHEN 'INTENT' THEN i.booking_id WHEN 'REWARD' THEN r.booking_id END
+                LEFT JOIN owner_profile reviewer ON reviewer.user_id=?
+                    AND reviewer.verified_owner_id=COALESCE(b.verified_owner_id,h.verified_owner_id)
+                ORDER BY sc.id DESC
+                """, args.toArray());
+        var items = rows.stream().map(row -> caseView(row).withReviewBlocked(reviewBlocked(row, actor.userId()))).toList();
+        return new PageResult<>(items, page, size, db.count("SELECT COUNT(*)" + from, filter.values()));
+    }
+
+    /** 工单提交人、关联业务参与人及同一产权人的其他账号都需要回避。普通帖子仅核对作者和提交人。 */
+    private boolean reviewBlocked(Row row, long reviewer) {
+        if (row.number("reporter_user_id") == reviewer) return true;
+        if ("POST".equals(row.text("subject_type"))) {
+            Long author = row.nullable("author_user_id");
+            Long owner = row.nullable("owner_user_id");
+            return author == null || author == reviewer || (owner != null && (owner == reviewer || row.number("reviewer_owns") != 0));
+        }
+        return row.nullable("linked_booking") == null || bookings.reviewBlocked(row, bookings.source(row), reviewer);
+    }
+
     /** 无利益关系管理员保存核查结论，实际业务处理仍须使用相应领域接口。 */
-    public void resolve(long id,Resolve input,BusinessActor actor){actor.require("ADMIN");Row row=db.one("SELECT * FROM support_case WHERE id=? FOR UPDATE",id);if(row==null)throw missing();if(row.number("reporter_user_id")==actor.userId())throw forbidden();if(!row.text("status").equals("OPEN") || row.number("version")!=input.version())throw conflict("申诉状态已变化");independent(row,actor);db.update("UPDATE support_case SET status='CLOSED',resolution=?,reviewer_user_id=?,resolved_at=UTC_TIMESTAMP(3),version=version+1 WHERE id=?",input.resolution(),actor.userId(),id);promotion.event(actor,"CASE",id,"RESOLVE",input.resolution());db.insert("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'运营申诉已有处理结论','CASE',?)",row.number("reporter_user_id"),id);}
+    public void resolve(long id,Resolve input,BusinessActor actor){
+        actor.require("ADMIN");
+        Row row=db.one("SELECT * FROM support_case WHERE id=? FOR UPDATE",id);
+        if(row==null)throw missing();
+        if(row.number("reporter_user_id")==actor.userId())throw forbidden();
+        if(!row.text("status").equals("OPEN") || row.number("version")!=input.version())throw conflict("申诉状态已变化");
+        independent(row,actor);
+        db.update("""
+                UPDATE support_case SET status='CLOSED',resolution=?,reviewer_user_id=?,
+                    resolved_at=UTC_TIMESTAMP(3),version=version+1 WHERE id=?
+                """,input.resolution(),actor.userId(),id);
+        promotion.event(actor,"CASE",id,"RESOLVE",input.resolution());
+        long noticeId=db.insert("""
+                INSERT INTO notification(user_id,title,subject_type,subject_id)
+                VALUES(?,'举报与申诉已有处理结论','CASE',?)
+                """,row.number("reporter_user_id"),id);
+        // 旧快照触发器只识别交易和工作台事件。将本人结案通知与工单同事务入箱，不复制私有材料。
+        if(distributedChat) CaseNoticeSnapshot.store(db,List.of(noticeId));
+    }
     /** 管理员分页读取不可变操作历史。 */
     @Transactional(readOnly=true)
     public PageResult<Event> events(BusinessActor actor,int page,int size){actor.require("ADMIN");return page(" FROM operation_event",new Object[]{},page,size,r->new Event(r.number("id"),r.nullable("actor_user_id"),r.text("actor_kind"),r.text("subject_type"),r.number("subject_id"),r.text("action"),r.text("detail"),r.time("created_at")));}
     /** 本人或管理员查询独立50元预约款历史，保护其他用户的业务明细。 */
     @Transactional(readOnly=true)
-    public PageResult<Deposit> deposits(BusinessActor actor,int page,int size){String filter=actor.roles().contains("ROLE_ADMIN")?" FROM deposit_transaction":" FROM deposit_transaction WHERE booking_id IN (SELECT id FROM booking WHERE tenant_user_id=? OR owner_user_id=?)";Object[] args=actor.roles().contains("ROLE_ADMIN")?new Object[]{}:new Object[]{actor.userId(),actor.userId()};return page(filter,args,page,size,r->new Deposit(r.number("id"),r.number("booking_id"),r.text("kind"),r.number("amount_fen"),r.text("reason"),r.time("created_at")));}
+    public PageResult<Deposit> deposits(BusinessActor actor,int page,int size){
+        return actor.roles().contains("ROLE_ADMIN") ? page(" FROM deposit_transaction",new Object[]{},page,size,this::deposit)
+                : myDeposits(actor,page,size);
+    }
+    /** 仅列出本人作为租客或房东参与的预约款流水，管理员在个人页面也受此限制。 */
+    @Transactional(readOnly=true)
+    public PageResult<Deposit> myDeposits(BusinessActor actor,int page,int size) {
+        return page(" FROM deposit_transaction WHERE booking_id IN "
+                + "(SELECT id FROM booking WHERE tenant_user_id=? OR owner_user_id=?)",
+                new Object[]{actor.userId(),actor.userId()},page,size,this::deposit);
+    }
+    /** 将预约款流水转换为展示记录，保留业务类型、以分计的金额、原因和发生时间。 */
+    private Deposit deposit(Row row) {
+        return new Deposit(row.number("id"),row.number("booking_id"),row.text("kind"),row.number("amount_fen"),
+                row.text("reason"),row.time("created_at"));
+    }
     /** 只按固定服务端SQL组合有界分页。 */
     private <T> PageResult<T> page(String filter,Object[] params,int page,int size,Function<Row,T> mapper){PageResult.validate(page,size);var args=new ArrayList<>(Arrays.asList(params));args.add(size);args.add((page-1)*size);return new PageResult<>(db.list("SELECT *"+filter+" ORDER BY id DESC LIMIT ? OFFSET ?",args.toArray()).stream().map(mapper).toList(),page,size,db.count("SELECT COUNT(*)"+filter,params));}
     /** 输出私有运营申诉视图。 */
-    private Case caseView(Row row){List<Long> ids=new ArrayList<>();for(var node:json.readTree(row.text("evidence_json")))ids.add(node.asLong());return new Case(row.number("id"),row.number("reporter_user_id"),row.text("subject_type"),row.number("subject_id"),row.text("reason"),ids,row.text("status"),row.number("version"),row.text("resolution"),row.time("created_at"));}
+    private Case caseView(Row row) {
+        List<Long> ids = new ArrayList<>();
+        for (var node : json.readTree(row.text("evidence_json"))) ids.add(node.asLong());
+        return new Case(row.number("id"), row.number("reporter_user_id"), row.text("subject_type"),
+                row.number("subject_id"), row.text("reason"), ids, row.text("status"), row.number("version"),
+                row.text("resolution"), row.time("created_at"), null);
+    }
     /** 管理员不得审查自己参与或受益的业务申诉。 */
-    private void independent(Row report,BusinessActor actor){String type=report.text("subject_type");long id=report.number("subject_id");if(type.equals("POST")){Row post=db.one("SELECT author_user_id FROM community_post WHERE id=?",id);if(post!=null && post.number("author_user_id")==actor.userId())throw forbidden();if(db.count("SELECT COUNT(*) FROM community_post p JOIN cooperation c ON c.id=p.cooperation_id WHERE p.id=? AND c.owner_user_id=?",id,actor.userId())>0)throw forbidden();return;}Row booking;if(type.equals("BOOKING"))booking=db.one("SELECT * FROM booking WHERE id=?",id);else {Row parent=type.equals("INTENT")?db.one("SELECT booking_id FROM lease_intent WHERE id=?",id):db.one("SELECT booking_id FROM reward_claim WHERE id=?",id);booking=parent==null?null:db.one("SELECT * FROM booking WHERE id=?",parent.number("booking_id"));}if(booking!=null && (booking.number("owner_user_id")==actor.userId() || booking.number("tenant_user_id")==actor.userId() || (bookings.source(booking)!=null && bookings.source(booking).creatorUserId()==actor.userId())))throw forbidden();}
+    private void independent(Row report, BusinessActor actor) {
+        String type = report.text("subject_type");
+        long id = report.number("subject_id");
+        if ("POST".equals(type)) {
+            Row post = db.one("""
+                    SELECT p.author_user_id, c.owner_user_id, h.verified_owner_id
+                    FROM community_post p
+                    LEFT JOIN cooperation c ON c.id=p.cooperation_id
+                    LEFT JOIN rental_unit u ON u.id=c.unit_id
+                    LEFT JOIN rental_property h ON h.id=u.property_id
+                    WHERE p.id=?
+                    """, id);
+            if (post == null) throw missing();
+            if (post.number("author_user_id") == actor.userId()
+                    || (post.nullable("owner_user_id") != null && promotion.self(post, actor.userId()))) {
+                throw forbidden();
+            }
+            return;
+        }
+        Row booking = switch (type) {
+            case "BOOKING" -> db.one("SELECT * FROM booking WHERE id=?", id);
+            case "INTENT" -> db.one("SELECT b.* FROM booking b JOIN lease_intent i ON b.id=i.booking_id WHERE i.id=?", id);
+            case "REWARD" -> db.one("SELECT b.* FROM booking b JOIN reward_claim r ON b.id=r.booking_id WHERE r.id=?", id);
+            default -> throw conflict("无法核实工单关联业务");
+        };
+        if (booking == null) throw missing();
+        bookings.requireIndependentReviewer(booking, actor);
+    }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { homeLayout, homeName, type OwnerHome } from '../owner-workspace'
+import { homeLayout, type OwnerHome } from '../owner-workspace'
 import OwnerHomePhoto from './OwnerHomePhoto.vue'
 defineProps<{ home: OwnerHome }>()
 </script>
@@ -9,7 +9,10 @@ defineProps<{ home: OwnerHome }>()
     <div>
       <small
         >出租对象<span v-if="home.unitId"> #{{ home.unitId }}</span></small
-      ><strong>{{ homeName(home) }}</strong>
+      ><strong>
+        {{ home.title }}
+        <span v-if="home.unit" class="ow-unit-name">{{ home.title ? '·\u00a0' : '' }}{{ home.unit }}</span>
+      </strong>
       <p>{{ [home.district, homeLayout(home)].filter(Boolean).join(' · ') }}</p>
     </div>
   </div>

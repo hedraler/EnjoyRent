@@ -21,7 +21,7 @@ watch(
     </div>
     <div class="cm-property-copy">
       <p class="cm-cell-title" :title="`${property.title} · ${property.unitName}`">
-        {{ property.title }} · {{ property.unitName }}
+        {{ property.title }} <span class="cm-unit-name">·&nbsp;{{ property.unitName }}</span>
       </p>
       <p class="cm-cell-sub">
         {{

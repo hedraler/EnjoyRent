@@ -13,6 +13,7 @@ import com.enjoyrent.infrastructure.file.service.FileReferenceValidator;
 import com.enjoyrent.owner.dto.OwnerContracts;
 import com.enjoyrent.owner.mapper.*;
 import com.enjoyrent.owner.service.*;
+import com.enjoyrent.wallet.QueryBudget;
 import com.zaxxer.hikari.*;
 import org.apache.ibatis.session.SqlSessionFactory;
 import org.junit.jupiter.api.*;
@@ -44,6 +45,7 @@ class OwnerCatalogPersistenceIT {
     @Autowired FileObjectMapper files;
     @Autowired DataSource dataSource;
     @Autowired PlatformTransactionManager transactions;
+    @Autowired com.enjoyrent.infrastructure.cache.BusinessCache cache;
     private JdbcTemplate jdbc;
     private final List<Long> users = new ArrayList<>();
     private BusinessActor applicant, other, admin;
@@ -67,6 +69,7 @@ class OwnerCatalogPersistenceIT {
     @AfterEach
     void cleanup() {
         List<Long> identities = new ArrayList<>();
+        for (long user : users) jdbc.update("DELETE FROM property_post_favorite WHERE user_id=?",user);
         for (long user : users) {
             identities.addAll(jdbc.queryForList("SELECT verified_owner_id FROM owner_application WHERE applicant_user_id=? AND verified_owner_id IS NOT NULL", Long.class, user));
             jdbc.update("DELETE FROM owner_housing_application WHERE applicant_user_id=?",user);
@@ -113,7 +116,38 @@ class OwnerCatalogPersistenceIT {
         long verified = approve(applicant, identityFile);
         long shared = approve(other, otherIdentity);
         assertThat(shared).isEqualTo(verified);
-        assertThat(owners.mine(applicant,1,10).total()).isEqualTo(2);
+        var history = QueryBudget.read(jdbc,transactions,4,()->owners.mine(applicant,1,10));
+        assertThat(history.total()).isEqualTo(2);
+        assertThat(history.items()).extracting(OwnerContracts.View::status).containsExactly("APPROVED","REJECTED");
+        assertThat(history.items()).allSatisfy(row -> {
+            assertThat(row.firstHousing().applicantUserId()).isEqualTo(applicant.userId());
+            assertThat(row.firstHousing().identityApplicationId()).isEqualTo(row.id());
+            assertThat(row.history()).hasSize(1);
+            assertThat(row.history().getFirst().getDecision()).isEqualTo(row.status());
+        });
+        var reviewed = QueryBudget.read(jdbc,transactions,4,()->owners.queue(admin,"APPROVED",1,10));
+        assertThat(reviewed.items()).extracting(OwnerContracts.View::applicantUserId)
+                .containsExactly(other.userId(),applicant.userId());
+        assertThat(QueryBudget.read(jdbc,transactions,2,()->owners.queue(admin,"APPROVED",3,1)).items()).isEmpty();
+        assertThat(QueryBudget.read(jdbc,transactions,2,()->owners.housingQueue(admin,"APPROVED",1,10)).total()).isEqualTo(2);
+    }
+
+    /** 历史库的外键只保证身份申请存在。不能因此把另一个申请人的产权材料返给当前用户或准予通过。 */
+    @Test void mismatchedFirstHousingIsNeverDisclosedOrApproved() {
+        var identity = owners.submit(form(identityFile,back,proof),applicant);
+        var first = identity.firstHousing().id();
+        jdbc.update("UPDATE owner_housing_application SET applicant_user_id=? WHERE id=?",other.userId(),first);
+        try {
+            assertThat(owners.mine(applicant,1,10).items().getFirst().firstHousing()).isNull();
+            assertThat(owners.queue(admin,"PENDING",1,10).items().getFirst().firstHousing()).isNull();
+            status(409,()->owners.review(identity.id(),new OwnerContracts.Review(true,"核对申请",number()),admin));
+            status(409,()->owners.reviewHousing(first,new OwnerContracts.HousingReview(true,"核对产权"),admin));
+            assertThat(owners.housingQueue(admin,"PENDING",1,10).total()).isOne();
+            grants(applicant,0);
+            grants(other,0);
+        } finally {
+            jdbc.update("UPDATE owner_housing_application SET applicant_user_id=? WHERE id=?",applicant.userId(),first);
+        }
     }
 
     /** 验证账号身份、OWNER角色与审核历史随外层事务共同回滚，没有部分授予。 */
@@ -200,6 +234,7 @@ class OwnerCatalogPersistenceIT {
         status(400,()->properties.submit(result.id(),new CatalogContracts.Version(result.version()),owner));
     }
 
+    /** 验证公开详情只展示已上架版本，分间调整后保留房间的编号不变，移除的房间不可再访问。 */
     @Test
     void unitDetailFollowsPublishedRevisionAndStableRoomId() {
         approve(applicant, identityFile);
@@ -230,16 +265,112 @@ class OwnerCatalogPersistenceIT {
         assertThat(properties.publicUnit(draft.id(), southId).otherRooms()).isEmpty();
     }
 
+    /** 将给定的出租单元和测试房东的证明、图片组合成分间房源申请。 */
     private Write rooms(UnitInput... rooms) {
         var base = content();
         return new Write(RentalMode.ROOM, base.title(), base.city(), base.district(), base.community(), base.address(),
                 base.description(), proof, List.of(photo), List.of(rooms));
     }
 
+    /** 依次由房东提交、管理员审核、房东上架，每一步均使用前一步返回的房源版本。 */
     private View publish(View draft, BusinessActor actor) {
         var pending = properties.submit(draft.id(), new Version(draft.version()), actor);
         var approved = properties.review(draft.id(), new Review(pending.version(), true, "测试资料通过审核"), admin);
         return properties.publish(draft.id(), new Publication(approved.version(), true), actor);
+    }
+
+    /** 即使有管理员身份，已核实为同一产权人的另一个账号也不能替本人审批。 */
+    @Test void verifiedOwnerCannotReviewTheirOtherAccount() {
+        approve(other,otherIdentity);
+        var reviewer=new BusinessActor(other.userId(),Set.of("ROLE_ADMIN","ROLE_OWNER"));
+        var submitted=owners.submit(form(identityFile,back,proof),applicant);
+        var identityDecision=new OwnerContracts.Review(true,"核对同一身份",number());
+        var applicantReviewer = new BusinessActor(applicant.userId(), Set.of("ROLE_ADMIN"));
+        assertThat(owners.housingQueue(applicantReviewer, "PENDING", 1, 10).items().getFirst().reviewBlocked()).isTrue();
+        assertThat(owners.housingQueue(reviewer, "PENDING", 1, 10).items().getFirst().reviewBlocked()).isFalse();
+        status(403,()->owners.review(submitted.id(),identityDecision,reviewer));
+        owners.review(submitted.id(),identityDecision,admin);
+        var housingDecision=new OwnerContracts.HousingReview(true,"核对申请人提交的产权信息");
+        var pendingHousing = QueryBudget.read(jdbc, transactions, 2, () -> owners.housingQueue(reviewer, "PENDING", 1, 10));
+        assertThat(pendingHousing.items()).extracting(OwnerContracts.HousingView::reviewBlocked).containsExactly(true);
+        assertThat(owners.housingQueue(admin, "PENDING", 1, 10).items().getFirst().reviewBlocked()).isFalse();
+        status(403,()->owners.reviewHousing(submitted.firstHousing().id(),housingDecision,reviewer));
+        approveHousing(submitted.firstHousing().id());
+        var draft=properties.create(content(),owner(applicant));
+        var pending=properties.submit(draft.id(),new CatalogContracts.Version(draft.version()),owner(applicant));
+        var decision=new CatalogContracts.Review(pending.version(),true,"核对房源与产权信息");
+        var queue = QueryBudget.read(jdbc, transactions, 4, () -> properties.managed(reviewer, true, "PENDING", 1, 10));
+        assertThat(queue.items()).extracting(View::reviewBlocked).containsExactly(true);
+        assertThat(properties.managed(applicantReviewer, true, "PENDING", 1, 10).items().getFirst().reviewBlocked()).isTrue();
+        assertThat(properties.managed(admin, true, "PENDING", 1, 10).items().getFirst().reviewBlocked()).isFalse();
+        status(403,()->properties.review(pending.id(),decision,reviewer));
+        assertThat(properties.review(pending.id(),decision,admin).status()).isEqualTo("APPROVED");
+        long deed = file(applicant.userId(), FilePurpose.PROPERTY_OWNERSHIP);
+        var materials = new OwnerContracts.HousingMaterials(List.of(deed), "第二套虚构产权号", "虚构测试楼二单元601");
+        var extra = owners.addHousing(new OwnerContracts.AddHousing(materials, UUID.randomUUID()), owner(applicant));
+        var otherQueue = QueryBudget.read(jdbc, transactions, 2, () -> owners.housingQueue(reviewer, "PENDING", 1, 10));
+        assertThat(otherQueue.items()).extracting(OwnerContracts.HousingView::id).containsExactly(extra.id());
+        assertThat(otherQueue.items().getFirst().reviewBlocked()).isTrue();
+        assertThat(extra.reviewBlocked()).isNull();
+        status(403, () -> owners.reviewHousing(extra.id(), housingDecision, reviewer));
+        assertThat(owners.reviewHousing(extra.id(), housingDecision, admin).status()).isEqualTo("APPROVED");
+    }
+
+    /** 先审产权时身份尚未确定。身份审核发现前一审核人属于本人后，保留原决定并允许驳回后重报。 */
+    @Test
+    void housingFirstCannotGrantOwnerWhenEarlierReviewerIsTheSameVerifiedOwner() {
+        long verified = approve(other, otherIdentity);
+        var reviewer = new BusinessActor(other.userId(), Set.of("ROLE_ADMIN", "ROLE_OWNER"));
+        var group = owners.submit(form(identityFile, back, proof), applicant);
+        long housingId = group.firstHousing().id();
+        owners.reviewHousing(housingId, new OwnerContracts.HousingReview(true, "先核对产权材料"), reviewer);
+        var before = owners.mine(applicant, 1, 10).items().getFirst();
+        assertThat(before.firstHousing().status()).isEqualTo("APPROVED");
+        assertThat(before.firstHousing().reviewReason()).isEqualTo("先核对产权材料");
+        assertThat(before.firstHousing().reviewedAt()).isNotNull();
+
+        var decision = new OwnerContracts.Review(true, "核对身份信息", number());
+        status(409, () -> owners.review(group.id(), decision, admin));
+        var unchanged = owners.mine(applicant, 1, 10).items().getFirst();
+        assertThat(unchanged).usingRecursiveComparison().isEqualTo(before);
+        assertThat(unchanged.status()).isEqualTo("PENDING");
+        assertThat(unchanged.verifiedOwnerId()).isNull();
+        assertThat(unchanged.history()).isEmpty();
+        assertThat(jdbc.queryForObject("SELECT reviewer_user_id FROM owner_housing_application WHERE id=?",
+                Long.class, housingId)).isEqualTo(other.userId());
+        grants(applicant, 0);
+
+        owners.review(group.id(), new OwnerContracts.Review(false, "产权审核人需要回避，请重新申请", null), admin);
+        assertThat(approve(applicant, identityFile)).isEqualTo(verified);
+        grants(applicant, 1);
+        var available = owners.myHousing(owner(applicant), true, 1, 10);
+        assertThat(available.total()).isOne();
+        assertThat(available.items().getFirst().id()).isNotEqualTo(housingId);
+    }
+
+    /** 身份先审后，原审核人又绑定了同一产权人。产权批准应回滚，原身份决定和审计不变。 */
+    @Test
+    void identityFirstRechecksReviewerWhoLaterBecameTheSameVerifiedOwner() {
+        var group = owners.submit(form(identityFile, back, proof), applicant);
+        var reviewer = new BusinessActor(other.userId(), Set.of("ROLE_ADMIN"));
+        owners.review(group.id(), new OwnerContracts.Review(true, "先核对身份材料", number()), reviewer);
+        var before = owners.mine(applicant, 1, 10).items().getFirst();
+        assertThat(before.status()).isEqualTo("APPROVED");
+        assertThat(before.history()).hasSize(1);
+        assertThat(before.history().getFirst().getReviewerUserId()).isEqualTo(other.userId());
+        assertThat(approve(other, otherIdentity)).isEqualTo(before.verifiedOwnerId());
+
+        status(409, () -> approveHousing(group.firstHousing().id()));
+        var unchanged = owners.mine(applicant, 1, 10).items().getFirst();
+        assertThat(unchanged).usingRecursiveComparison().isEqualTo(before);
+        assertThat(unchanged.firstHousing().status()).isEqualTo("PENDING");
+        assertThat(unchanged.firstHousing().reviewedAt()).isNull();
+        grants(applicant, 0);
+
+        owners.reviewHousing(group.firstHousing().id(),
+                new OwnerContracts.HousingReview(false, "身份审核人需要回避，请重新申请"), admin);
+        assertThat(approve(applicant, identityFile)).isEqualTo(before.verifiedOwnerId());
+        grants(applicant, 1);
     }
 
     /** 同一核实产权人的其他账号不能把同一地址重复创建为另一套住房或另一种出租方式。 */
@@ -387,6 +518,67 @@ class OwnerCatalogPersistenceIT {
         status(409, () -> properties.create(listing, owner));
     }
 
+    /** 两条房源从同一页取不同版本、审核事件及产权记录，公开列表与收藏始终不能返回管理数据。 */
+    @Test void publicFavoritesAndManagedPagesUseBoundedQueriesAndSeparatePrivateFields() {
+        approve(applicant,identityFile);
+        var landlord = owner(applicant);
+        var first = publish(properties.create(content(),landlord),landlord);
+        long deed = file(landlord.userId(),FilePurpose.PROPERTY_OWNERSHIP);
+        var materials = new OwnerContracts.HousingMaterials(List.of(deed),"虚构证号二","虚构测试楼二单元501");
+        var additional = owners.addHousing(new OwnerContracts.AddHousing(materials,UUID.randomUUID()),landlord);
+        approveHousing(additional.id());
+        var base = content();
+        var secondWrite = new Write(base.rentalMode(),"测试好房第二套",base.city(),base.district(),base.community(),
+                materials.propertyLocation(),base.description(),deed,base.photoFileIds(),base.units());
+        var second = publish(properties.create(secondWrite,landlord),landlord);
+        var edited = properties.edit(second.id(),new Edit(second.version(),secondWrite),landlord);
+        var latest = publish(edited,landlord);
+        var a = properties.publicDetail(first.id());
+        var b = properties.publicDetail(second.id());
+        assertThat(b.revisionNumber()).isEqualTo(2);
+        assertThat(b.address()).isNull();
+        assertThat(b.housingApplicationId()).isNull();
+        assertThat(b.ownershipFileId()).isNull();
+        assertThat(b.history()).isEmpty();
+        var before = cache.metrics().get("sourceReads");
+        var publicPage = QueryBudget.read(jdbc,transactions,2,()->properties.browse("测试城","WHOLE","测试好房",1,12));
+        assertThat(publicPage.total()).isEqualTo(2);
+        assertThat(publicPage.items()).containsExactly(b,a);
+        assertThat(properties.browse("测试城","WHOLE","第二套",1,12).items()).containsExactly(b);
+        assertThat(properties.browse("测试城","ROOM","",1,12).items()).isEmpty();
+        jdbc.update("""
+                INSERT INTO property_post_favorite(property_id,user_id,created_at) VALUES
+                (?,?,UTC_TIMESTAMP(3)),(?,?,UTC_TIMESTAMP(3)-INTERVAL 1 DAY)
+                """,first.id(),other.userId(),second.id(),other.userId());
+        var favorites = QueryBudget.read(jdbc,transactions,2,()->properties.favorites(other,1,12));
+        assertThat(favorites.total()).isEqualTo(2);
+        assertThat(favorites.items()).containsExactly(a,b);
+        assertThat(properties.favorites(other,2,1).items()).containsExactly(b);
+        assertThat(properties.favorites(admin,1,12).total()).isZero();
+        assertThat(cache.metrics().get("sourceReads")).isEqualTo(before);
+        var own = QueryBudget.read(jdbc,transactions,4,()->properties.managed(landlord,false,"",1,12));
+        var review = QueryBudget.read(jdbc,transactions,4,()->properties.managed(admin,true,"APPROVED",1,12));
+        assertThat(own.total()).isEqualTo(2);
+        assertThat(own.items()).extracting(View::id).containsExactly(second.id(),first.id());
+        assertThat(own.items().getFirst().history()).extracting(event -> event.getRevisionNumber()).containsExactly(1,2);
+        assertThat(own.items().getFirst().housingApplicationId()).isEqualTo(additional.id());
+        assertThat(own.items().getLast().ownershipFileId()).isEqualTo(proof);
+        assertThat(own.items()).allSatisfy(home -> assertThat(home.reviewBlocked()).isNull());
+        assertThat(publicPage.items()).allSatisfy(home -> assertThat(home.reviewBlocked()).isNull());
+        var expectedReview = new com.enjoyrent.common.api.PageResult<>(
+                own.items().stream().map(home -> home.withReviewBlocked(false)).toList(),
+                own.page(), own.size(), own.total());
+        assertThat(review).usingRecursiveComparison().isEqualTo(expectedReview);
+        assertThat(own.items().getFirst()).usingRecursiveComparison().isEqualTo(properties.detail(second.id(),landlord,false));
+        assertThat(QueryBudget.read(jdbc,transactions,2,()->properties.managed(owner(other),false,"",1,12)).total()).isZero();
+        assertThat(properties.managed(landlord,false,"",2,1).items()).extracting(View::id).containsExactly(first.id());
+        status(403,()->properties.managed(landlord,true,"APPROVED",1,12));
+        properties.publish(second.id(),new Publication(latest.version(),false),landlord);
+        assertThat(properties.browse("测试城","WHOLE","",1,12).items()).containsExactly(a);
+        assertThat(properties.favorites(other,1,12).items()).containsExactly(a);
+        assertThat(properties.managed(admin,true,"APPROVED",1,12).total()).isEqualTo(2);
+    }
+
     /** 两个审核员并发处理同组的两个队列，提交后准确建立一次授权。 */
     @Test
     void concurrentIdentityAndHousingReviewsGrantOnce() throws Exception {
@@ -443,7 +635,7 @@ class OwnerCatalogPersistenceIT {
     static class Config {
         /** 在随机独立库安装完整正式结构，避免回归写入业务库。 */
         @Bean(destroyMethod="close") com.enjoyrent.wallet.WalletTestDatabase database() throws Exception {
-            return new com.enjoyrent.wallet.WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","migrate_owner_housing_application.sql","migrate_owner_housing_application.sql","create_promotion_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql");
+            return new com.enjoyrent.wallet.WalletTestDatabase("create_file_object_table.sql","create_owner_catalog_tables.sql","migrate_owner_housing_application.sql","migrate_owner_housing_application.sql","create_promotion_tables.sql","create_booking_tables.sql","extend_wallet_for_rewards.sql","create_support_tables.sql","create_contract_rent_tables.sql","create_property_post_tables.sql");
         }
         /** 连接池由隔离库对象在测试上下文关闭时统一释放。 */
         @Bean(destroyMethod="") HikariDataSource source(com.enjoyrent.wallet.WalletTestDatabase database){return database.source();}

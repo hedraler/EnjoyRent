@@ -212,6 +212,15 @@ function mergeMessage(message: ConversationMessage) {
   if (follow) void scrollToBottom()
   else newerMessages.value = true
 }
+function backToConversations() {
+  const previous = selected.value?.id
+  messageSequence++
+  selected.value = null
+  messageBusy.value = false
+  messageError.value = ''
+  messages.value = emptyPage<ConversationMessage>()
+  void nextTick(() => document.querySelector<HTMLButtonElement>(`[data-conversation="${previous}"]`)?.focus())
+}
 /** 选择会话并读取有权限的消息，切换时各自保留草稿，忽略上一会话迟到响应。 */
 async function open(conversation: Conversation, page = 1, background = false) {
   const sequence = ++messageSequence
@@ -400,6 +409,7 @@ onBeforeUnmount(() => {
             v-for="conversation in conversations.items"
             :key="conversation.id"
             class="messages-person"
+            :data-conversation="conversation.id"
             :class="{ 'is-selected': selected?.id === conversation.id }"
             :aria-pressed="selected?.id === conversation.id"
             aria-label="查看留言"
@@ -445,6 +455,9 @@ onBeforeUnmount(() => {
     </aside>
     <section v-if="selected" class="messages-thread" :aria-label="`与${displayName(selected)}的对话`">
       <header class="messages-thread-heading">
+        <button type="button" class="messages-icon-button messages-back" aria-label="返回会话列表" @click="backToConversations">
+          <OutlineIcon name="previous" :size="21" />
+        </button>
         <span
           class="messages-avatar messages-header-avatar"
           aria-hidden="true"

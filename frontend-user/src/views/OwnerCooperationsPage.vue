@@ -7,7 +7,6 @@ import {
   useOwnerRead,
   useOwnerWorkspace,
   offerStates,
-  homeName,
   type OwnerOffer,
 } from '../owner-workspace'
 import type { Page } from '../types'
@@ -66,13 +65,14 @@ if (requested) open({ kind: 'offer', id: requested })
           @click="open({ kind: 'offer', id: row.quote.id })"
         >
           <OwnerHomePhoto :id="row.home.photoId" :title="row.home.title" />
-          <span class="ow-row-copy"
-            ><strong>{{ homeName(row.home) }}</strong
-            ><small>{{ row.creator }} · 报价 #{{ row.quote.id }}</small></span
-          >
-          <span>到场 {{ amount(row.quote.arrivalFen) }}</span
-          ><span>成交 {{ amount(row.quote.dealFen) }}</span
-          ><OwnerState :status="row.quote.status" /><OutlineIcon name="next" :size="16" />
+          <span class="ow-row-copy">
+            <strong>{{ row.home.title }}</strong>
+            <span v-if="row.home.unit" class="ow-quote-unit">{{ row.home.unit }}</span>
+            <small>{{ row.creator }} · <span>报价 #{{ row.quote.id }}</span></small>
+          </span>
+          <span class="ow-quote-amount">到场 <b>{{ amount(row.quote.arrivalFen) }}</b></span>
+          <span class="ow-quote-amount">成交 <b>{{ amount(row.quote.dealFen) }}</b></span>
+          <OwnerState :status="row.quote.status" /><OutlineIcon name="next" :size="16" />
         </button>
         <p v-if="!data.items.length" class="ow-empty">该状态下暂无合作申请。</p>
         <PaginationBar

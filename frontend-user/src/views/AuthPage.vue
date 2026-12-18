@@ -12,12 +12,14 @@ const registering = ref(false),
   error = ref(''),
   message = ref('')
 function switchMode(value: boolean) {
+  if (busy.value) return
   registering.value = value
   error.value = ''
   message.value = ''
   password.value = ''
 }
 async function submit() {
+  if (busy.value) return
   busy.value = true
   error.value = ''
   message.value = ''
@@ -38,10 +40,11 @@ async function submit() {
       const redirect =
         typeof route.query.redirect === 'string' &&
         route.query.redirect.startsWith('/') &&
-        !route.query.redirect.startsWith('//')
+        !route.query.redirect.startsWith('//') &&
+        !route.query.redirect.includes('\\')
           ? route.query.redirect
           : '/'
-      await router.push(redirect)
+      await router.replace(redirect)
     }
   } catch (e) {
     error.value = (e as Error).message
@@ -87,13 +90,13 @@ async function submit() {
             </div>
           </div>
         </dl>
-        <RouterLink to="/" class="text-link">先浏览房源</RouterLink>
+        <RouterLink to="/find" class="text-link">先浏览房源</RouterLink>
       </div>
       <div class="account-box">
         <div class="auth-tabs">
-          <button class="text-button" :class="{ selected: !registering }" @click="switchMode(false)">
+          <button class="text-button" :disabled="busy" :aria-pressed="!registering" :class="{ selected: !registering }" @click="switchMode(false)">
             账号登录</button
-          ><button class="text-button" :class="{ selected: registering }" @click="switchMode(true)">
+          ><button class="text-button" :disabled="busy" :aria-pressed="registering" :class="{ selected: registering }" @click="switchMode(true)">
             注册账号
           </button>
         </div>
@@ -104,7 +107,8 @@ async function submit() {
         <form @submit.prevent="submit">
           <label
             >用户名<input
-              v-model="username"
+              v-model.trim="username"
+              :readonly="busy"
               required
               minlength="4"
               maxlength="32"
@@ -114,6 +118,7 @@ async function submit() {
           ><label
             >密码<input
               v-model="password"
+              :readonly="busy"
               type="password"
               required
               :minlength="registering ? 8 : 1"

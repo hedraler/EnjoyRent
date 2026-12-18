@@ -212,7 +212,7 @@ test('概览展示真实响应，支持类型筛选、分页、下架，侧栏�
   expect((await page.locator('.cw-topbar').boundingBox())!.y).toBe(header!.y)
   expect((await page.locator('.cw-sidebar').boundingBox())!.y).toBe(rail!.y)
   await page.locator('.cw-main').evaluate((el) => (el.scrollTop = 0))
-  await page.screenshot({ path: '../.local/creator-overview-implemented.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('creator-overview-implemented.png'), animations: 'disabled' })
   await page.getByRole('tab', { name: /^推广帖/ }).click()
   await expect(page.locator('.cw-post-row')).toHaveCount(3)
   await expect(page.locator('.cw-post-row .cw-tag')).toHaveText(['推广帖', '推广帖', '推广帖'])
@@ -239,7 +239,7 @@ test('推广发布沿用设计图，可上传、预览，失败保留草稿并�
     .getByLabel('选择图片', { exact: true })
     .setInputFiles({ name: 'post.png', mimeType: 'image/png', buffer: tiny })
   await expect(page.locator('.cw-upload-preview img')).toHaveCount(1)
-  await page.screenshot({ path: '../.local/creator-publish-implemented.png', animations: 'disabled' })
+  await page.screenshot({ path: test.info().outputPath('creator-publish-implemented.png'), animations: 'disabled' })
   await page.getByRole('button', { name: '预览效果', exact: true }).click()
   const preview = page.getByRole('dialog', { name: '帖子发布预览', exact: true })
   await expect(preview.getByRole('heading', { name: '住进阳光里的小家' })).toBeVisible()
@@ -306,4 +306,89 @@ test('概览失败可重试，窄电脑窗口不横向溢出，返回用户端�
   await expect(page.getByRole('navigation', { name: '房东工作台导航' })).toBeVisible()
   await expect(page.getByRole('link', { name: '房源管理', exact: true })).toHaveAttribute('aria-current', 'page')
   await expect(page.locator('.discovery-sidebar')).toHaveCount(0)
+})
+
+test.describe('手机创作者工作台', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+  test('浅色和深色下的统计说明、时间和操作菜单对比度足够', async ({ page }) => {
+    await fixture(page)
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.goto('/creator')
+    await expect(page.locator('.cw-post-row')).toHaveCount(3)
+    for (const theme of ['light', 'dark']) {
+      if (theme === 'dark') await page.getByRole('switch', { name: '夜间模式' }).tap()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+      const ratios = await page.evaluate(() => {
+        const luminance = (color: string) => {
+          const channels = color.match(/[\d.]+/g)!.map((value) => Number(value) / 255)
+          const [r, g, b] = channels.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+          return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+        }
+        const contrast = (selector: string) => {
+          const node = document.querySelector(selector)!
+          const surface = node.closest('.cw-stats, .cw-panel')!
+          const a = luminance(getComputedStyle(node).color)
+          const b = luminance(getComputedStyle(surface).backgroundColor)
+          return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+        }
+        return {
+          label: contrast('.cw-stat-label'),
+          note: contrast('.cw-stat-note'),
+          posted: contrast('.cw-post-meta time'),
+          actions: contrast('.cw-post-menu summary'),
+        }
+      })
+      for (const [name, ratio] of Object.entries(ratios)) {
+        expect.soft(ratio, theme + ' ' + name).toBeGreaterThanOrEqual(name === 'actions' ? 3 : 4.5)
+      }
+    }
+    const summary = page.locator('.cw-post-menu summary').first()
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.cw-post-menu').first().getByRole('button', { name: '下架帖子' })).toBeVisible()
+  })
+
+  test('最近发布的日期与时分各自完整，发布字样紧跟时间', async ({ page }) => {
+    await fixture(page)
+    await page.goto('/creator')
+    const stamp = page.locator('.cw-post-meta time').first()
+    await expect(stamp).toHaveAttribute('datetime', time)
+    await expect(stamp).toHaveText('2026年11月26日 14:30 发布')
+    for (const width of [320, 360, 390, 710]) {
+      await page.setViewportSize({ width, height: 844 })
+      const lines = await stamp.evaluate((el) => {
+        const node = el.firstChild!
+        const split = node.textContent!.indexOf(' ')
+        const lineCount = (start: number, end: number) => {
+          const range = document.createRange()
+          range.setStart(node, start)
+          range.setEnd(node, end)
+          return range.getClientRects().length
+        }
+        return [lineCount(0, split), lineCount(split + 1, node.textContent!.length)]
+      })
+      expect.soft(lines, '日期与时间分行，宽度 ' + width).toEqual([1, 1])
+    }
+  })
+
+  test('首屏统计分为两列，抽屉可收起且发布表单拥有完整宽度', async ({ page }) => {
+    await fixture(page)
+    await page.goto('/creator')
+    const stats = page.locator('.cw-stats .cw-stat')
+    await expect(stats).toHaveCount(4)
+    const columns = await stats.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().x)).size)
+    expect(columns).toBe(2)
+    await expect(page.locator('.cw-post-row').first()).toBeInViewport()
+    const trigger = page.getByRole('button', { name: '打开创作者侧栏' })
+    await trigger.tap()
+    const menu = page.getByRole('dialog', { name: '创作者侧栏' })
+    await expect(menu.getByRole('link', { name: '返回享租客' })).toBeVisible()
+    await menu.getByRole('link', { name: '发布推广帖' }).tap()
+    await expect(menu).toBeHidden()
+    await expect(page.locator('.cw-upload-area')).toBeVisible()
+    expect((await page.locator('.cw-upload-area').boundingBox())?.width).toBeGreaterThan(300)
+    await trigger.tap()
+    await page.keyboard.press('Escape')
+    await expect(trigger).toBeFocused()
+  })
 })

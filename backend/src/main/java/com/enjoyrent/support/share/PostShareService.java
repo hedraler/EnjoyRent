@@ -5,6 +5,7 @@ import com.enjoyrent.common.business.BusinessStore;
 import com.enjoyrent.common.business.BusinessStore.Row;
 import com.enjoyrent.common.security.BusinessActor;
 import com.enjoyrent.support.SupportContracts.Message;
+import com.enjoyrent.support.SupportContracts.SharedPost;
 import com.enjoyrent.support.ChatAccess;
 import com.enjoyrent.support.ChatScope;
 import com.enjoyrent.support.event.ConversationChanged;
@@ -32,10 +33,12 @@ public class PostShareService {
             JOIN consultation_message m ON m.id=(SELECT MAX(x.id) FROM consultation_message x WHERE x.conversation_id=c.id)
             WHERE u.enabled=TRUE AND
             """+ChatAccess.MEMBER+" AND (?='' OR LOCATE(?,u.username)>0 OR LOCATE(?,COALESCE(p.display_name,''))>0)";
+    /** 从当前用户的个人会话中分页查找可以接收帖子分享的联系人。 */
     @Transactional(readOnly=true)
     public PageResult<Recipient> recipients(BusinessActor actor,String q,int page,int size) {
         return recipients(actor,q,page,size,ChatScope.PERSONAL);
     }
+    /** 校验工作台身份，在已有消息且对方账号已启用的会话中按用户名或昵称搜索，最近联系的排在前面。 */
     @Transactional(readOnly=true)
     public PageResult<Recipient> recipients(BusinessActor actor,String q,int page,int size,ChatScope scope) {
         scope.authorize(actor);
@@ -53,7 +56,9 @@ public class PostShareService {
                 r.number("id"),r.time("created_at"),ChatAccess.scopeOf(r,r.number("peer_id")))).toList(),
                 page,size,db.count("SELECT COUNT(*) "+CHATS,args));
     }
+    /** 以个人聊天身份将帖子和可选附言发送给选中的已有会话。 */
     public Result share(long postId,Share input,BusinessActor actor) {return share(postId,input,actor,ChatScope.PERSONAL);}
+    /** 验证当前身份对各目标会话的访问权，在同一事务中保存分享批次、帖子卡片和附言。重试相同请求时返回已有结果。 */
     public Result share(long postId,Share input,BusinessActor actor,ChatScope scope) {
         scope.authorize(actor);
         if(input.conversationIds()==null || input.conversationIds().isEmpty() || input.conversationIds().size()>50
@@ -75,18 +80,21 @@ public class PostShareService {
         validate(batch,postId,note,targets);
         long batchId=batch.number("id");
         if(db.count("SELECT COUNT(*) FROM post_share_recipient WHERE request_id=?",batchId)>0)return result(batchId,input.requestId());
+        SharedPost snapshot=PostShareCards.read(db,json,postId);
+        if(!snapshot.available()) throw missing();
         for(long id:targets) {
             Row c=ChatAccess.member(db,id,actor,scope,true);
             long peer=ChatAccess.other(c,actor.userId());
             if(db.one("SELECT id FROM app_user WHERE id=? AND enabled=TRUE",peer)==null
                     || db.one("SELECT id FROM consultation_message WHERE conversation_id=? LIMIT 1",id)==null)throw missing();
-            long card=save(c,peer,postId,null,key(input.requestId(),id,"POST"),actor);
-            Long text=note.isEmpty()?null:save(c,peer,postId,note,key(input.requestId(),id,"NOTE"),actor);
+            long card=save(c,peer,snapshot,null,key(input.requestId(),id,"POST"),actor);
+            Long text=note.isEmpty()?null:save(c,peer,null,note,key(input.requestId(),id,"NOTE"),actor);
             db.update("INSERT INTO post_share_recipient(request_id,recipient_user_id,conversation_id,post_message_id,note_message_id) VALUES(?,?,?,?,?)",
                     batchId,peer,id,card,text);
         }
         return result(batchId,input.requestId());
     }
+    /** 比对原请求的帖子、附言和去重后的目标会话集合，拒绝将同一请求号用于其他分享。 */
     private void validate(Row row,long postId,String note,Set<Long> targets) {
         Set<Long> original=new HashSet<>();
         json.readTree(row.text("recipients_json")).forEach(id->original.add(id.asLong()));
@@ -98,17 +106,16 @@ public class PostShareService {
     /** 根据批次和目标会话派生稳定且分离的消息UUID，附言与帖子永远不是同一消息。 */
     private UUID key(UUID request,long conversation,String kind){return UUID.nameUUIDFromBytes((request+"|conversation|"+conversation+"|"+kind).getBytes(StandardCharsets.UTF_8));}
     /** 持久化一条消息、可选帖子引用和通知，并发布由现有WebSocket提交后监听器处理的事件。 */
-    private long save(Row c,long recipient,long postId,String note,UUID request,BusinessActor actor){
+    private long save(Row c,long recipient,SharedPost card,String note,UUID request,BusinessActor actor){
         long conversation=c.number("id");
         String body=note==null?"分享了一个帖子":note;
         long id=db.insert("INSERT INTO consultation_message(conversation_id,sender_user_id,body,request_id) VALUES(?,?,?,?)",
                 conversation,actor.userId(),body,request.toString());
-        if(note==null)db.update("INSERT INTO message_post_share(message_id,post_id) VALUES(?,?)",id,postId);
+        if(card!=null)db.update("INSERT INTO message_post_share(message_id,post_id) VALUES(?,?)",id,card.postId());
         if (!distributedChat)
             db.insert("INSERT INTO notification(user_id,title,subject_type,subject_id) VALUES(?,'收到新的私信消息','CONVERSATION',?)",recipient,conversation);
         Row row=db.one("SELECT created_at FROM consultation_message WHERE id=?",id);
-        Message message=new Message(id,actor.userId(),body,row.time("created_at"),note==null?"POST_SHARE":"TEXT",
-                note==null?PostShareCards.read(db,json,postId):null);
+        Message message=new Message(id,actor.userId(),body,row.time("created_at"),card==null?"TEXT":"POST_SHARE",card);
         events.publishEvent(new ConversationChanged(conversation,actor.userId(),ChatAccess.scopeOf(c,actor.userId()),
                 recipient,ChatAccess.scopeOf(c,recipient),request,message,"NEW_MESSAGE"));
         return id;

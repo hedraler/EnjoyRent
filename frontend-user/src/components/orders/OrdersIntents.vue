@@ -318,7 +318,8 @@ const monthLabel = (iso: string) =>
             </template>
             <p v-else>{{ stage(selected, now) }}</p>
             <div class="oi-minor-actions" v-if="['DRAFT', 'REVIEW'].includes(selected.status)">
-              <button type="button" :disabled="busy" @click="startReason('dispute')">提出争议</button>
+              <button v-if="selected.status === 'REVIEW' || Date.parse(selected.deadline) > now"
+                type="button" :disabled="busy" @click="startReason('dispute')">提出争议</button>
               <button
                 v-if="selected.status === 'DRAFT'"
                 type="button"
@@ -328,6 +329,8 @@ const monthLabel = (iso: string) =>
                 取消意向
               </button>
             </div>
+            <RouterLink v-if="!reasonAction" class="report-link"
+              :to="{ path: '/reports', query: { subjectType: 'INTENT', subjectId: selected.id } }">投诉成交意向</RouterLink>
             <form v-if="reasonAction" class="oi-reason" @submit.prevent="sendReason">
               <label
                 >{{ reasonAction === 'cancel' ? '取消原因' : '争议与核查依据'

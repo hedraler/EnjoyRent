@@ -181,6 +181,9 @@ onBeforeUnmount(() => {
                 [item.province, item.city, item.district].filter(Boolean).join(' · ')
               }}</span
               ><span v-if="item.cooperationId" class="feed-promotion">合作推广</span>
+              <RouterLink v-if="item.authorUserId !== user?.id"
+                :to="{ path: '/reports', query: { subjectType: 'POST', subjectId: item.id } }"
+                class="report-link">举报帖子</RouterLink>
             </div>
           </article></template
         >

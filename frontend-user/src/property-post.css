@@ -22,11 +22,11 @@
 .post-close {
   position: absolute;
   z-index: 3;
-  top: 13px;
+  top: 29px;
   right: 13px;
-  width: 30px;
-  min-height: 30px;
-  height: 30px;
+  width: 36px;
+  min-height: 36px;
+  height: 36px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -130,7 +130,7 @@
   align-items: center;
   gap: 12px;
   min-height: 94px;
-  padding: 22px 52px 22px 27px;
+  padding: 22px 62px 22px 27px;
   border-bottom: 1px solid var(--theme-border, #f0f1f0);
 }
 .post-avatar {
@@ -468,4 +468,45 @@
   .post-action-buttons {
     gap: 11px;
   }
+}
+@media (max-width: 900px) {
+  .property-post-dialog .post-close { top: 8px; right: 8px; }
+  .property-post-dialog[open] {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 24px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: min(28dvh, 245px) minmax(0, 1fr);
+    border-radius: 16px;
+  }
+  .property-post-dialog[open]:has(.post-photo-placeholder) {
+    grid-template-rows: 68px minmax(0, 1fr);
+  }
+  .property-post-dialog .post-photo-placeholder { flex-direction: row; gap: 8px; }
+  .property-post-dialog .post-photo-placeholder svg { width: 24px; height: 24px; }
+  .property-post-dialog .post-detail {
+    grid-template-rows: max-content minmax(0, 1fr) max-content;
+    overflow-y: auto;
+  }
+  .property-post-dialog .post-owner {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    min-height: 0;
+    padding: 10px 14px;
+  }
+  .post-owner > div:not(.follow-control) { flex: 1 0 130px; }
+  .post-owner > .follow-control { flex: none; }
+  .post-owner strong { white-space: normal; overflow-wrap: anywhere; }
+  .post-owner .post-property-link { margin-left: auto; }
+  .property-post-dialog .post-discussion { padding-inline: 14px; }
+  .property-post-dialog .post-discussion-reading { padding: 0; scrollbar-gutter: auto; }
+  .post-detail .post-article { padding: 14px 0; }
+  .post-detail .post-house-summary { overflow-wrap: anywhere; }
+  .post-detail .post-article-meta, .post-detail .discussion-comment-actions { flex-wrap: wrap; }
+  .post-detail .discussion-compose-area { padding: 8px 0; }
+  .property-post-dialog .post-detail .post-interactions {
+    flex-wrap: wrap;
+    min-height: 0;
+    padding: 4px 14px;
+  }
+  .post-detail .post-action-buttons { width: 100%; justify-content: space-between; flex-wrap: wrap; }
 }

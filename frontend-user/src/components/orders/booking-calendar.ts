@@ -20,6 +20,39 @@ export function dayKey(value: string | number | Date) {
   return ['year', 'month', 'day'].map((key) => parts.find((p) => p.type === key)?.value).join('-')
 }
 export const displayHour = (value: string | number) => hourFormat.format(new Date(value))
+
+const minute = 60_000
+const dayLength = 24 * 60 * minute
+
+/** 服务端校验到时刻，输入框只到分钟。开始向上、结束向下取整，避免把过期的分钟列为可选。 */
+export function bookingWindow(now: number) {
+  const earliest = now + 15 * minute
+  const latest = now + 60 * dayLength
+  return {
+    earliest,
+    latest,
+    firstMinute: Math.ceil(earliest / minute) * minute,
+    lastMinute: Math.floor(latest / minute) * minute,
+    allows: (time: number) => time >= earliest && time <= latest,
+  }
+}
+
+/** 默认从同一个北京时间取日期和小时。用户明确指定了日期时，只在该日仍可预约的区间内选取。 */
+export function initialBookingStart(now: number, selectedDay = '') {
+  const suggested = Math.floor(now / minute) * minute + 60 * minute
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(selectedDay)) return suggested
+
+  const midnight = Date.parse(selectedDay + 'T00:00:00+08:00')
+  if (!Number.isFinite(midnight) || dayKey(midnight) !== selectedDay) return suggested
+  const { firstMinute, lastMinute } = bookingWindow(now)
+  const endOfDay = midnight + dayLength - minute
+  if (midnight > lastMinute || endOfDay < firstMinute) return suggested
+
+  const preferred = Date.parse(selectedDay + 'T' + displayHour(suggested) + ':00+08:00')
+  // 一小时后已跨日，若日历选中的是今天，优先留在当天的最后一个可用分钟。
+  return preferred < firstMinute ? endOfDay : Math.min(preferred, lastMinute)
+}
+
 export const displayWeek = (date: string) => weekFormat.format(new Date(date + 'T12:00:00+08:00'))
 export function displayDate(day: string) {
   return Number(day.slice(5, 7)) + ' 月 ' + Number(day.slice(8)) + ' 日'

@@ -23,11 +23,12 @@ import static com.enjoyrent.infrastructure.cache.PropertyCacheHttpIT.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
-/** One linked set of identity, housing, unit, post, source, booking, ledger and inbox IDs. */
+/** 验证同一笔推广预约在多个节点和消息订阅之间的归属。串联身份、产权、单元、帖子、推广来源、预约、账本与收件箱记录，核对下架前后的业务状态。 */
 class Phase3JourneyHttpIT {
     @TempDir Path temp;
     static final String PREFIX=ROOT+"journey:";
     static IsolatedPropertyTopic posts, timers, notices;
+    /** 启用演示付款和两级缓存，默认暂停帖子过滤器与预约通知订阅，以便观察消息积压和恢复。 */
     @ActiveProfiles("demo")
     @TestPropertySource(properties={"phase1.group=journey","app.phase3.enabled=true","app.phase3.rank.maintenance-enabled=false",
             "app.phase3.posts.bloom-maintenance-enabled=false","app.phase3.posts.bloom-consumer-enabled=false",
@@ -36,10 +37,13 @@ class Phase3JourneyHttpIT {
             "app.booking.async-accept-notice-enabled=true","app.business-cache.mode=TWO_LEVEL"})
     abstract static class Config extends NodeConfig {
         @MockitoSpyBean CacheMasterFence fence;
+        /** 将本次预约、通知、帖子与排序的发送和消费绑定到临时主题及分离的消费组。 */
         @DynamicPropertySource static void resourcesForJourney(DynamicPropertyRegistry r) {
             r.add("app.booking.mq-enabled",()->true);
             r.add("app.booking.namesrv",()->posts.namesrv);
             r.add("app.phase3.topic.post",()->posts.topic);
+            r.add("app.phase3.topic.social",()->posts.topic);
+            r.add("app.phase3.topic.workflow",()->timers.topic);
             r.add("app.phase3.posts.bloom-group",()->posts.group("bloom"));
             r.add("app.phase3.rank.group",()->posts.group("rank"));
             r.add("app.booking.topic",()->timers.topic);
@@ -48,15 +52,20 @@ class Phase3JourneyHttpIT {
             r.add("app.booking.notice-group",()->notices.group("inbox"));
         }
     }
+    /** 写入节点，承载认证、推广发布和预约流程，并在读取节点重启期间持续运行。 */
     @TestPropertySource(properties="phase1.node=writer") static class Writer extends Config {}
+    /** 暂停帖子过滤器和接受通知消费的读取节点，用于检查有积压时的可读性。 */
     @TestPropertySource(properties="phase1.node=reader") static class PausedReader extends Config {}
+    /** 沿用原消费组恢复两类订阅，并跟踪房源读取和通知落库，验证恢复后没有重复处理。 */
     @TestPropertySource(properties={"phase1.node=resumed","app.phase3.posts.bloom-consumer-enabled=true",
             "app.booking.notice-consumer-enabled=true"}) static class ResumedReader extends Config {
         @MockitoSpyBean(name="property.public") PropertyPublicLoader loader;
         @MockitoSpyBean BookingNoticeInbox inbox;
     }
 
+    /** 保存同一虚构账号的编号、名称与登录凭证，让跨节点请求沿用该身份。 */
     record Account(long id,String name,String token) {}
+    /** 准备临时密钥、数据库与三类消息主题，在独立节点上验证房东认证至预约付款和房源下架的完整关联。 */
     @Test void certifiedOwnerToPaidBookingAndUnpublishedPost() throws Exception {
         files=temp;
         var pair=KeyPairGenerator.getInstance("RSA").generateKeyPair();
@@ -80,6 +89,7 @@ class Phase3JourneyHttpIT {
         } finally { database=null; posts=null; timers=null; notices=null; }
     }
 
+    /** 先在部分订阅暂停时完成认证、发布和付款，再恢复消费，核对帖子编号、接受通知和下架后的归属快照。 */
     private void journey(Node a,JdbcTemplate db) throws Exception {
         Phase3FeedHttpIT.grant(a);
         Phase3OwnerJourney.Listing listing;
@@ -121,10 +131,12 @@ class Phase3JourneyHttpIT {
                     listing.application(),listing.housing(),listing.property(),listing.unit(),coop,post,paid.touch(),paid.booking(),paid.eventId());
         }
     }
+    /** 从用户接口注册虚构账号后登录，保留服务端分配的编号供后续业务核对。 */
     private static Account register(Node node,String name) throws Exception {
         long id=node.data(node.send("/api/auth/register","POST",Map.of("username",name,"password","FixtureRent123!"),null),201).path("id").asLong();
         return new Account(id,name,login(node,name));
     }
+    /** 按账号重新登录以获取当前角色对应的访问凭证。 */
     private static String login(Node node,String name) throws Exception {
         return node.data(node.send("/api/auth/login","POST",Map.of("username",name,"password","FixtureRent123!"),null),200).path("accessToken").asText();
     }

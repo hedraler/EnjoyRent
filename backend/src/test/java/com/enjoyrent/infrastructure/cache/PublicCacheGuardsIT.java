@@ -28,23 +28,26 @@ import static java.util.concurrent.TimeUnit.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** Two HTTP servers, separate cache clients/locks, an isolated MySQL schema and real Redis. */
+/** 验证跨节点热点房源读取的并发保护。两台 HTTP 服务各用独立缓存客户端和锁对象，共用隔离 MySQL 库与真实 Redis。 */
 class PublicCacheGuardsIT {
     @TempDir Path isolatedFiles;
 
+    /** 启用两级缓存，保留房源正文和统计读取器的真实逻辑，允许测试控制回源进度。 */
     @TestPropertySource(properties="app.business-cache.mode=TWO_LEVEL")
     static abstract class Guarded extends NodeConfig {
         @MockitoSpyBean(name="property.public") PropertyPublicLoader content;
         @MockitoSpyBean(name="property.stats") PropertyStatsLoader stats;
     }
+    /** 第一台服务，固定热点房源编号，启用未命中限流，并将本节点的回源并发上限设为二。 */
     @TestPropertySource(properties={"phase1.group=guards","phase1.node=A","app.business-cache.hot-ids=42",
             "app.business-cache.public-miss-limit-enabled=true","app.business-cache.max-fallback-loads=2"})
     static class First extends Guarded {}
+    /** 第二台服务，使用相同热点和限流规则，独立计量回源并发并参与跨节点锁竞争。 */
     @TestPropertySource(properties={"phase1.group=guards","phase1.node=B","app.business-cache.hot-ids=42",
             "app.business-cache.public-miss-limit-enabled=true","app.business-cache.max-fallback-loads=2"})
     static class Second extends Guarded {}
 
-    /** Start this method in its own JVM to separate protocol setup from ordinary steady-state latency. */
+    /** 对比首次和后续哨兵锁的获取与释放耗时。需在独立 JVM 中运行，以便区分协议初始化和稳定运行的开销。 */
     @Test
     @EnabledIfSystemProperty(named="test.guards.lock-probe", matches="true")
     void firstAndSubsequentSentinelLockCalls() throws Exception {
@@ -57,19 +60,28 @@ class PublicCacheGuardsIT {
         settings.setPassword(System.getenv("SPRING_DATA_REDIS_PASSWORD"));
         var client = new CacheRedisConfiguration().cacheRedissonClient(settings);
         String key = "enjoy-rent:test:lock-setup:"+UUID.randomUUID();
-        try {
+        try (var ack = Boolean.getBoolean("app.business-cache.replica-ack-enabled")
+                ? new LockReplicaAck(() -> client, "enjoy-rent:test:lock-probe:") : null) {
             client.getKeys().countExists(key);
             for (int i=1; i<=4; i++) {
                 long start = System.nanoTime();
                 var lock = client.getLock(key);
-                assertThat(lock.tryLockAsync(0, 8, SECONDS, -1L).get(5,SECONDS)).isTrue();
+                var acquire = lock.tryLockAsync(0, 8, SECONDS, -1L);
+                if (ack != null) ack.watch(acquire);
+                assertThat(acquire.get(5,SECONDS)).isTrue();
                 double elapsed = ms(System.nanoTime()-start);
-                lock.unlockAsync(-1L).get(5,SECONDS);
-                System.out.printf(Locale.ROOT,"GUARDS_FIRST_USE trial=%d acquire_ms=%.3f%n",i,elapsed);
+                long releasing = System.nanoTime();
+                var release = lock.unlockAsync(-1L);
+                if (ack != null) ack.watch(release);
+                release.get(5,SECONDS);
+                System.out.printf(Locale.ROOT,"GUARDS_FIRST_USE trial=%d acquire_ms=%.3f release_ms=%.3f%n",
+                        i,elapsed,ms(System.nanoTime()-releasing));
             }
+            if (ack != null) System.out.printf("GUARDS_REPLICA_ACK batches=%d failures=%d%n",ack.batches(),ack.failures());
         } finally { client.shutdown(); }
     }
 
+    /** 用两台真实 HTTP 服务验证热点冷启动、并发上限和未命中限流，在独立 Redis 场景另验租约过期与进程退出。 */
     @Test void coldHotReadsCapacityRateAndLease() throws Exception {
         files = isolatedFiles;
         var generator = KeyPairGenerator.getInstance("RSA");
@@ -112,6 +124,12 @@ class PublicCacheGuardsIT {
                         holderExit(a,b,token);
                     }
                     rates(a,b,token);
+                    if (sentinel) {
+                        var first = a.context.getApplicationContext().getBean(PublicCacheGuards.class);
+                        var second = b.context.getApplicationContext().getBean(PublicCacheGuards.class);
+                        System.out.printf("GUARDS_REPLICA_ACK nodes=2 batches=%d failures=%d%n",
+                                first.ackBatches()+second.ackBatches(), first.ackFailures()+second.ackFailures());
+                    }
                 } finally {
                     try (var keys = a.redis.scan(ScanOptions.scanOptions().match(ROOT+"*").count(100).build())) {
                         while (keys.hasNext()) a.redis.delete(keys.next());
@@ -121,13 +139,16 @@ class PublicCacheGuardsIT {
         } finally { database = null; }
     }
 
+    /** 取得指定节点的 Redisson 客户端，用其自身连接参与跨节点锁操作。 */
     private static RedissonClient client(Node n) {
         return n.context.getApplicationContext().getBean(RedissonClient.class);
     }
+    /** 合计两个节点的同名缓存指标，用于判断一次并发请求是否引发重复回源。 */
     private static long metric(Node a, Node b, String name) {
         return a.cache.metrics().get(name) + b.cache.metrics().get(name);
     }
 
+    /** 同时向两台服务发起一百次冷读，核对正文与版本各只查一次，记录响应分布并检查两类缓存的过期时间。 */
     private static void cold(Node a, Node b, String namespace) throws Exception {
         var go = new CountDownLatch(1);
         long content = metric(a,b,"sourceReads"), versions = metric(a,b,"versionReads");
@@ -167,6 +188,7 @@ class PublicCacheGuardsIT {
         assertThat(versionTtl).isBetween(86_395_000L,108_000_000L);
     }
 
+    /** 在每个节点各占用两条回源许可，确认正文与统计共享本节点上限，额外请求得到 503。 */
     private static void capacity(Node a, Node b) throws Exception {
         var entered = new CountDownLatch(4);
         var finish = new CountDownLatch(1);
@@ -209,6 +231,7 @@ class PublicCacheGuardsIT {
         System.out.printf("GUARDS_CAPACITY nodes=2 per_node=2 aggregate_peak=%d extra_http_requests=503,503%n",peak.get());
     }
 
+    /** 让原持锁者在编码时超过租期，确认它不能回填已下架房源或释放后来者持有的锁。 */
     private static void expiry(Node a, Node b, String token) throws Exception {
         String data = ROOT+"guards:property.public:42";
         String lockKey = ROOT+"guards:load-lock:property.public:42";
@@ -251,6 +274,7 @@ class PublicCacheGuardsIT {
         assertThat(metric(a,b,"lockReleaseFailures")).isPositive();
     }
 
+    /** 跨节点交替访问不存在的房源，分别核对匿名 IP 和登录账号的限额及超限后的 429 响应。 */
     private static void rates(Node a, Node b, String token) throws Exception {
         for (var login : Arrays.asList((String)null, token)) {
             boolean authenticated = login != null;
@@ -269,7 +293,9 @@ class PublicCacheGuardsIT {
         }
     }
 
+    /** 在独立 JVM 模拟持锁进程突发退出，保留锁键供主测试观察租约到期后的恢复。 */
     public static final class CrashingOwner {
+        /** 取得八秒租约后输出就绪标记并终止当前测试进程，刻意不执行解锁。 */
         public static void main(String[] args) throws Exception {
             Config config = new Config();
             config.useSingleServer().setAddress(args[0]).setConnectionMinimumIdleSize(1);
@@ -281,6 +307,7 @@ class PublicCacheGuardsIT {
         }
     }
 
+    /** 启动独立持锁进程并等待它退出，核对租约剩余时间以及到期前后的 503 和 200 响应。 */
     private void holderExit(Node a, Node b, String token) throws Exception {
         a.data(a.send("/api/owner/properties/42/publication","PUT",Map.of("version",20,"published",true),token),200);
         until(() -> b.cache.localVersion("property.public",42)==21);

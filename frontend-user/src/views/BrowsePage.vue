@@ -20,6 +20,7 @@ const empty = (): FindFilters => ({
   rentalMode: '',
   minRent: '',
   maxRent: '',
+  sort: 'latest',
 })
 const route = useRoute()
 const router = useRouter()
@@ -29,6 +30,7 @@ function routeFilters(): FindFilters {
     const value = route.query[key]
     if (typeof value === 'string') values[key] = value.trim()
   }
+  if (!['latest', 'rentAsc', 'rentDesc'].includes(values.sort)) values.sort = 'latest'
   return values
 }
 const form = ref(routeFilters()),
@@ -47,7 +49,7 @@ let generation = 0,
   locationRun = 0,
   alive = true
 let lastAttempt = { page: 1, filters: empty() }
-const filtered = computed(() => Object.values(applied.value).some(Boolean))
+const filtered = computed(() => Object.entries(applied.value).some(([key, value]) => key !== 'sort' && value))
 const resultTitle = computed(
   () => `${applied.value.city.replace(/市$/, '') || applied.value.province}可租房源`,
 )
@@ -60,8 +62,9 @@ async function load(page = 1, filters: FindFilters = applied.value) {
   busy.value = true
   error.value = ''
   try {
-    const { minRent, maxRent, ...fields } = submitted
+    const { minRent, maxRent, sort, ...fields } = submitted
     const query = new URLSearchParams({ ...fields, page: String(page), size: '12' })
+    if (sort !== 'latest') query.set('sort', sort)
     if (minRent) query.set('minRentFen', String(toFen(minRent)))
     if (maxRent) query.set('maxRentFen', String(toFen(maxRent)))
     if (minRent && maxRent && toFen(minRent) > toFen(maxRent)) throw new Error('最低月租不能大于最高月租')
@@ -89,12 +92,13 @@ async function applyFilters(reset = false) {
   const regionKeys = ['province', 'city', 'district'] as const
   const changedLinkedRegion =
     regionKeys.some((key) => linked[key]) && regionKeys.some((key) => linked[key] !== filters[key])
-  if (changedLinkedRegion || (reset && Object.values(linked).some(Boolean))) {
+  const changedLinkedSort = !!route.query.sort && linked.sort !== filters.sort
+  if (changedLinkedRegion || changedLinkedSort || (reset && Object.keys(linked).some(key => route.query[key]))) {
     // 更新当前链接，刷新时不会用旧地区覆盖刚提交的选择。新路由实例负责查询一次。
     const query = { ...route.query }
     for (const key of Object.keys(filters) as (keyof FindFilters)[]) {
       const value = filters[key].trim()
-      if (value) query[key] = value
+      if (value && !(key === 'sort' && value === 'latest')) query[key] = value
       else delete query[key]
     }
     await router.replace({ path: route.path, query, hash: route.hash })
@@ -180,12 +184,27 @@ onBeforeUnmount(() => {
       @apply="submitFilters"
       @reset="clearFilters"
       @locate="locate"
-    />
+    >
+      <template #assistant>
+        <RouterLink class="find-agent" to="/agent" aria-label="AI 找房">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12 11 5l3 2M5 11v8a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-4M9 20v-6h4v6"/>
+            <path d="M18 3q.5 4 4 4.5-3.5.5-4 4.5-.5-4-4-4.5Q17.5 7 18 3Z" fill="currentColor"/>
+          </svg>
+          AI 找房
+        </RouterLink>
+      </template>
+    </FindToolbar>
     <div class="find-results">
       <div class="find-result-heading">
         <h2 id="find-result-title">{{ resultTitle }}</h2>
         <span v-if="locationNotice" class="find-location-notice" role="status">{{ locationNotice }}</span>
         <span class="find-count" role="status">{{ busy ? '正在查找…' : `共 ${result.total} 篇推广帖` }}</span>
+        <select class="find-sort" aria-label="房源排序" v-model="form.sort" @change="submitFilters">
+          <option value="latest">最新发布</option>
+          <option value="rentAsc">月租从低到高</option>
+          <option value="rentDesc">月租从高到低</option>
+        </select>
       </div>
       <div v-if="error" class="browse-state" role="alert">
         <p>{{ error }}</p>

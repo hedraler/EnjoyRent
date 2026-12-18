@@ -67,6 +67,8 @@ interface PendingMessage {
 export class ConversationSocket {
   private socket: WebSocket | null = null
   private stopped = true
+  private suspended = false
+  private lifecycle = 0
   private authenticated = false
   private access = ''
   private ownerId: number | undefined
@@ -74,6 +76,7 @@ export class ConversationSocket {
   private refreshedForAuth = false
   private lastPong = 0
   private reconnectTimer?: ReturnType<typeof setTimeout>
+  private cancelledNavigationTimer?: ReturnType<typeof setTimeout>
   private connectTimer?: ReturnType<typeof setTimeout>
   private heartbeatTimer?: ReturnType<typeof setInterval>
   private pending = new Map<string, PendingMessage>()
@@ -88,12 +91,48 @@ export class ConversationSocket {
     if (!this.stopped) return
     this.ownerId = storedTokens()?.user.id
     this.stopped = false
+    this.suspended = false
+    window.addEventListener('beforeunload', this.depart)
+    window.addEventListener('pagehide', this.suspend)
+    window.addEventListener('pageshow', this.resume)
     this.connect()
   }
 
   /** 关闭连接并拒绝尚未确认的发送，组件卸载后不再自动重连。 */
   stop() {
     this.stopped = true
+    clearTimeout(this.cancelledNavigationTimer)
+    window.removeEventListener('beforeunload', this.depart)
+    window.removeEventListener('pagehide', this.suspend)
+    window.removeEventListener('pageshow', this.resume)
+    this.disconnect()
+  }
+
+  /** 给空闲连接留出完成关闭握手的时间。导航被取消、没有收到 pagehide 时恢复连接。 */
+  private depart = (event: Event) => {
+    if (this.stopped || this.suspended || event.defaultPrevented || this.pending.size) return
+    this.suspend()
+    this.cancelledNavigationTimer = setTimeout(this.resume, 5000)
+  }
+
+  /** 整页导航不保证执行组件卸载。主动关闭连接，不让浏览器缓存的页面继续收取消息。 */
+  private suspend = () => {
+    clearTimeout(this.cancelledNavigationTimer)
+    if (this.stopped || this.suspended) return
+    this.suspended = true
+    this.disconnect()
+  }
+
+  /** 返回历史页面时沿用原账号和工作区，重新鉴权成功后由 ready 补齐未读。 */
+  private resume = () => {
+    clearTimeout(this.cancelledNavigationTimer)
+    if (this.stopped || !this.suspended) return
+    this.suspended = false
+    this.connect()
+  }
+
+  private disconnect() {
+    this.lifecycle++
     this.authenticated = false
     this.clearConnectionTimers()
     clearTimeout(this.reconnectTimer)
@@ -132,7 +171,7 @@ export class ConversationSocket {
   /** 建立新连接，所有回调检查连接实例以忽略已关闭连接的迟到事件。 */
   private connect() {
     const tokens = storedTokens()
-    if (this.stopped) return
+    if (this.stopped || this.suspended || this.socket) return
     if (!tokens || tokens.user.id !== this.ownerId) {
       this.stop()
       return
@@ -220,6 +259,7 @@ export class ConversationSocket {
 
   /** 仅在访问凭证失效时复用跨标签页刷新机制，网络故障使用指数退避重连。 */
   private async disconnected(code: number) {
+    const lifecycle = this.lifecycle
     this.callbacks.state('reconnecting')
     if (code === 4004) {
       this.stop()
@@ -245,12 +285,13 @@ export class ConversationSocket {
         this.refreshedForAuth = true
         await refreshTokens(this.access)
       } catch (error) {
+        if (this.lifecycle !== lifecycle) return
         this.stop()
         this.callbacks.error((error as Error).message)
         return
       }
     }
-    if (this.stopped) return
+    if (this.stopped || this.suspended || this.lifecycle !== lifecycle) return
     const delay = code === 4001 ? 0 : Math.min(1000 * 2 ** this.attempts++, 15000)
     this.reconnectTimer = setTimeout(() => this.connect(), delay)
   }

@@ -23,6 +23,8 @@ async function account(page: Page, roles = ['TENANT', 'OWNER']) {
     if (path === '/api/me') data = user
     else if (path === '/api/profile') data = { displayName: '租住小记', bio: '' }
     else if (path === '/api/me/creator-enrollment') data = null
+    else if (path === '/api/bookings/calendar') data = []
+    else if (path === '/api/wallet/top-up-options') data = { enabled: false, packages: [] }
     else if (path.endsWith('/creator-enrollment/posts')) data = paged([{...post, id: n, title: '本人的样稿' + n}], n, size, 11)
     else if (path === '/api/properties') data = paged([{id:n,title:'房源'+n,community:'房源'+n,units:[{ id:n, name:'单元'+n }]}], n, size, 13)
     else if (path.endsWith('/availability')) data = [{unitId:2,status:'AVAILABLE'}]
@@ -118,6 +120,7 @@ for (const width of [1440, 390]) {
     await booking.getByRole('combobox').selectOption('2')
     await expect.poll(() => calls.some(u => u.pathname === '/api/properties/2/availability')).toBe(true)
     await expect(page.getByRole('button',{name:'提交预约'})).toBeEnabled()
+    await expect(page.locator('.ob-alert')).toHaveCount(0)
 
     await page.goto('/creator-application?keyword=旧词')
     await page.getByRole('button',{name:'选择我的普通帖'}).click()

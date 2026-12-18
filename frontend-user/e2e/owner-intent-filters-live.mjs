@@ -174,7 +174,7 @@ try {
   const total = async (n) => expect(reg.locator('header small')).toHaveText(n + ' 笔')
   const capture = async (name) => {
     await page.screenshot({
-      path: resolve('.local', 'owner-intents-' + name + '.png'),
+      path: resolve('.local/it-browser', 'owner-intents-' + name + '.png'),
       animations: 'disabled',
     })
   }

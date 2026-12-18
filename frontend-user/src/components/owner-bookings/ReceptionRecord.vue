@@ -9,9 +9,11 @@ import { dateTime, dayKey, displayDate, displayHour, displayWeek } from '../orde
 import OutlineIcon from '../OutlineIcon.vue'
 import OwnerHomePhoto from '../OwnerHomePhoto.vue'
 import ReceptionLinks from './ReceptionLinks.vue'
+import BookingReschedule from '../orders/BookingReschedule.vue'
 
 type Action = 'accept' | 'verify' | 'cancel' | 'explanations'
-const props = defineProps<{ record: ReceptionBooking; now: Date; startVerify?: boolean; hasNext: boolean }>()
+const props = defineProps<{ record: ReceptionBooking; latestArrival?: Booking; now: Date; startVerify?: boolean; hasNext: boolean }>()
+const rescheduleNotice = ref('')
 const emit = defineEmits<{ updated: [record: Booking]; next: []; schedule: []; busy: [value: boolean] }>()
 const stage = ref<Action | null>(null),
   receipt = ref<Action | null>(null)
@@ -286,6 +288,7 @@ async function submit() {
               <span class="ob-booking-tag" :data-state="record.status">{{ state }}</span>
             </div>
             <small>预约 #{{ record.id }}</small>
+            <RouterLink class="report-link" :to="{ path: '/reports', query: { subjectType: 'BOOKING', subjectId: record.id } }">投诉预约</RouterLink>
           </div>
           <time :datetime="record.startsAt"
             ><small
@@ -438,7 +441,12 @@ async function submit() {
             }}
           </p>
           <p v-if="record.reviewReason" class="ob-help">处理说明：{{ record.reviewReason }}</p>
-          <ReceptionLinks v-if="record.status === 'ARRIVED' || record.arrivedAt" :record="record" />
+          <p v-if="rescheduleNotice" class="ob-help" role="status">{{ rescheduleNotice }}</p>
+          <BookingReschedule :record="record" :now="now.getTime()" :disabled="busy || !!uncertain"
+            @busy="setBusy" @updated="(booking, message) => { rescheduleNotice = message; emit('updated', booking) }" />
+          <ReceptionLinks v-if="record.status === 'ARRIVED' || record.arrivedAt" :record="record"
+            :latest-arrival="latestArrival" :disabled="busy || !!uncertain"
+            @busy="setBusy" @updated="emit('updated', $event)" />
           <div class="ob-controls">
             <button v-if="mayCancel" type="button" :disabled="busy" @click="open('cancel')">取消预约</button>
             <button v-if="canExplain" type="button" :disabled="busy" @click="open('explanations')">

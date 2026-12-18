@@ -19,7 +19,9 @@ import static com.enjoyrent.infrastructure.cache.Phase4HttpIT.request;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+/** 验证奖励、冲正和租赁账单对跨节点工作台汇总的影响。使用实际分录与账单核对重放旧事件后的结果。 */
 final class Phase4FinanceJourney {
+    /** 在写入节点完成到场、结算、独立申诉、冲正及租金支付，核对另一节点的可见统计。 */
     static void verify(PropertyCacheHttpIT.Node a,PropertyCacheHttpIT.Node b,JdbcTemplate db,String ownerToken,String creatorToken) throws Exception {
         var app=a.context.getApplicationContext();
         var promo=app.getBean(PromotionService.class);
@@ -55,7 +57,17 @@ final class Phase4FinanceJourney {
         var support=app.getBean(SupportService.class);
         var ticket=support.report(new SupportContracts.Report("REWARD",reward,"隔离场景请求运营独立复核",List.of(file(db,tenant,"LEASE_EVIDENCE","PRIVATE"))),tenant);
         support.resolve(ticket.id(),new SupportContracts.Resolve(0,"复核凭据后允许整笔奖励冲正"),admin);
-        rewards.reverse(reward,"根据独立复核结果执行冲正",admin);
+        var inbox=b.context.getApplicationContext().getBean(com.enjoyrent.support.notice.BusinessNoticeService.class);
+        var resolved=inbox.inbox(tenant,1,20,true).items().stream()
+                .filter(n->"CASE".equals(n.kind()) && Objects.equals(n.caseId(),ticket.id())).findFirst().orElseThrow();
+        assertThat(db.queryForObject("SELECT COUNT(*) FROM business_notice_entry WHERE subject_type='CASE' AND subject_id=?",
+                Long.class,ticket.id())).isOne();
+        support.read(resolved.id(),tenant);
+        assertThat(inbox.inbox(tenant,1,20,true).items()).noneMatch(n->resolved.id()==n.id());
+        assertThat(inbox.inbox(creator,1,20,false).items()).noneMatch(n->resolved.id()==n.id());
+        System.out.println("PHASE4_CASE_NOTICE transactional=true duplicate=0 crossNodeRead=true");
+        rewards.reverse(reward, new com.enjoyrent.booking.dto.BookingContracts.Decision(
+                rewards.ownerDetail(reward, owner).version(), true, "根据独立复核结果执行冲正"), admin);
         await().atMost(Duration.ofSeconds(40)).untilAsserted(()->assertThat(net(b,creatorToken)).isZero());
         var old=db.queryForObject("SELECT event_id FROM domain_event_outbox WHERE event_type='RewardSettled' AND aggregate_id=?",String.class,reward);
         var replay=app.getBean("creatorSummarySubscription",RocketSubscription.class);
@@ -87,20 +99,25 @@ final class Phase4FinanceJourney {
         assertThat(db.queryForObject("SELECT SUM(amount_fen) FROM rent_bill WHERE contract_id=? AND status='PENDING'",Long.class,paid.id())).isEqualTo(100000);
         System.out.printf("PHASE4_FINANCE rewardNet=%d reversedNet=%d remainingBills=1 remainingFen=100000 initialCreditFen=5000%n",net,ledger);
     }
+    /** 通过创作者身份读取接收节点已结算的净收益。 */
     private static long net(PropertyCacheHttpIT.Node node,String token) throws Exception {
         return request(node,token,"CREATOR","GET","/api/creator/overview",null,200).path("stats").path("settledNetFen").asLong();
     }
+    /** 核对接收节点向房东展示的待付账单数和应收金额。 */
     private static void assertBills(PropertyCacheHttpIT.Node node,String token,long count,long fen) throws Exception {
         var bills=request(node,token,"OWNER","GET","/api/owner/workspace/overview",null,200).path("bills");
         assertThat(bills.path("pendingCount").asLong()).isEqualTo(count);
         assertThat(bills.path("pendingFen").asLong()).isEqualTo(fen);
     }
+    /** 取得指定账单最近写入发件箱的事件编号，供后续模拟旧事件重投。 */
     private static String getBillEvent(JdbcTemplate db,long bill) {
         return db.queryForObject("SELECT event_id FROM domain_event_outbox WHERE aggregate_type='RENT_BILL' AND aggregate_id=? ORDER BY id DESC LIMIT 1",String.class,bill);
     }
+    /** 按隔离库用户名创建本次业务操作所需的单一角色身份。 */
     private static BusinessActor actor(JdbcTemplate db,String name,String role) {
         return new BusinessActor(db.queryForObject("SELECT id FROM app_user WHERE username=?",Long.class,name),Set.of("ROLE_"+role));
     }
+    /** 为指定账号准备具有确定用途和访问范围的隔离文件记录。 */
     private static long file(JdbcTemplate db,BusinessActor actor,String purpose,String visibility) {
         String key="phase4/"+UUID.randomUUID();
         db.update("""

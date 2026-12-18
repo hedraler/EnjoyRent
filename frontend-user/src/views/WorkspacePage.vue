@@ -6,6 +6,7 @@ import { refreshUnread, unread } from '../unread'
 import { ownerApi, ownerContext, useOwnerRead, type OwnerInbox, type OwnerPanel } from '../owner-workspace'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import ThemeSwitch from '../components/ThemeSwitch.vue'
+import WorkspaceRail from '../components/WorkspaceRail.vue'
 import OwnerWorkspaceDrawer from '../components/OwnerWorkspaceDrawer.vue'
 import '../owner-workspace.css'
 const route = useRoute(),
@@ -115,7 +116,7 @@ onBeforeUnmount(() => {
         >
       </div>
     </header>
-    <aside class="ow-rail">
+    <WorkspaceRail class="ow-rail" label="房东工作台菜单">
       <RouterLink class="ow-publish" to="/owner/properties/new"
         ><OutlineIcon name="plus" :size="18" />发布房源</RouterLink
       >
@@ -131,7 +132,7 @@ onBeforeUnmount(() => {
           ><OutlineIcon name="user" :size="16" />个人资料</RouterLink
         >
       </div>
-    </aside>
+    </WorkspaceRail>
     <main id="main" class="ow-canvas" tabindex="-1"><RouterView :key="route.fullPath + ':' + noticeOpenCount" /></main>
     <OwnerWorkspaceDrawer
       :panel="panel"

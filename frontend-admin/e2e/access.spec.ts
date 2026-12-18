@@ -28,4 +28,6 @@ test('管理端不提供注册，普通账号登录不能保存管理令牌或�
   await expect(page.getByRole('alert')).toHaveText('此账号没有管理端权限')
   expect(await page.evaluate(() => localStorage.getItem('enjoy-rent.admin.tokens'))).toBeNull()
   expect(calls.filter((path) => path.startsWith('/api/admin/'))).toHaveLength(0)
+  expect(calls.filter((path) => path === '/api/auth/logout')).toHaveLength(1)
+  await expect(page.getByLabel('密码', { exact: true })).toHaveValue('')
 })

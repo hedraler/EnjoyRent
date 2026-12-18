@@ -131,6 +131,8 @@ async function load() {
 function updated(b: Booking) {
   if (b.ownerUserId !== ownerId || !alive) return
   read?.abort()
+  const prior = bookings.value.find((row) => row.id === b.id)
+  if (prior && prior.startsAt !== b.startsAt) date.value = dayKey(b.startsAt)
   bookings.value = [b, ...bookings.value.filter((row) => row.id !== b.id)]
 }
 function setBusy(value: boolean) {

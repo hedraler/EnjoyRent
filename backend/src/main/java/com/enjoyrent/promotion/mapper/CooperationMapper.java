@@ -27,6 +27,11 @@ public interface CooperationMapper {
     @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
     CooperationRecord find(long id);
 
+    /** 在接受事务内共享锁定仍启用的创作者账号，与账号停用和产权身份授予按同一行串行。 */
+    @Select("SELECT id FROM app_user WHERE id=#{userId} AND enabled=TRUE FOR SHARE")
+    @Options(useCache = false, flushCache = Options.FlushCachePolicy.TRUE)
+    Long lockEnabledCreator(@Param("userId") long userId);
+
     /** 在持有房源锁后以当前读查询本人幂等请求。 */
     @Select(
             "SELECT * FROM cooperation WHERE creator_user_id=#{userId} AND request_id=#{requestId}"
@@ -44,6 +49,7 @@ public interface CooperationMapper {
             """)
     int expire(@Param("unitId") long unitId, @Param("userId") long userId, @Param("at") Instant at);
 
+    /** 列出指定单元与创作者之间已到期但状态仍为生效的授权编号，供更新前识别受影响的合作。 */
     @Select("""
             SELECT id FROM cooperation WHERE unit_id=#{unitId} AND creator_user_id=#{userId}
               AND status='ACTIVE' AND expires_at<=#{at}

@@ -508,3 +508,18 @@
     height: 168px;
   }
 }
+
+@media (max-width: 1070px) {
+  .owner-cert { padding-inline: 18px; }
+  .owner-cert .cert-fields.twin { grid-template-columns: minmax(0, 1fr); }
+  .owner-cert .application-head { padding: 20px 0; gap: 12px; flex-wrap: wrap; }
+  .owner-cert .application-head h1 { font-size: 27px; letter-spacing: 0; }
+  .owner-cert .cert-fields .cert-panel { padding: 17px; }
+  .owner-cert .cert-actions, .owner-cert .submit-footer { gap: 12px; flex-wrap: wrap; }
+}
+@media (max-width: 520px) {
+  .owner-cert .photo-pair { grid-template-columns: minmax(0, 1fr); }
+  .owner-cert .identity-side .upload-well { flex-wrap: wrap; }
+  .owner-cert .submit-footer .submit { width: 100%; }
+  .owner-cert .cert-records { padding: 16px; }
+}

@@ -6,16 +6,19 @@ import { positiveId } from '../../business-notices'
 import { stateName, type Booking } from '../../journey'
 import {
   actionTitles,
+  bookingWindow,
   dateTime,
   dayKey,
   depositAmount,
   displayDate,
   displayHour,
   displayWeek,
+  initialBookingStart,
   type BookingAction,
   type BookingHome,
 } from './booking-calendar'
 import BookingUnitPicker from './BookingUnitPicker.vue'
+import BookingWindowHint from './BookingWindowHint.vue'
 import OutlineIcon from '../OutlineIcon.vue'
 
 const props = defineProps<{
@@ -30,12 +33,11 @@ const emit = defineEmits<{ close: []; completed: [record: Booking, message: stri
 const route = useRoute()
 const linkedUnit = positiveId(route.query.unitId)
 const propertyId = positiveId(route.query.propertyId)
-const minimum = computed(() => dayKey(props.now + 15 * 60_000))
-const maximum = computed(() => dayKey(props.now + 60 * 86_400_000))
-const initial = props.now + 60 * 60_000
-const date = ref(
-  props.initialDay >= minimum.value && props.initialDay <= maximum.value ? props.initialDay : dayKey(initial),
-)
+const windowRange = computed(() => bookingWindow(props.now))
+const minimum = computed(() => dayKey(windowRange.value.firstMinute))
+const maximum = computed(() => dayKey(windowRange.value.lastMinute))
+const initial = initialBookingStart(props.now, props.initialDay)
+const date = ref(dayKey(initial))
 const time = ref(displayHour(initial)),
   reason = ref('')
 const unit = ref<BookingHome | null>(null)
@@ -46,9 +48,7 @@ const busy = ref(false),
 let submitted: { key: string; uuid: string } | undefined
 let active = true
 const start = computed(() => Date.parse(date.value + 'T' + time.value + ':00+08:00'))
-const validStart = computed(
-  () => start.value >= props.now + 15 * 60_000 && start.value <= props.now + 60 * 86_400_000,
-)
+const validStart = computed(() => windowRange.value.allows(start.value))
 const home = computed(() => (props.action === 'new' ? unit.value : props.record))
 const homeTitle = computed(() =>
   [
@@ -250,17 +250,28 @@ onBeforeUnmount(() => {
         <template v-if="action === 'new'">
           <BookingUnitPicker :linked-unit="linkedUnit" :property-id="propertyId" @choose="unit = $event" />
           <div class="ob-date-field">
-            <b>希望看房时间</b>
+            <b>希望看房时间（北京时间）</b>
             <div>
               <input
                 v-model="date"
                 type="date"
                 aria-label="希望看房日期"
+                :aria-invalid="!validStart"
+                :aria-describedby="validStart ? undefined : 'booking-window-hint'"
                 :min="minimum"
                 :max="maximum"
                 required
-              /><input v-model="time" type="time" aria-label="希望看房时间" required />
+              />
+              <input
+                v-model="time"
+                type="time"
+                aria-label="希望看房时间"
+                :aria-invalid="!validStart"
+                :aria-describedby="validStart ? undefined : 'booking-window-hint'"
+                required
+              />
             </div>
+            <BookingWindowHint v-if="!validStart" id="booking-window-hint" :range="windowRange" />
           </div>
           <p class="ob-callout">提交后等待房东接受。房东接受后，请在 15 分钟内支付 ¥50 预约款。</p>
         </template>

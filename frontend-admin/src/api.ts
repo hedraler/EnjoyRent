@@ -12,6 +12,11 @@ export class ApiError extends Error {
   }
 }
 
+/** 校验失败或限流可以原地修改。权限、记录或回执不确定时必须重新核对后再办理。 */
+export function requiresDecisionReload(error: unknown) {
+  return !(error instanceof ApiError) || ![400, 422, 429].includes(error.status)
+}
+
 /** 一次读写整个凭证对象，避免访问和刷新凭证版本不一致。 */
 export function storedTokens(): Tokens | null {
   try {
@@ -31,15 +36,25 @@ export function storedTokens(): Tokens | null {
     return null
   }
 }
-export const user = shallowRef<User | null>(storedTokens()?.user ?? null)
+// 刷新凭证的首段是登录标识，同次刷新不变。这里只区分页面所属的登录，授权仍由服务端校验。
+function loginId(tokens: Tokens | null) {
+  return tokens?.refreshToken.split('.', 1)[0]
+}
+export const user = shallowRef<User | null>(null)
+let pageLoginId: string | undefined
+function syncSession(tokens: Tokens | null) {
+  pageLoginId = loginId(tokens)
+  user.value = tokens?.user ?? null
+}
+syncSession(storedTokens())
 export function saveTokens(tokens: Tokens | null) {
   if (tokens) localStorage.setItem(TOKEN_KEY, JSON.stringify(tokens))
   else localStorage.removeItem(TOKEN_KEY)
-  user.value = tokens?.user ?? null
+  syncSession(tokens)
 }
 if (typeof window !== 'undefined')
   window.addEventListener('storage', (event) => {
-    if (event.key === TOKEN_KEY || event.key === null) user.value = storedTokens()?.user ?? null
+    if (event.key === TOKEN_KEY || event.key === null) syncSession(storedTokens())
   })
 export const hasRole = (role: string) => user.value?.roles.includes(role) ?? false
 
@@ -50,12 +65,13 @@ function endpoint(path: string) {
   return path
 }
 async function fetchTimed(path: string, options: RequestInit): Promise<Response> {
+  const timeout = AbortSignal.timeout(15000)
   try {
     return await fetch(endpoint(path), {
       ...options,
       credentials: 'omit',
       cache: 'no-store',
-      signal: AbortSignal.timeout(15000),
+      signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout,
     })
   } catch {
     throw new ApiError(0, '连接失败，请确认服务可用后重试')
@@ -77,7 +93,7 @@ let refreshing: Promise<void> | null = null
 export async function refreshTokens(failedAccess: string) {
   if (refreshing) return refreshing
   if (typeof navigator === 'undefined' || !navigator.locks) {
-    saveTokens(null)
+    if (storedTokens()?.accessToken === failedAccess) saveTokens(null)
     throw new ApiError(401, '当前浏览器不支持安全刷新，请重新登录')
   }
   const work = async () => {
@@ -92,7 +108,7 @@ export async function refreshTokens(failedAccess: string) {
       })
       const replacement = await unpack<Tokens>(response)
       // 另一标签页退出或更换账号后，不用旧请求结果恢复已经退出的身份。
-      if (storedTokens()?.refreshToken !== current.refreshToken)
+      if (storedTokens()?.refreshToken !== current.refreshToken || replacement.user.id !== current.user.id)
         throw new ApiError(401, '登录状态已变化，请重新登录')
       saveTokens(replacement)
     } catch (error) {
@@ -112,43 +128,62 @@ export async function refreshTokens(failedAccess: string) {
 
 /** 业务请求只携带Access Token，401最多刷新一次，认证接口和公开请求不自动刷新。 */
 export async function request<T>(path: string, options: RequestInit = {}, authenticated = true): Promise<T> {
-  const access = authenticated ? storedTokens()?.accessToken : undefined
+  const initial = authenticated ? storedTokens() : null
+  if (authenticated && (!initial || initial.user.id !== user.value?.id))
+    throw new ApiError(401, '登录状态已变化，请重新登录')
+  const access = initial?.accessToken
   const headers = new Headers(options.headers)
   if (options.body && !(options.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (access) headers.set('Authorization', `Bearer ${access}`)
   let response = await fetchTimed(path, { ...options, headers })
-  if (response.status === 401 && authenticated && access && !path.startsWith('/api/auth/')) {
+  if (response.status === 401 && initial && access && !path.startsWith('/api/auth/')) {
+    if (storedTokens()?.user.id !== initial.user.id) throw new ApiError(401, '登录状态已变化，请重新登录')
     await refreshTokens(access)
-    const replacement = storedTokens()?.accessToken
-    if (!replacement) throw new ApiError(401, '请重新登录')
-    headers.set('Authorization', `Bearer ${replacement}`)
+    const replacement = storedTokens()
+    if (replacement?.user.id !== initial.user.id) throw new ApiError(401, '登录状态已变化，请重新登录')
+    headers.set('Authorization', `Bearer ${replacement.accessToken}`)
     response = await fetchTimed(path, { ...options, headers })
-    if (response.status === 401) saveTokens(null)
+    if (response.status === 401 && storedTokens()?.accessToken === replacement.accessToken) saveTokens(null)
   }
-  return unpack<T>(response)
+  const data = await unpack<T>(response)
+  if (initial && storedTokens()?.user.id !== initial.user.id)
+    throw new ApiError(401, '登录状态已变化，请重新登录')
+  return data
 }
 export const post = <T>(path: string, body: unknown, authenticated = true) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) }, authenticated)
 export const put = <T>(path: string, body: unknown) =>
   request<T>(path, { method: 'PUT', body: JSON.stringify(body) })
 export async function loadMe() {
-  if (!storedTokens()) {
-    user.value = null
+  const initial = storedTokens()
+  if (!initial) {
+    syncSession(null)
     return
   }
   const current = await request<User>('/api/me')
   const tokens = storedTokens()
-  if (tokens?.user.id === current.id) saveTokens({ ...tokens, user: current })
+  if (tokens?.user.id !== initial.user.id || current.id !== initial.user.id)
+    throw new ApiError(401, '登录状态已变化，请重新登录')
+  saveTokens({ ...tokens, user: current })
 }
 export async function logout() {
   const current = storedTokens()
   if (!current) return
+  const sessionChanged = () => new ApiError(409, '登录状态已变化，当前会话未退出')
+  // 同一账号也能重新登录。锁等待期间页面状态会更新，须保留点击时的登录标识。
+  const originalLoginId = loginId(current)
+  if (current.user.id !== user.value?.id || originalLoginId !== pageLoginId) throw sessionChanged()
   // 与自动刷新共用跨标签页锁，避免把已经被轮换的凭证用于退出。
   const work = async () => {
     const latest = storedTokens()
     if (!latest) return
+    if (latest.user.id !== current.user.id || loginId(latest) !== originalLoginId) throw sessionChanged()
     await post('/api/auth/logout', { refreshToken: latest.refreshToken }, false)
-    if (storedTokens()?.refreshToken === latest.refreshToken) saveTokens(null)
+    // 请求期间允许其他窗口重新登录。旧请求既不能清掉新会话，也不能触发退出导航。
+    const active = storedTokens()
+    if (!active) return
+    if (active.user.id !== latest.user.id || active.refreshToken !== latest.refreshToken) throw sessionChanged()
+    saveTokens(null)
   }
   if (typeof navigator !== 'undefined' && navigator.locks)
     await navigator.locks.request('enjoy-rent-admin-refresh', work)
@@ -158,13 +193,24 @@ export async function logout() {
   }
 }
 export async function privateImage(id: number): Promise<string> {
-  const access = storedTokens()?.accessToken
+  const initial = storedTokens()
+  if (!initial || initial.user.id !== user.value?.id) throw new ApiError(401, '请先登录后查看材料')
+  const assertOwner = () => {
+    const current = storedTokens()
+    if (current?.user.id !== initial.user.id) throw new ApiError(401, '登录状态已变化，请重新登录')
+    return current
+  }
+  const access = initial.accessToken
   const path = `/api/files/${id}/content`
-  let response = await fetchTimed(path, { headers: access ? { Authorization: `Bearer ${access}` } : {} })
-  if (response.status === 401 && access) {
+  const read = (token: string) => fetchTimed(path, { headers: { Authorization: `Bearer ${token}` } })
+  let response = await read(access)
+  if (response.status === 401) {
+    assertOwner()
     await refreshTokens(access)
-    response = await fetchTimed(path, { headers: { Authorization: `Bearer ${storedTokens()?.accessToken}` } })
+    response = await read(assertOwner().accessToken)
   }
   if (!response.ok) throw new ApiError(response.status, '材料不可读取或无权访问')
-  return URL.createObjectURL(await response.blob())
+  const content = await response.blob()
+  assertOwner()
+  return URL.createObjectURL(content)
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onScopeDispose, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { positiveId } from '../business-notices'
 import { useOwnerWorkspace } from '../owner-workspace'
@@ -10,6 +10,11 @@ import PaginationBar from '../components/PaginationBar.vue'
 import RevisionHistory from '../components/RevisionHistory.vue'
 const result = ref<Page<Property>>({ items: [], page: 1, size: 10, total: 0 })
 const expanded = ref<number | null>(null)
+const narrow = window.matchMedia('(max-width: 1130px)')
+const compact = ref(narrow.matches)
+function adapt() { compact.value = narrow.matches }
+narrow.addEventListener('change', adapt)
+onScopeDispose(() => narrow.removeEventListener('change', adapt))
 const recordId = positiveId(useRoute().query.id)
 const workspace = useOwnerWorkspace()
 function rentLabel(item: Property) {
@@ -125,25 +130,30 @@ onMounted(() => load())
                   <button v-if="item.status === 'DRAFT'" class="small" :disabled="busy" @click="submit(item)">
                     提交审核
                   </button>
-                  <button
-                    v-if="item.status === 'APPROVED'"
-                    class="secondary small"
-                    :disabled="busy"
-                    @click="publish(item)"
-                  >
-                    {{ item.published ? '下架房源' : '上架房源' }}
-                  </button>
                   <RouterLink v-if="item.published" :to="`/homes/${item.id}`" class="text-link"
                     >公开页面</RouterLink
                   >
+                  <component :is="compact ? 'details' : 'div'" class="owner-table-more">
+                    <summary v-if="compact">更多操作</summary>
+                    <div>
+                      <button
+                        v-if="item.status === 'APPROVED'"
+                        class="secondary small"
+                        :disabled="busy"
+                        @click="publish(item)"
+                      >
+                        {{ item.published ? '下架房源' : '上架房源' }}
+                      </button>
+                      <button
+                        class="text-button owner-records"
+                        :aria-expanded="expanded === item.id"
+                        @click="expanded = expanded === item.id ? null : item.id"
+                      >
+                        {{ expanded === item.id ? '收起记录' : '审核与版本记录' }}
+                      </button>
+                    </div>
+                  </component>
                 </div>
-                <button
-                  class="text-button owner-records"
-                  :aria-expanded="expanded === item.id"
-                  @click="expanded = expanded === item.id ? null : item.id"
-                >
-                  {{ expanded === item.id ? '收起记录' : '审核与版本记录' }}
-                </button>
               </td>
             </tr>
             <tr v-if="expanded === item.id" class="owner-expanded">

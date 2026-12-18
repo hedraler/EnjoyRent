@@ -20,25 +20,3 @@ onBeforeUnmount(() => dialog.value?.close())
     </dialog>
   </Teleport>
 </template>
-
-<style scoped>
-@media (max-width: 720px) {
-  .feed-post-modal {
-    width: calc(100% - 24px);
-    max-height: calc(100dvh - 24px);
-    border-radius: 16px;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-  .feed-post-modal > .post-close { top: 8px; right: 8px; }
-  .feed-post-modal :deep(.post-detail-v2) {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: min(30dvh, 240px) minmax(0, 1fr);
-    height: calc(100dvh - 24px);
-    min-height: 0;
-    border-radius: inherit;
-  }
-  .feed-post-modal :deep(.user-post-media) { border-radius: 16px 16px 0 0; }
-  .feed-post-modal :deep(.user-post-copy) { padding: 12px 14px 0; border-radius: 0 0 16px 16px; }
-}
-</style>

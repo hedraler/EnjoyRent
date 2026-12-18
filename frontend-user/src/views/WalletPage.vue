@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onScopeDispose, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { hasRole, post, request, user } from '../api'
+import { hasRole, post, request, storedTokens, user } from '../api'
 import { localTime, money, type Page } from '../types'
 import {
   beginTopUp,
@@ -37,6 +37,17 @@ const receipt = ref<WalletTransaction | null>(null),
   busy = ref(false),
   ready = ref(false)
 let generation = 0
+let alive = true
+onScopeDispose(() => {
+  alive = false
+  generation++
+})
+function sameAccount() {
+  return alive && user.value?.id === userId && storedTokens()?.user.id === userId
+}
+function canTopUp() {
+  return sameAccount() && hasRole('OWNER') && !!storedTokens()?.user.roles.includes('OWNER')
+}
 async function load(transactionPage = 1, reservationPage = 1) {
   if (!userId) {
     await router.replace({ path: '/login', query: { redirect: '/wallet' } })
@@ -53,7 +64,7 @@ async function load(transactionPage = 1, reservationPage = 1) {
       request<Page<WalletReservation>>(`/api/wallet/reservations?page=${reservationPage}&size=10`),
       request<TopUpOptions>('/api/wallet/top-up-options'),
     ])
-    if (current !== generation) return
+    if (current !== generation || !sameAccount()) return
     summary.value = balance
     history.value = transactions
     reservations.value = holds
@@ -67,19 +78,24 @@ async function load(transactionPage = 1, reservationPage = 1) {
 }
 /** 只有服务端确认本次结果后才允许创建下一次充值意图。 */
 async function accept(result: WalletTransaction, original: PendingTopUp) {
+  // 若提交后切换了用户，保留原用户的待确认请求，回到本人账号时可按原编号查询。
+  if (!sameAccount()) return
+  if (result.kind !== 'SIMULATED_TOP_UP' || result.businessKey !== original.requestId)
+    throw new Error('充值回执与本次操作不符，请重新确认充值结果')
   clearPending(userId, original.requestId)
   pending.value = null
   receipt.value = result
   await load()
 }
 async function topUp() {
-  if (busy.value || !options.value.enabled || !hasRole('OWNER')) return
+  if (busy.value || !options.value.enabled || !canTopUp()) return
   busy.value = true
   actionError.value = ''
   try {
     // 另一个标签页可能已发起充值，先复用持久化的待确认操作。
     const continuing = Boolean(pending.value)
-    const operation = pending.value ?? (await beginTopUp(userId, selected.value))
+    const operation = pending.value ?? (await beginTopUp(userId, selected.value, canTopUp))
+    if (!canTopUp()) return
     pending.value = operation
     if (!continuing && operation.packageCode !== selected.value)
       throw new Error('另一个页面已有待确认充值，请先确认该次结果')
@@ -93,7 +109,7 @@ async function topUp() {
 }
 async function confirm() {
   const operation = pending.value ?? readPending(userId)
-  if (!operation || busy.value) return
+  if (!operation || busy.value || !sameAccount()) return
   busy.value = true
   actionError.value = ''
   try {

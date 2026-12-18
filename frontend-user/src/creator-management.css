@@ -282,9 +282,8 @@
   font-weight: 600;
   line-height: 1.6;
   margin-bottom: 9px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 .creator-app .cm-post-sub {
   display: flex;
@@ -313,9 +312,13 @@
 .creator-app .cm-cell-title {
   font-size: 13px;
   color: var(--theme-text, #42574a);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+.creator-app .cm-unit-name {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .creator-app .cm-cell-sub {
   display: block;
@@ -797,6 +800,35 @@
   padding: 12px;
   margin-bottom: 26px;
 }
+.creator-app .cm-selected-property .cm-cell-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+  font-weight: 600;
+}
+.creator-app .cm-selected-property :is(.cm-cell-sub, .cm-property-owner) {
+  overflow-wrap: anywhere;
+}
+.creator-app .cm-detail-contact {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  color: var(--theme-accent, #147d73);
+}
+.creator-app .cm-detail-contact .text-button {
+  min-height: 40px;
+  color: inherit;
+  font-weight: 600;
+}
+.creator-app .cm-detail-contact .text-button:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.creator-app .cm-detail-contact [role="alert"] {
+  flex-basis: 100%;
+  color: var(--theme-danger, #a23a2d);
+}
 .creator-app .cm-form-two {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -1094,4 +1126,101 @@
   .creator-app .cm-table-wrap td.cm-amount {
     font-size: 13px;
   }
+}
+
+@media (max-width: 1150px) {
+  .creator-app .cm-table-wrap { padding: 0 15px; }
+  .creator-app .cm-table-wrap table, .creator-app .cm-table-wrap tbody { display: block; }
+  .creator-app .cm-table-wrap colgroup { display: none; }
+  .creator-app .cm-table-wrap thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .creator-app .cm-table-wrap tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    border-bottom: 1px solid var(--line);
+    gap: 12px;
+    padding: 16px 0;
+  }
+  .creator-app .cm-table-wrap td, .creator-app .cm-table-wrap td.cm-right {
+    min-width: 0;
+    height: auto;
+    text-align: left;
+    border: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .creator-app .cm-table-wrap td:not([data-label]) { grid-column: 1 / -1; }
+  .creator-app .cm-table-wrap td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--theme-muted, #526761);
+    font: 12px/1.6 'Microsoft YaHei UI', sans-serif;
+    margin-bottom: 2px;
+  }
+  .creator-app .cm-table-wrap td.cm-amount {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .creator-app .cm-table-wrap .cm-post-copy h3 { font-size: 14px; }
+  .creator-app .cm-table-wrap .cm-engagement { flex-wrap: wrap; gap: 5px 10px; }
+  .creator-app .cm-table-wrap .cm-post-sub { flex-wrap: wrap; gap: 6px; }
+  .creator-app .cm-table-wrap :is(.cm-row-action, .cm-actions) {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 15px;
+  }
+  .creator-app .cm-table-wrap :is(.cm-button, .cm-text-link, .cm-secondary-link) { min-height: 36px; font-size: 14px; }
+  .creator-app .cm-toolbar { flex-wrap: wrap; gap: 8px; }
+  .creator-app .cm-summary article { padding: 0 17px; min-width: 0; }
+  .creator-app .cm-summary-value { overflow-wrap: anywhere; }
+  .creator-app .cm-balance-secondary > div { padding: 0 15px; min-width: 0; }
+  .creator-app .cm-balance-secondary strong { font-size: 21px; white-space: normal; overflow-wrap: anywhere; }
+}
+@media (max-width: 710px) {
+  .creator-app .cm-table-wrap tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .creator-app .cm-table-wrap td.cm-related { grid-column: 1 / -1; }
+  .creator-app .cm-table-wrap td[data-label]::before { margin-bottom: 3px; }
+  .creator-app .cm-table-wrap :is(.cm-actions, .cm-row-action) { gap: 8px 20px; }
+  .creator-app .cm-table-wrap :is(.cm-button, .cm-text-link, .cm-secondary-link) { min-height: 40px; }
+  .creator-app .cm-table-footer { padding: 12px 15px; flex-wrap: wrap; gap: 12px; }
+  .creator-app .cm-toolbar { padding: 8px 14px; min-height: 56px; }
+  .creator-app .cm-page .cm-tabs { height: auto; max-width: 100%; gap: 4px 16px; flex-wrap: wrap; }
+  .creator-app .cm-tabs button { min-height: 38px; }
+  .creator-app .cm-tabs button span { margin-left: 4px; }
+  .creator-app .cm-toolbar :is(.cm-filter-left, .cm-toolbar-controls) { flex-wrap: wrap; gap: 10px; padding: 0; }
+  .creator-app .cm-summary { grid-template-columns: minmax(0, 1fr); padding: 0 15px; margin-bottom: 16px; }
+  .creator-app .cm-summary article {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(74px, auto);
+    align-items: baseline;
+    gap: 5px 10px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 13px 0;
+  }
+  .creator-app .cm-summary article:last-child { border-bottom: 0; }
+  .creator-app .cm-summary-label { flex-wrap: wrap; font-size: 13px; }
+  .creator-app .cm-summary-value { text-align: right; font-size: 22px; margin: 0; }
+  .creator-app .cm-summary p { grid-column: 1 / -1; font-size: 12px; }
+  .creator-app .cm-balance { padding: 18px 16px 0; margin-bottom: 16px; }
+  .creator-app .cm-balance-top { display: grid; gap: 14px; padding-bottom: 14px; }
+  .creator-app .cm-balance-number { font-size: 33px; margin-top: 6px; overflow-wrap: anywhere; }
+  .creator-app .cm-balance-secondary { width: 100%; }
+  .creator-app .cm-balance-secondary > div { padding: 0 0 0 14px; }
+  .creator-app .cm-balance-secondary > div:first-child { border: 0; padding: 0 14px 0 0; }
+  .creator-app .cm-balance-secondary strong { margin-top: 5px; }
+  .creator-app .cm-balance-secondary p { font-size: 12px; }
+  .creator-app .cm-balance-foot { flex-wrap: wrap; gap: 7px; line-height: 1.55; }
+  .creator-app .cm-pagination { flex-wrap: wrap; gap: 6px; }
+  .creator-app .cm-pagination > span:first-child { margin-right: 4px; }
+  .creator-app .cm-drawer :is(.cm-drawer-header, .cm-drawer-body, .cm-drawer-footer) { padding: 16px; }
+  .creator-app .cm-drawer-footer { flex-wrap: wrap; gap: 10px; }
+  .creator-app .cm-close { top: 12px; right: 12px; width: 36px; height: 36px; }
+}
+@media (max-width: 380px) {
+  .creator-app .cm-form-two { grid-template-columns: minmax(0, 1fr); }
+  .creator-app .cm-summary article { grid-template-columns: minmax(0, 1fr); }
+  .creator-app .cm-summary-value { text-align: left; }
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 withDefaults(defineProps<{ name: string; size?: number }>(), { size: 24 })
 const paths: Record<string, string> = {
+  history: 'M4 12a8 8 0 1 0 2.2-5.5L4 9 M4 4v5h5 M12 8v4l3 2',
   home: 'm3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z M9 21v-7h6v7',
   compass: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M16 8l-2.5 5.5L8 16l2.5-5.5z',
   plus: 'M12 5v14 M5 12h14',

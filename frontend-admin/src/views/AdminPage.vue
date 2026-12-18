@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { post, request } from '../api'
+import { useRoute } from 'vue-router'
+import { post, request, requiresDecisionReload, user } from '../api'
 import {
   localTime,
   money,
@@ -16,11 +17,19 @@ import PaginationBar from '../components/PaginationBar.vue'
 import RevisionHistory from '../components/RevisionHistory.vue'
 type ReviewTab = 'owners' | 'housing' | 'properties' | 'creators'
 const paths = {
-  owners: 'owner-applications', housing: 'housing-applications', properties: 'properties', creators: 'creator-applications',
+  owners: 'owner-applications',
+  housing: 'housing-applications',
+  properties: 'properties',
+  creators: 'creator-applications',
 }
 const subjects = { owners: '身份申请', housing: '产权申请', properties: '房源版本', creators: '创作者申请' }
-const tab = ref<ReviewTab>('owners'),
-  status = ref('PENDING'),
+const query = useRoute().query
+const tab = ref<ReviewTab>(
+    Object.hasOwn(paths, String(query.tab)) ? (String(query.tab) as ReviewTab) : 'owners',
+  ),
+  status = ref(
+    ['PENDING', 'APPROVED', 'REJECTED'].includes(String(query.status)) ? String(query.status) : 'PENDING',
+  ),
   error = ref(''),
   busy = ref(false),
   loading = ref(false)
@@ -31,34 +40,113 @@ const owners = ref<Page<OwnerApplication>>({ items: [], page: 1, size: 10, total
 const reasons = ref<Record<number, string>>({}),
   identity = ref<Record<number, string>>({})
 const selectedId = ref<number | null>(null)
+const confirmation = ref('')
+const failed = ref(false)
+const expanded = ref(false)
+const photo = ref<HTMLDialogElement>()
+const photoId = ref<number>()
+function preview(id: number) {
+  photoId.value = id
+  photo.value?.showModal()
+}
+const queue = computed(
+  () =>
+    ({
+      owners: owners.value,
+      housing: housing.value,
+      properties: properties.value,
+      creators: creators.value,
+    })[tab.value],
+)
+const index = computed(() => queue.value.items.findIndex((item) => item.id === selectedId.value))
+const position = computed(() => (queue.value.page - 1) * queue.value.size + index.value + 1)
+function select(id: number) {
+  if (busy.value) return
+  selectedId.value = id
+  expanded.value = false
+  error.value = ''
+}
+async function move(delta: number) {
+  if (busy.value || loading.value) return
+  const next = queue.value.items[index.value + delta]
+  if (next) {
+    select(next.id)
+    return
+  }
+  const nextPage = queue.value.page + delta
+  if (nextPage < 1 || (nextPage - 1) * queue.value.size >= queue.value.total) return
+  await load(nextPage)
+  const target = queue.value.items.at(delta === 1 ? 0 : -1)
+  if (!failed.value && target) select(target.id)
+}
 const selectedOwner = computed(() => owners.value.items.find((item) => item.id === selectedId.value))
 const selectedHousing = computed(() => housing.value.items.find((item) => item.id === selectedId.value))
 const selectedCreator = computed(() => creators.value.items.find((item) => item.id === selectedId.value))
 const selectedProperty = computed(() => properties.value.items.find((item) => item.id === selectedId.value))
+const reviewBlocked = computed(() => {
+  const selected = queue.value.items[index.value]
+  if (!selected || !user.value) return true
+  return (
+    ('applicantUserId' in selected && selected.applicantUserId === user.value.id) ||
+    ('reviewBlocked' in selected && selected.reviewBlocked === true)
+  )
+})
+const propertyAddress = computed(() => {
+  const home = selectedProperty.value
+  if (!home) return ''
+  const prefix = [home.city, home.district, home.community].filter(Boolean)
+  const address = home.address?.trim() || ''
+  const compact = address.replace(/\s+/g, '')
+  const city = home.city?.replace(/市$/, '') || ''
+  if (city && [city, city + '市'].some((name) => compact.startsWith(name + home.district + home.community)))
+    return address
+  if (home.district && compact.startsWith(home.district + home.community)) return home.city + ' ' + address
+  if (home.community && compact.startsWith(home.community))
+    return [home.city, home.district, address].join(' ')
+  return [...prefix, address].filter(Boolean).join(' ')
+})
 let generation = 0
 async function load(page = 1) {
   const current = ++generation
   const requestedTab = tab.value
+  failed.value = false
+  expanded.value = false
   loading.value = true
   error.value = ''
   try {
     const path = paths[requestedTab]
-    const data = await request<Page<OwnerApplication> | Page<HousingApplication> | Page<CreatorApplication> | Page<Property>>(
-      `/api/admin/${path}?status=${status.value}&page=${page}&size=10`,
-    )
+    const data = await request<
+      Page<OwnerApplication> | Page<HousingApplication> | Page<CreatorApplication> | Page<Property>
+    >(`/api/admin/${path}?status=${status.value}&page=${page}&size=10`)
     if (current !== generation) return
+    if (!data.items.length && page > 1 && data.size > 0 && data.total <= (page - 1) * data.size) {
+      await load(Math.max(1, Math.ceil(data.total / data.size)))
+      return
+    }
     if (requestedTab === 'owners') owners.value = data as Page<OwnerApplication>
     else if (requestedTab === 'housing') housing.value = data as Page<HousingApplication>
     else if (requestedTab === 'creators') creators.value = data as Page<CreatorApplication>
-    else properties.value = data as Page<Property>
+    else {
+      const latest = data as Page<Property>
+      for (const item of latest.items) {
+        if (properties.value.items.find((old) => old.id === item.id)?.version !== item.version) {
+          delete reasons.value[item.id]
+        }
+      }
+      properties.value = latest
+    }
     if (!data.items.some((item) => item.id === selectedId.value)) selectedId.value = data.items[0]?.id ?? null
   } catch (e) {
-    if (current === generation) error.value = (e as Error).message
+    if (current === generation) {
+      failed.value = true
+      error.value = (e as Error).message
+    }
   } finally {
     if (current === generation) loading.value = false
   }
 }
 function switchTab(value: ReviewTab) {
+  confirmation.value = ''
   tab.value = value
   status.value = 'PENDING'
   reasons.value = {}
@@ -67,6 +155,15 @@ function switchTab(value: ReviewTab) {
   void load()
 }
 async function review(id: number, approve: boolean, version?: number) {
+  if (
+    busy.value ||
+    loading.value ||
+    failed.value ||
+    reviewBlocked.value ||
+    selectedId.value !== id ||
+    queue.value.items[index.value]?.status !== 'PENDING'
+  )
+    return
   error.value = ''
   const creatorReview = tab.value === 'creators'
   const reason = reasons.value[id]?.trim()
@@ -79,8 +176,7 @@ async function review(id: number, approve: boolean, version?: number) {
     return
   }
   const decision = approve ? '通过' : creatorReview ? '退回' : '拒绝'
-  if (!window.confirm(`确定${decision}这份${subjects[tab.value]}？提交后不可修改本次决定。`))
-    return
+  if (!window.confirm(`确定${decision}这份${subjects[tab.value]}？提交后不可修改本次决定。`)) return
   busy.value = true
   try {
     const body =
@@ -90,10 +186,16 @@ async function review(id: number, approve: boolean, version?: number) {
           ? { approve, reason, version }
           : { approve, reason }
     await post(`/api/admin/${paths[tab.value]}/${id}/review`, body)
+    confirmation.value = subjects[tab.value] + ' #' + id + ' 已' + decision
     delete identity.value[id]
     delete reasons.value[id]
-    await load()
+    await load(queue.value.page)
   } catch (e) {
+    if (requiresDecisionReload(e)) {
+      failed.value = true
+      delete identity.value[id]
+      delete reasons.value[id]
+    }
     error.value = (e as Error).message
   } finally {
     busy.value = false
@@ -102,23 +204,56 @@ async function review(id: number, approve: boolean, version?: number) {
 onMounted(() => load())
 </script>
 <template>
-  <section class="container page admin-workspace">
+  <section class="container page admin-workspace" :class="{ 'is-expanded': expanded }">
     <header class="page-heading">
       <div>
         <h1>审核工作台</h1>
-        <p class="muted">选择待处理记录，核对材料后填写审核结论。</p>
+        <p v-if="status === 'PENDING'" class="muted">选择待处理记录，核对材料后填写审核结论。</p>
       </div>
       <button class="secondary" :disabled="loading || busy" @click="load()">刷新队列</button>
     </header>
     <div class="review-toolbar">
+      <label class="review-category"
+        >审核类别
+        <select
+          :value="tab"
+          :disabled="busy"
+          @change="switchTab(($event.target as HTMLSelectElement).value as ReviewTab)"
+        >
+          <option value="owners">房东身份</option>
+          <option value="housing">住房产权</option>
+          <option value="properties">房源资料</option>
+          <option value="creators">创作者申请</option>
+        </select>
+      </label>
       <div class="tabs">
-        <button :disabled="busy" :class="{ active: tab === 'owners' }" @click="switchTab('owners')">
+        <button
+          :disabled="busy"
+          :aria-pressed="tab === 'owners'"
+          :class="{ active: tab === 'owners' }"
+          @click="switchTab('owners')"
+        >
           房东身份</button
-        ><button :disabled="busy" :class="{ active: tab === 'housing' }" @click="switchTab('housing')">
+        ><button
+          :disabled="busy"
+          :aria-pressed="tab === 'housing'"
+          :class="{ active: tab === 'housing' }"
+          @click="switchTab('housing')"
+        >
           住房产权</button
-        ><button :disabled="busy" :class="{ active: tab === 'properties' }" @click="switchTab('properties')">
-          房源资料
-        </button><button :disabled="busy" :class="{ active: tab === 'creators' }" @click="switchTab('creators')">
+        ><button
+          :disabled="busy"
+          :aria-pressed="tab === 'properties'"
+          :class="{ active: tab === 'properties' }"
+          @click="switchTab('properties')"
+        >
+          房源资料</button
+        ><button
+          :disabled="busy"
+          :aria-pressed="tab === 'creators'"
+          :class="{ active: tab === 'creators' }"
+          @click="switchTab('creators')"
+        >
           创作者申请
         </button>
       </div>
@@ -131,8 +266,32 @@ onMounted(() => load())
         </select>
       </div>
     </div>
+    <p v-if="confirmation" class="quiet-note" role="status">{{ confirmation }}</p>
     <p v-if="error" role="alert" class="alert">{{ error }}</p>
+    <div v-if="!failed && !loading && queue.items.length && queue.total > 1" class="queue-switch">
+      <button type="button" class="secondary small" :disabled="busy || position <= 1" @click="move(-1)">
+        上一条
+      </button>
+      <button
+        type="button"
+        class="text-button"
+        :disabled="busy"
+        :aria-expanded="expanded"
+        @click="expanded = !expanded"
+      >
+        {{ expanded ? '收起' : '切换' }} · {{ position }}/{{ queue.total }}
+      </button>
+      <button
+        type="button"
+        class="secondary small"
+        :disabled="busy || position >= queue.total"
+        @click="move(1)"
+      >
+        下一条
+      </button>
+    </div>
     <p v-if="loading" class="empty-state" role="status">正在读取审核队列…</p>
+    <button v-else-if="failed" class="secondary" @click="load()">重新加载审核队列</button>
     <template v-else-if="tab === 'owners'">
       <div v-if="!owners.items.length" class="empty-state">
         <h2>当前队列已处理完毕</h2>
@@ -151,7 +310,7 @@ onMounted(() => load())
             :class="{ 'is-active': selectedId === item.id }"
             :aria-pressed="selectedId === item.id"
             :disabled="busy"
-            @click="selectedId = item.id"
+            @click="select(item.id)"
           >
             <strong>{{ item.legalName }}</strong
             ><span>申请 #{{ item.id }} · {{ statusName[item.status] }}</span
@@ -159,7 +318,7 @@ onMounted(() => load())
           </button>
           <PaginationBar :page="owners.page" :size="owners.size" :total="owners.total" @change="load" />
         </aside>
-        <article v-if="selectedOwner" class="panel review-detail">
+        <article v-if="selectedOwner" :key="selectedOwner.id" class="panel review-detail">
           <div class="row-between">
             <div>
               <p class="hint">身份申请 #{{ selectedOwner.id }} · 账号 #{{ selectedOwner.applicantUserId }}</p>
@@ -189,11 +348,14 @@ onMounted(() => load())
                 class="review-material-card"
               >
                 <span>身份证明材料 {{ index + 1 }}</span
-                ><MaterialPreview :id="id" />
+                ><MaterialPreview :key="id" :id="id" />
               </div>
             </div>
           </section>
-          <div v-if="selectedOwner.status === 'PENDING'" class="review-decision">
+          <p v-if="selectedOwner.status === 'PENDING' && reviewBlocked" class="quiet-note">
+            涉及本人业务，请由其他无利益关系的管理员核查。
+          </p>
+          <div v-else-if="selectedOwner.status === 'PENDING'" class="review-decision">
             <h3>审核结论</h3>
             <label
               >已核实的身份证号码<input
@@ -241,7 +403,7 @@ onMounted(() => load())
             :disabled="busy"
             :class="{ 'is-active': selectedId === item.id }"
             :aria-pressed="selectedId === item.id"
-            @click="selectedId = item.id"
+            @click="select(item.id)"
           >
             <strong>{{ item.legalName }}</strong
             ><span>{{ item.propertyLocation }}</span>
@@ -280,7 +442,10 @@ onMounted(() => load())
               <MaterialPreview v-for="id in selectedHousing.certificateFileIds" :key="id" :id="id" />
             </div>
           </section>
-          <div v-if="selectedHousing.status === 'PENDING'" class="review-decision">
+          <p v-if="selectedHousing.status === 'PENDING' && reviewBlocked" class="quiet-note">
+            涉及本人业务，请由其他无利益关系的管理员核查。
+          </p>
+          <div v-else-if="selectedHousing.status === 'PENDING'" class="review-decision">
             <h3>审核结论</h3>
             <label
               >审核说明<textarea
@@ -308,7 +473,10 @@ onMounted(() => load())
       <div v-if="!creators.items.length" class="empty-state">当前状态下没有创作者申请</div>
       <div v-else class="review-layout">
         <aside class="review-queue" aria-label="创作者申请队列">
-          <div class="queue-heading"><h2>创作者申请队列</h2><span class="hint">{{ creators.total }} 条</span></div>
+          <div class="queue-heading">
+            <h2>创作者申请队列</h2>
+            <span class="hint">{{ creators.total }} 条</span>
+          </div>
           <button
             v-for="item in creators.items"
             :key="item.id"
@@ -316,7 +484,7 @@ onMounted(() => load())
             :class="{ 'is-active': selectedId === item.id }"
             :aria-pressed="selectedId === item.id"
             :disabled="busy"
-            @click="selectedId = item.id"
+            @click="select(item.id)"
           >
             <strong>{{ item.displayName }}</strong>
             <span>{{ item.username }} · 申请 #{{ item.id }}</span>
@@ -327,33 +495,67 @@ onMounted(() => load())
         <article v-if="selectedCreator" class="panel review-detail">
           <div class="row-between">
             <div>
-              <p class="hint">创作者申请 #{{ selectedCreator.id }} · {{ selectedCreator.username }}（账号 #{{ selectedCreator.applicantUserId }}）</p>
+              <p class="hint">
+                创作者申请 #{{ selectedCreator.id }} · {{ selectedCreator.username }}（账号 #{{
+                  selectedCreator.applicantUserId
+                }}）
+              </p>
               <h2>{{ selectedCreator.displayName }}</h2>
             </div>
-            <span class="badge" :class="selectedCreator.status.toLowerCase()">{{ selectedCreator.status === 'REJECTED' ? '已退回' : statusName[selectedCreator.status] }}</span>
+            <span class="badge" :class="selectedCreator.status.toLowerCase()">{{
+              selectedCreator.status === 'REJECTED' ? '已退回' : statusName[selectedCreator.status]
+            }}</span>
           </div>
           <p v-if="selectedCreator.bio" class="description">{{ selectedCreator.bio }}</p>
-          <p class="section-caption">提交于 {{ localTime(selectedCreator.createdAt) }} · {{ selectedCreator.agreeRules ? '已同意' : '未同意' }}推广规则 {{ selectedCreator.rulesVersion }}</p>
+          <p class="section-caption">
+            提交于 {{ localTime(selectedCreator.createdAt) }} ·
+            {{ selectedCreator.agreeRules ? '已同意' : '未同意' }}推广规则 {{ selectedCreator.rulesVersion }}
+          </p>
           <section class="review-materials">
-            <h3>{{ selectedCreator.sampleType === 'DRAFT' ? '现场样稿' : '已发布普通帖' }}<small v-if="selectedCreator.postId">帖子 #{{ selectedCreator.postId }}</small></h3>
+            <h3>
+              {{ selectedCreator.sampleType === 'DRAFT' ? '现场样稿' : '已发布普通帖'
+              }}<small v-if="selectedCreator.postId">帖子 #{{ selectedCreator.postId }}</small>
+            </h3>
             <h4 v-if="selectedCreator.sampleTitle">{{ selectedCreator.sampleTitle }}</h4>
             <p class="creator-review-body">{{ selectedCreator.sampleBody }}</p>
             <div v-if="selectedCreator.photoFileIds.length" class="review-photos">
-              <a v-for="(id, i) in selectedCreator.photoFileIds" :key="id" :href="`/api/files/${id}/content`" target="_blank" rel="noopener">
+              <a
+                v-for="(id, i) in selectedCreator.photoFileIds"
+                :key="id"
+                :href="`/api/files/${id}/content`"
+                target="_blank"
+                rel="noopener"
+              >
                 <img :src="`/api/files/${id}/content`" :alt="`普通帖配图 ${i + 1}`" loading="lazy" />
               </a>
             </div>
           </section>
-          <div v-if="selectedCreator.status === 'PENDING'" class="review-decision">
+          <p v-if="selectedCreator.status === 'PENDING' && reviewBlocked" class="quiet-note">
+            涉及本人业务，请由其他无利益关系的管理员核查。
+          </p>
+          <div v-else-if="selectedCreator.status === 'PENDING'" class="review-decision">
             <h3>审核结论</h3>
-            <label>审核说明<textarea v-model="reasons[selectedCreator.id]" rows="3" maxlength="500" placeholder="退回时请说明需要修改的内容"></textarea></label>
+            <label
+              >审核说明<textarea
+                v-model="reasons[selectedCreator.id]"
+                rows="3"
+                maxlength="500"
+                placeholder="退回时请说明需要修改的内容"
+              ></textarea>
+            </label>
             <div class="actions">
               <button :disabled="busy" @click="review(selectedCreator.id, true)">通过创作者申请</button>
-              <button class="secondary danger" :disabled="busy" @click="review(selectedCreator.id, false)">退回修改</button>
+              <button class="secondary danger" :disabled="busy" @click="review(selectedCreator.id, false)">
+                退回修改
+              </button>
             </div>
           </div>
           <div v-else class="quiet-note">
-            <p v-if="selectedCreator.reviewReason">{{ selectedCreator.status === 'REJECTED' ? '退回原因' : '审核说明' }}：{{ selectedCreator.reviewReason }}</p>
+            <p v-if="selectedCreator.reviewReason">
+              {{ selectedCreator.status === 'REJECTED' ? '退回原因' : '审核说明' }}：{{
+                selectedCreator.reviewReason
+              }}
+            </p>
             <p v-if="selectedCreator.reviewedAt">审核于 {{ localTime(selectedCreator.reviewedAt) }}</p>
           </div>
         </article>
@@ -377,7 +579,7 @@ onMounted(() => load())
             :class="{ 'is-active': selectedId === item.id }"
             :aria-pressed="selectedId === item.id"
             :disabled="busy"
-            @click="selectedId = item.id"
+            @click="select(item.id)"
           >
             <strong>{{ item.title }}</strong
             ><span>{{ item.city }} · {{ item.district }}</span
@@ -390,11 +592,13 @@ onMounted(() => load())
             @change="load"
           />
         </aside>
-        <article v-if="selectedProperty" class="panel review-detail">
+        <article v-if="selectedProperty" :key="selectedProperty.id" class="panel review-detail">
           <div class="row-between">
             <div>
               <p class="hint">
-                房源 #{{ selectedProperty.id }} · 内容版本 {{ selectedProperty.revisionNumber }}
+                房源 #{{ selectedProperty.id }} ·
+                {{ selectedProperty.rentalMode === 'ROOM' ? '分间' : '整租' }} · 内容版本
+                {{ selectedProperty.revisionNumber }}
               </p>
               <h2>{{ selectedProperty.title }}</h2>
             </div>
@@ -402,21 +606,23 @@ onMounted(() => load())
               statusName[selectedProperty.status]
             }}</span>
           </div>
-          <p class="review-address">
-            {{ selectedProperty.city }} {{ selectedProperty.district }} {{ selectedProperty.community }}
-            {{ selectedProperty.address }}
-          </p>
+          <p class="review-address">{{ propertyAddress }}</p>
           <div class="review-photos">
-            <img
-              v-for="id in selectedProperty.photoFileIds"
+            <button
+              v-for="(id, i) in selectedProperty.photoFileIds"
               :key="id"
-              :src="`/api/files/${id}/content`"
-              alt="待审核房源图片"
-              loading="lazy"
-            />
+              type="button"
+              :aria-label="'查看房源图片 ' + (i + 1)"
+              @click="preview(id)"
+            >
+              <img :src="`/api/files/${id}/content`" :alt="'房源图片 ' + (i + 1)" loading="lazy" />
+            </button>
           </div>
           <section class="review-materials">
             <h3>产权材料</h3>
+            <p v-if="!selectedProperty.ownershipFileId" class="hint">
+              请在「住房产权」中核对该房源的产权申请。
+            </p>
             <div v-if="selectedProperty.ownershipFileId" class="review-material-card">
               <span>产权证明 · 1 份</span><MaterialPreview :id="selectedProperty.ownershipFileId" />
             </div>
@@ -444,7 +650,10 @@ onMounted(() => load())
             <summary>查看完整房源介绍</summary>
             <p class="description">{{ selectedProperty.description }}</p>
           </details>
-          <div v-if="selectedProperty.status === 'PENDING'" class="review-decision">
+          <p v-if="selectedProperty.status === 'PENDING' && reviewBlocked" class="quiet-note">
+            涉及本人业务，请由其他无利益关系的管理员核查。
+          </p>
+          <div v-else-if="selectedProperty.status === 'PENDING'" class="review-decision">
             <h3>审核结论</h3>
             <label
               >审核说明<textarea
@@ -472,9 +681,13 @@ onMounted(() => load())
               版本 {{ event.revisionNumber }} · {{ statusName[event.decision] }}：{{ event.reason }}
             </p>
           </details>
-          <RevisionHistory :id="selectedProperty.id" admin />
+          <RevisionHistory :key="selectedProperty.id" :id="selectedProperty.id" admin />
         </article>
       </div>
     </template>
+    <dialog class="image-dialog" ref="photo" aria-label="房源图片预览" @close="photoId = undefined">
+      <button type="button" class="secondary" @click="photo?.close()">关闭预览</button>
+      <img v-if="photoId" :src="'/api/files/' + photoId + '/content'" alt="房源原图" />
+    </dialog>
   </section>
 </template>

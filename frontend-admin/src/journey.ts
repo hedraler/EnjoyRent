@@ -9,39 +9,11 @@ export interface Source {
   feePerMille: number
   rulesVersion: string
 }
-export interface Cooperation {
-  id: number
-  unitId: number
-  ownerUserId: number
-  creatorUserId: number
-  arrivalFen: number
-  arrivalFeeFen: number
-  arrivalNetFen: number
-  dealFen: number
-  dealFeeFen: number
-  dealNetFen: number
-  expiresAt: string
-  status: string
-  version: number
-  reason: string
-}
-export interface Post {
-  id: number
-  authorUserId: number
-  title: string
-  body: string
-  photoFileIds: number[]
-  cooperationId: number | null
-  unitId: number | null
-  propertyId: number | null
-  cardActive: boolean
-  status: string
-  version: number
-  createdAt: string
-}
 export interface Booking {
+  reviewBlocked?: boolean
   id: number
   unitId: number
+  unitName?: string | null
   propertyId: number
   tenantUserId: number
   ownerUserId: number
@@ -57,8 +29,11 @@ export interface Booking {
   arrivedAt: string | null
   reviewReason: string
   createdAt: string
+  noShowReportedAt?: string | null
+  reschedule?: { proposedByUserId: number; startsAt: string; reason: string } | null
 }
 export interface Intent {
+  reviewBlocked?: boolean
   id: number
   bookingId: number
   unitId: number
@@ -77,6 +52,8 @@ export interface Intent {
 }
 export interface Reward {
   id: number
+  version: number
+  reviewBlocked: boolean
   bookingId: number
   intentId: number | null
   kind: string
@@ -115,11 +92,3 @@ export const stateName = (status: string) =>
     RENT_CREDIT: '已抵首租',
     COMPENSATED: '已补偿房东',
   })[status] ?? status
-/** 元输入转换为安全整数分，拒绝浮点隐式截断与科学计数法。 */
-export function toFen(value: string) {
-  if (!/^\d{1,7}(\.\d{1,2})?$/.test(value)) throw new Error('金额最多两位小数')
-  const [whole, fraction = ''] = value.split('.')
-  const result = Number(whole) * 100 + Number(fraction.padEnd(2, '0'))
-  if (result > 100000000) throw new Error('奖励金额超出范围')
-  return result
-}

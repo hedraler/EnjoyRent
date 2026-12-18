@@ -51,15 +51,15 @@ html[data-theme='dark'] .public-avatar {
   padding: 14px 0;
 }
 .post-discussion {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(96px, 1fr) auto;
   flex: 1;
   min-height: 0;
   min-width: 0;
-  overflow: hidden;
+  overflow-y: auto;
 }
 .post-discussion-reading {
-  flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -106,6 +106,7 @@ html[data-theme='dark'] .public-avatar {
   gap: 8px;
 }
 .discussion-comment-byline > a {
+  overflow-wrap: anywhere;
   color: var(--theme-muted, #8b958f);
   font-size: 13px;
 }
@@ -179,8 +180,16 @@ html[data-theme='dark'] .public-avatar {
   border: 0;
   border-radius: 18px;
   padding: 11px 14px;
+  line-height: 20px;
   background: var(--theme-raised, #f4f6f4);
   font-size: 14px;
+}
+@supports (field-sizing: content) {
+  .discussion-composer textarea {
+    field-sizing: content;
+    height: auto;
+    resize: none;
+  }
 }
 .discussion-composer > button {
   display: inline-flex;
@@ -194,11 +203,16 @@ html[data-theme='dark'] .public-avatar {
 }
 .discussion-replying {
   display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
   justify-content: space-between;
   align-items: center;
   margin-bottom: 8px;
   font-size: 12px;
   color: var(--theme-muted, #6e8578);
+}
+.discussion-replying button {
+  flex: none;
 }
 .property-post-dialog .post-discussion {
   padding: 0 22px;

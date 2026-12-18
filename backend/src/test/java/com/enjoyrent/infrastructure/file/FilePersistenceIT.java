@@ -160,26 +160,5 @@ class FilePersistenceIT {
             return new DataSourceTransactionManager(source);
         }
 
-        /** 在内存读取本地数据库变量，显式进程环境优先，不向测试报告输出密码。 */
-        private Map<String, String> environment() throws Exception {
-            Map<String, String> values = new HashMap<>();
-            Path file = Files.exists(Path.of(".env")) ? Path.of(".env") : Path.of("../.env");
-            if (Files.exists(file)) {
-                for (String line : Files.readAllLines(file)) {
-                    String text = line.trim(); int split = text.indexOf('=');
-                    if (split < 1 || text.startsWith("#")) continue;
-                    String key = text.substring(0, split).trim();
-                    if (!Set.of("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD").contains(key)) continue;
-                    String value = text.substring(split + 1).trim();
-                    if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
-                            || (value.startsWith("'") && value.endsWith("'")))) value = value.substring(1, value.length() - 1);
-                    values.put(key, value);
-                }
-            }
-            for (String key : Set.of("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD")) {
-                if (System.getenv(key) != null) values.put(key, System.getenv(key));
-            }
-            return values;
-        }
     }
 }

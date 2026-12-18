@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { expectRecordLayout } from './record-layout'
 import { readFileSync } from 'node:fs'
 
 const viewer = { id: 42, username: '小林同学', roles: ['TENANT', 'CREATOR'] }
@@ -22,7 +23,7 @@ const property = (index = 0) => ({
 })
 async function fixture(
   page: Page,
-  options: { many?: boolean; failContent?: boolean; failOffer?: boolean } = {},
+  options: { many?: boolean; failContent?: boolean; failOffer?: boolean; longTitle?: boolean } = {},
 ) {
   await page.addInitScript(
     (person) =>
@@ -35,6 +36,16 @@ async function fixture(
   await page.routeWebSocket('**/ws/**', (socket) => socket.close())
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
+  const managedProperty = (index: number) => {
+    const item = property(index)
+    if (options.longTitle && index === 0) item.title = '云栖南苑 · 带生活阳台的三居'
+    if (options.longTitle && index === 1) item.title = '望竹公馆 · 厨房独立的一居'
+    if (options.longTitle && index === 2) {
+      item.title = '向阳里沿街住宅'.repeat(10)
+      item.unitName = '朝南主卧'.repeat(10)
+    }
+    return item
+  }
   let rows = Array.from({ length: options.many ? 18 : 6 }, (_, i) => ({
     post: {
       id: 50 + i,
@@ -61,7 +72,7 @@ async function fixture(
       i === 5
         ? null
         : {
-            ...property(i),
+            ...managedProperty(i),
             available: ![1, 3, 4].includes(i),
             // Row 3 represents an older server response without a reason.
             unavailableReason: i === 1 ? 'RENTED' : i === 4 ? 'NOT_LISTED' : undefined,
@@ -73,7 +84,7 @@ async function fixture(
     commentCount: 12 - i,
   }))
   let coops = Array.from({ length: 6 }, (_, i) => ({
-    property: property(i),
+    property: managedProperty(i),
     publishable: i < 3,
     cooperation: {
       id: 3 + i,
@@ -270,7 +281,7 @@ test('内容管理显示三种封面，授权与发布状态分离，并保留�
   await expect(page.locator('.cm-content-table tbody tr')).toHaveCount(5)
   await expect(page.getByText('合作已到期', { exact: true })).toBeVisible()
   await expect(page.locator('.cm-cover-label')).toContainText(['帖子图', '房源图', '房源图', '帖子图'])
-  await page.screenshot({ path: '../.local/creator-content-a-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('creator-content-a-implemented.png') })
   await page.getByRole('button', { name: '下架', exact: true }).first().click()
   await page.getByRole('button', { name: '确认下架', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('帖子已下架')
@@ -324,7 +335,7 @@ test('合作房源清单提供寻找入口，到期筛选与发布仍绑定原�
     '/creator/discover',
   )
   await page.screenshot({
-    path: '../docs/designs/enjoy-rent-creator-cooperation-properties-a-implemented.png',
+    path: test.info().outputPath('enjoy-rent-creator-cooperation-properties-a-implemented.png'),
   })
   await page.getByRole('button', { name: '查看即将到期' }).click()
   await expect(page.locator('.cm-cooperation-table tbody tr')).toHaveCount(1)
@@ -353,11 +364,11 @@ test('收益汇总、净额、冲正与详情异议操作', async ({ page }) => 
   await page.setViewportSize({ width: 1600, height: 1040 })
   await page.goto('/creator/rewards')
   await expect(page.locator('.cm-summary-value')).toHaveText(['¥1,272.32', '¥1,013.88', '¥19.88'])
-  await page.screenshot({ path: '../.local/creator-rewards-a-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('creator-rewards-a-implemented.png') })
   await page.getByRole('button', { name: '详情', exact: true }).first().click()
   const drawer = page.getByRole('dialog', { name: '收益详情', exact: true })
   await expect(drawer).toContainText('994.00')
-  await page.screenshot({ path: '../.local/creator-reward-detail-a-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('creator-reward-detail-a-implemented.png') })
   await drawer.getByRole('button', { name: '提出异议' }).click()
   await drawer.getByLabel('异议依据').fill('到场核实记录与实际情况不一致，请核查。')
   await drawer.getByRole('button', { name: '提交异议，暂停结算' }).click()
@@ -379,7 +390,7 @@ test('钱包按本人分录显示正负变化与操作后余额，支持业务�
   await expect(page.locator('.cm-balance-number')).toHaveText('¥1,272.32')
   await expect(page.locator('.cm-wallet-table tbody tr')).toHaveCount(5)
   await expect(page.locator('.cm-wallet-table .cm-red')).toHaveText('−19.88')
-  await page.screenshot({ path: '../.local/creator-wallet-a-implemented.png' })
+  await page.screenshot({ path: test.info().outputPath('creator-wallet-a-implemented.png') })
   await page.getByRole('button', { name: '业务预留', exact: true }).click()
   await expect(page.getByRole('heading', { name: '暂无业务预留' })).toBeVisible()
   await page.getByRole('button', { name: '资金流水', exact: true }).click()
@@ -389,6 +400,92 @@ test('钱包按本人分录显示正负变化与操作后余额，支持业务�
   await page.getByRole('link', { name: '查看关联奖励' }).click()
   await expect(page.getByRole('dialog', { name: '收益详情', exact: true })).toBeVisible()
   expect(state.calls.filter((x) => x.method !== 'GET')).toHaveLength(0)
+  expect(state.errors).toEqual([])
+})
+
+for (const path of ['posts', 'cooperations', 'rewards', 'wallet']) {
+  test(`窄屏记录的正文、时间与操作不需横向滚动 ${path}`, async ({ page }) => {
+    const state = await fixture(page, { longTitle: true })
+    await page.goto(`/creator/${path}`)
+    await expect(page.locator('.cm-sheet')).toHaveAttribute('aria-busy', 'false')
+    const wrapper = page.locator('.cm-table-wrap')
+    await expect(wrapper.locator('tbody tr').first()).toBeVisible()
+    for (const width of [320, 390, 700, 710, 768, 1024]) {
+      await page.setViewportSize({ width, height: 844 })
+      const result = await wrapper.evaluate((section) => {
+        const box = section.getBoundingClientRect()
+        const cells = section.querySelectorAll(
+          'tbody td, .cm-post-copy h3, .cm-cell-title, .cm-cell-sub, tbody button, tbody a',
+        )
+        const clipped = [...cells].filter((cell) => {
+          const rect = cell.getBoundingClientRect()
+          if (!rect.width || !rect.height) return false
+          return (
+            rect.left < box.left - 1 ||
+            rect.right > box.right + 1 ||
+            cell.scrollWidth > cell.clientWidth + 1 ||
+            cell.scrollHeight > cell.clientHeight + 1
+          )
+        })
+        // 独占一行的操作区应按按钮自然高度排列，不能继承桌面表格整行的高度。
+        const stretched = [...section.querySelectorAll('tbody td:last-child:not([data-label])')].some(
+          (cell) =>
+            cell.firstElementChild &&
+            cell.getBoundingClientRect().height > cell.firstElementChild.getBoundingClientRect().height + 12,
+        )
+        return {
+          scroll: Math.max(0, section.scrollWidth - section.clientWidth),
+          clipped: [...new Set(clipped.map((el) => el.className || el.tagName))],
+          stretched,
+        }
+      })
+      expect.soft(result, path + ' ' + width).toEqual({ scroll: 0, clipped: [], stretched: false })
+      if (path === 'posts' || path === 'cooperations') {
+        const titleLines = await wrapper.locator('tbody .cm-cell-title').evaluateAll((titles) =>
+          titles.slice(0, 3).map((el, i) => {
+            // 最后一个文本节点可以独立包含房间名，也可以同时包含房源标题。
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+            let node: Node | null
+            while ((node = walker.nextNode())) {
+              const value = node.textContent || ''
+              const start = value.lastIndexOf('·')
+              if (start < 0 || !/·\s*(整套住房|朝南主卧)/.test(value)) continue
+              const range = document.createRange()
+              range.setStart(node, start)
+              range.setEnd(node, i === 2 ? start + 3 : value.trimEnd().length)
+              return range.getClientRects().length
+            }
+            return 0
+          }),
+        )
+        expect.soft(titleLines, '短房间名及长房间名首字应与分隔点同行 ' + path + ' ' + width).toEqual([1, 1, 1])
+      }
+      if (width === 320 || width === 390) {
+        await wrapper
+          .locator('tbody tr')
+          .first()
+          .screenshot({
+            path: test.info().outputPath(path + '-' + width + '.png'),
+            animations: 'disabled',
+          })
+      }
+    }
+    expect(state.errors).toEqual([])
+  })
+}
+
+test('桌面内容和合作记录显示完整的帖子、房源与房间名', async ({ page }) => {
+  const state = await fixture(page, { longTitle: true })
+  for (const path of ['posts', 'cooperations']) {
+    await page.goto('/creator/' + path)
+    const wrapper = page.locator('.cm-table-wrap')
+    await expect(wrapper.locator('tbody tr').first()).toBeVisible()
+    await expect(wrapper).toContainText('朝南主卧'.repeat(10))
+    for (const width of [1151, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 960 })
+      await expectRecordLayout(wrapper, '.cm-cell-title, .cm-post-copy h3', '桌面记录 ' + path + ' ' + width)
+    }
+  }
   expect(state.errors).toEqual([])
 })
 

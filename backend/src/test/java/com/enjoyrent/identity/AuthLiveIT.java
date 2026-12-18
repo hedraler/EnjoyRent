@@ -1,6 +1,13 @@
 package com.enjoyrent.identity;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import com.enjoyrent.wallet.WalletTestDatabase;
+import javax.sql.DataSource;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -24,12 +31,26 @@ import static org.assertj.core.api.Assertions.*;
  * 测试后端使用随机本机端口，随测试上下文关闭。
  */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@Import(AuthLiveIT.Database.class)
+@DirtiesContext(classMode=DirtiesContext.ClassMode.AFTER_CLASS)
 class AuthLiveIT {
     private static final String NAMESPACE = "enjoy-rent:test:" + UUID.randomUUID();
     @Value("${local.server.port}") int port;
     @Autowired ObjectMapper json;
     @Autowired JdbcTemplate jdbc;
     @Autowired StringRedisTemplate redis;
+    @TempDir static Path files;
+
+    /** 为认证接口测试配置独立数据库，避免注册和会话验证影响开发账号。 */
+    @TestConfiguration(proxyBeanMethods=false)
+    static class Database {
+        /** 加载完整数据库结构，随认证测试上下文关闭而回收临时库。 */
+        @Bean(destroyMethod="close") WalletTestDatabase isolatedDatabase() throws Exception {
+            return new WalletTestDatabase("enjoy_rent_schema.sql");
+        }
+        /** 让认证服务使用临时库的连接池，关闭操作交给数据库持有者。 */
+        @Bean(destroyMethod="") DataSource dataSource(WalletTestDatabase database) { return database.source(); }
+    }
 
     /**
      * 为真实联调注册隔离的Redis命名空间和本机数据库配置；凭据只在测试进程内使用，不输出到日志。
@@ -39,27 +60,24 @@ class AuthLiveIT {
      */
     @DynamicPropertySource
     static void environment(DynamicPropertyRegistry registry) throws Exception {
-        // 密码仅在进程内用于连接，不输出、不写入测试报告。
-        Path envFile = Files.exists(Path.of(".env")) ? Path.of(".env") : Path.of("../.env");
-        if (Files.exists(envFile)) {
-            for (String line : Files.readAllLines(envFile)) {
-                String trimmed = line.trim();
-                int equals = trimmed.indexOf('=');
-                if (!trimmed.startsWith("#") && equals > 0) {
-                    String name = trimmed.substring(0, equals).trim();
-                    if (!Set.of("MYSQL_DATABASE", "MYSQL_USER", "MYSQL_PASSWORD").contains(name)) continue;
-                    String value = trimmed.substring(equals + 1).trim();
-                    if (value.length() >= 2 && ((value.startsWith("\"") && value.endsWith("\""))
-                            || (value.startsWith("'") && value.endsWith("'")))) {
-                        value = value.substring(1, value.length() - 1);
-                    }
-                    String setting = value;
-                    registry.add(name, () -> setting);
-                }
+        IsolatedHttpEnvironment.configure(registry, files, NAMESPACE);
+        registry.add("app.booking.mq-enabled", () -> false);
+    }
+
+    /** 单机测试直连的基础设施健康检查仍须返回三个独立状态，且不泄露任何连接或授权详情。 */
+    @Test
+    void reportsSessionReadinessAlongsideDatabaseAndRedis() throws Exception {
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            var response = send(client, "GET", "/actuator/health/infra", null, null);
+            assertThat(response.statusCode()).isEqualTo(200);
+            var health = json.readTree(response.body());
+            assertThat(health.path("status").asString()).isEqualTo("UP");
+            for (String name : List.of("db", "redis", "cachePermit")) {
+                var component = health.path("components").path(name);
+                assertThat(component.propertyNames()).as(name).containsExactly("status");
+                assertThat(component.path("status").asString()).isEqualTo("UP");
             }
         }
-        registry.add("app.auth.redis-namespace", () -> NAMESPACE);
-        registry.add("server.address", () -> "127.0.0.1");
     }
 
     /**
@@ -70,13 +88,12 @@ class AuthLiveIT {
     @Test
     void realRegistrationLoginRefreshAndLogout() throws Exception {
         String username = "jwt_it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
-        String credentials = json.writeValueAsString(Map.of("username", username, "password", "TestRent123!"));
-        Long userId = null;
+        String credentials = json.writeValueAsString(Map.of("username", username, "password", UUID.randomUUID()+"#X8"));
         // 不配置Cookie管理器，整个认证链路必须只依赖请求头和JSON。
         try (HttpClient client = HttpClient.newHttpClient()) {
             var registration = send(client, "POST", "/api/auth/register", credentials, null);
             assertThat(registration.statusCode()).isEqualTo(201);
-            userId = json.readTree(registration.body()).path("data").path("id").asLong();
+            long userId = json.readTree(registration.body()).path("data").path("id").asLong();
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM user_role WHERE user_id=? AND role='TENANT'",
                     Integer.class, userId)).isEqualTo(1);
             assertThat(send(client, "POST", "/api/auth/register", credentials, null).statusCode())
@@ -108,15 +125,7 @@ class AuthLiveIT {
             assertThat(send(client, "POST", "/api/auth/refresh", tokenBody(replacementRefresh), null).statusCode())
                     .isEqualTo(401);
         } finally {
-            // 精确按本测试的随机用户名清理，不触及已有账号。
-            if (userId == null) {
-                var ids = jdbc.queryForList("SELECT id FROM app_user WHERE username=?", Long.class, username);
-                if (!ids.isEmpty()) userId = ids.getFirst();
-            }
-            if (userId != null) {
-                jdbc.update("DELETE FROM user_role WHERE user_id=?", userId);
-                jdbc.update("DELETE FROM app_user WHERE id=? AND username=?", userId, username);
-            }
+            // 随机库由测试上下文销毁，绝不按用户名从业务库删除数据。
             try (var keys = redis.scan(ScanOptions.scanOptions().match(NAMESPACE + ":*").count(100).build())) {
                 while (keys.hasNext()) redis.delete(keys.next());
             }

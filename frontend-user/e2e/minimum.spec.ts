@@ -217,7 +217,7 @@ test('公开浏览、详情与桌面布局', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '找房', exact: true })).toBeVisible()
   await expect(page.locator('.find-post-title')).toHaveText(property.title)
   await expect(page.getByText('3,200')).toBeVisible()
-  await page.screenshot({ path: '../.local/frontend-home-desktop.png', fullPage: true })
+  await page.screenshot({ path: test.info().outputPath('frontend-home-desktop.png'), fullPage: true })
   await page.getByRole('button', { name: `阅读帖子：${property.title}` }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.goto('/homes/7')
@@ -233,7 +233,7 @@ test('公开浏览、详情与桌面布局', async ({ page }) => {
   await page.goto('/find')
   await expect(page.locator('.find-unit-open')).toHaveText(property.community)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ path: '../.local/frontend-home-desktop-1280.png', fullPage: true })
+  await page.screenshot({ path: test.info().outputPath('frontend-home-desktop-1280.png'), fullPage: true })
 })
 
 test('注册后登录并将双Token作为整体保存', async ({ page }) => {

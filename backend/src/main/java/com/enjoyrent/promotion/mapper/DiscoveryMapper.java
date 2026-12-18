@@ -23,7 +23,8 @@ JOIN JSON_TABLE(r.snapshot_json, '$.units[*]'
 WHERE p.status='PUBLIC'
   AND (JSON_LENGTH(p.photo_ids_json)>0
        OR JSON_LENGTH(JSON_EXTRACT(r.snapshot_json, '$.input.photoFileIds'))>0)
-  AND c.status='ACTIVE' AND c.expires_at>UTC_TIMESTAMP(3) AND a.enabled=TRUE
+  AND c.status='ACTIVE' AND c.expires_at>#{filter.asOf} AND a.enabled=TRUE
+  AND c.creator_user_id=p.author_user_id
   AND h.status='APPROVED' AND h.published=TRUE
   AND c.creator_user_id&lt;>h.owner_user_id
   AND NOT EXISTS(SELECT 1 FROM owner_profile o
@@ -50,7 +51,14 @@ WHERE p.status='PUBLIC'
     @Select(
             "<script>SELECT p.id "
                     + FILTER
-                    + " ORDER BY p.id DESC LIMIT #{size} OFFSET #{offset}</script>")
+                    + """
+                    ORDER BY
+                    <choose>
+                      <when test="filter.sort == 'rentAsc'">current_unit.rent IS NULL, current_unit.rent ASC,</when>
+                      <when test="filter.sort == 'rentDesc'">current_unit.rent DESC,</when>
+                    </choose>
+                    p.id DESC LIMIT #{size} OFFSET #{offset}</script>
+                    """)
     List<Long> find(
             @Param("filter") DiscoveryFilter filter,
             @Param("size") int size,
@@ -74,6 +82,7 @@ WHERE p.status='PUBLIC'
     List<UnitPostSummary> unitPosts(@Param("unitId") long unitId, @Param("propertyCover") Long propertyCover,
                                     @Param("size") int size, @Param("offset") int offset);
 
+    /** 按关联帖子列表的公开条件统计单元帖子数，合作到期不影响仍公开的帖子。 */
     @Select("SELECT COUNT(*) " + UNIT_POST_FILTER)
     long unitPostCount(@Param("unitId") long unitId);
 
@@ -93,13 +102,4 @@ WHERE p.status='PUBLIC'
             """)
     int viewProperty(@Param("userId") long userId, @Param("propertyId") long propertyId);
 
-    /** 查询当前访问者是否读过帖子。 */
-    @Select("SELECT COUNT(*) FROM user_post_view WHERE user_id=#{userId} AND post_id=#{postId}")
-    long postViews(@Param("userId") long userId, @Param("postId") long postId);
-
-    /** 查询当前访问者是否读过房源。 */
-    @Select(
-            "SELECT COUNT(*) FROM user_property_view WHERE user_id=#{userId} AND"
-                + " property_id=#{propertyId}")
-    long propertyViews(@Param("userId") long userId, @Param("propertyId") long propertyId);
 }

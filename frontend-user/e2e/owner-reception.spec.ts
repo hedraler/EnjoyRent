@@ -125,6 +125,7 @@ async function fixture(page: Page) {
   }
   const reward: Reward = {
     id: 602,
+    version: 0,
     bookingId: 7101,
     intentId: null,
     ownerUserId: owner.id,
@@ -255,7 +256,7 @@ async function picture(page: Page, view: 'desk' | 'schedule') {
   await page.evaluate(() => document.fonts.ready)
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await page.screenshot({
-    path: '../docs/designs/owner-bookings-night/implemented-' + view + '.png',
+    path: test.info().outputPath(`implemented-${view}.png`),
     animations: 'disabled',
   })
 }
@@ -399,3 +400,182 @@ test('窄屏下可以从月历进入房东核验表单', async ({ page }) => {
   await expect(page.getByLabel('租客到场码')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
+
+const offlineOpen = (page: Page) => page.getByRole('button', { name: '发起线下成交意向' })
+const offlineDialog = (page: Page) => page.getByRole('dialog', { name: '核对线下成交意向' })
+const intentBasis = '已约定签约时间，双方将分别上传凭证。'
+
+async function offlineFixture(page: Page) {
+  const { rows, writes } = await fixture(page)
+  const current = rows.find((r) => r.id === paid)!
+  current.status = 'ARRIVED'
+  current.arrivedAt = now
+  const created: Intent = {
+    id: 660,
+    bookingId: paid,
+    unitId: current.unitId,
+    ownerUserId: owner.id,
+    tenantUserId: current.tenantUserId,
+    status: 'DRAFT',
+    version: 0,
+    deadline: at(tomorrow, '14:20'),
+    ownerConfirmed: false,
+    tenantConfirmed: false,
+    ownerEvidence: [],
+    tenantEvidence: [],
+    source: null,
+    reviewReason: '',
+  }
+  const persisted: Intent[] = []
+  await page.route('**/api/intents?**', (route) =>
+    route.fulfill({
+      json: { code: 0, data: { items: persisted, page: 1, size: 50, total: persisted.length } },
+    }),
+  )
+  await page.route('**/api/owner/workspace/intents/660', (route) =>
+    route.fulfill({ json: { code: 0, data: created } }),
+  )
+  return { rows, writes, current, created, persisted }
+}
+
+test('房东在核验后根据最新有效到场发起线下意向，必填依据且双击只写一次', async ({ page }) => {
+  const { rows, current, created } = await offlineFixture(page)
+  const latest = { ...current, id: 7110, startsAt: at(today, '13:30'), source: arrivalSource }
+  rows.push(latest, { ...latest, id: 7111, status: 'CANCELLED', source: null })
+  created.bookingId = latest.id
+  created.source = arrivalSource
+  const attempts: unknown[] = []
+  await page.route('**/api/bookings/7102/intent', async (route) => {
+    expect(route.request().method()).toBe('POST')
+    attempts.push(route.request().postDataJSON())
+    await route.fulfill({ json: { code: 0, data: created } })
+  })
+  await page.goto('/owner/bookings?id=' + paid)
+  await expect(page.getByRole('link', { name: '发送合同签约邀请' })).toBeVisible()
+  await offlineOpen(page).click()
+  const modal = offlineDialog(page)
+  await expect(modal).toContainText('预约 #7110')
+  await expect(modal).toContainText('¥800')
+  await expect(modal).toContainText('不抵扣到场奖励')
+  await expect(modal).toContainText('24 小时')
+  await expect(modal).toContainText('松云里')
+  await expect(modal).toContainText('1 幢 602 室')
+  const send = modal.getByRole('button', { name: '确认发起' })
+  await expect(send).toBeDisabled()
+  await modal.getByLabel('发起依据').fill('    ')
+  await expect(send).toBeDisabled()
+  await modal.getByLabel('发起依据').fill('  ' + intentBasis + '  ')
+  await expect(send).toBeEnabled()
+  await send.evaluate((node: HTMLButtonElement) => {
+    node.click()
+    node.click()
+  })
+  await expect(page).toHaveURL('/owner/bookings?tab=intents&id=660')
+  await expect(page.getByRole('button', { name: '确认签约与首租凭证' })).toBeVisible()
+  expect(attempts).toEqual([{ version: 3, reason: intentBasis }])
+})
+
+test('提交断网后回读已保存的同租客意向，320 像素对话框无横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 600 })
+  const { persisted, created, writes } = await offlineFixture(page)
+  await page.route('**/api/bookings/7102/intent', (route) => {
+    writes.push({ id: paid, action: 'intent', ...route.request().postDataJSON() })
+    persisted.push(created)
+    return route.abort('connectionreset')
+  })
+  await page.goto('/owner/bookings?id=' + paid)
+  await offlineOpen(page).click()
+  const modal = offlineDialog(page)
+  await expect(modal).toBeVisible()
+  await expect(modal).toContainText('¥0')
+  expect(
+    await modal.evaluate((d) => d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= 320),
+  ).toBe(true)
+  await modal.getByLabel('发起依据').fill(intentBasis)
+  await modal.getByRole('button', { name: '确认发起' }).click()
+  await expect(page).toHaveURL('/owner/bookings?tab=intents&id=660')
+  await expect(page.getByRole('button', { name: '确认签约与首租凭证' })).toBeVisible()
+  expect(writes).toHaveLength(1)
+  await page.goto('/owner/bookings?id=' + paid)
+  await expect(page.getByRole('link', { name: /成交意向 #660/ })).toBeVisible()
+  await expect(offlineOpen(page)).toHaveCount(0)
+})
+
+test('旧预约版本冲突时只回读，不把其他租客的意向当作本次结果', async ({ page }) => {
+  const { current, created, persisted, writes } = await offlineFixture(page)
+  await page.route('**/api/bookings/7102/intent', (route) => {
+    current.version++
+    persisted.push({ ...created, tenantUserId: 201, bookingId: 7201 })
+    writes.push({ id: paid, action: 'intent', ...route.request().postDataJSON() })
+    return route.fulfill({ status: 409, json: { code: 409, message: '预约版本已变化' } })
+  })
+  await page.goto('/owner/bookings?id=' + paid)
+  await offlineOpen(page).click()
+  await offlineDialog(page).getByLabel('发起依据').fill(intentBasis)
+  await offlineDialog(page).getByRole('button', { name: '确认发起' }).click()
+  await expect(page.getByText(/预约版本已变化.*已重新读取/)).toBeVisible()
+  await expect(page.getByText('该出租单元已有其他有效意向或租赁。')).toBeVisible()
+  await expect(offlineOpen(page)).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /成交意向 #660/ })).toHaveCount(0)
+  await expect(page).toHaveURL('/owner/bookings?id=7102')
+  expect(writes).toEqual([{ id: paid, action: 'intent', version: 3, reason: intentBasis }])
+})
+
+test('写入与首次回读均中断时只能重读，关闭重开后也不重复发起', async ({ page }) => {
+  const { created, persisted, writes } = await offlineFixture(page)
+  await page.route('**/api/bookings/7102/intent', async (route) => {
+    writes.push({ id: paid, action: 'intent', ...route.request().postDataJSON() })
+    persisted.push(created)
+    await page.route('**/api/owner/workspace/bookings/7102', (r) => r.abort('connectionreset'), { times: 1 })
+    await route.abort('connectionreset')
+  })
+  await page.goto('/owner/bookings?id=7102')
+  await offlineOpen(page).click()
+  const modal = offlineDialog(page)
+  await modal.getByLabel('发起依据').fill(intentBasis)
+  await modal.getByRole('button', { name: '确认发起' }).click()
+  await expect(modal.getByRole('alert')).toContainText('尚未核实提交结果')
+  await modal.getByRole('button', { name: '关闭' }).click()
+  await page.getByRole('button', { name: '核对线下成交结果' }).click()
+  await expect(modal.getByLabel('发起依据')).toHaveCount(0)
+  await modal.getByRole('button', { name: '重新读取预约和意向' }).click()
+  await expect(page).toHaveURL('/owner/bookings?tab=intents&id=660')
+  expect(writes).toHaveLength(1)
+})
+
+for (const state of ['对方已确认', '本人已确认', '逾期', '已产生成交奖励', '待双方确认'] as const) {
+  test('同一到场记录不重复占用成交预留，线上转签条件核对 · ' + state, async ({ page }) => {
+    const { current, created, persisted, writes } = await offlineFixture(page)
+    if (state === '对方已确认') created.tenantConfirmed = true
+    if (state === '本人已确认') created.ownerConfirmed = true
+    if (state === '逾期') created.deadline = now
+    if (state === '已产生成交奖励') {
+      current.source = arrivalSource
+      created.source = arrivalSource
+      created.status = 'ENDED'
+      created.tenantConfirmed = created.ownerConfirmed = true
+    }
+    persisted.push(created)
+    await page.goto('/owner/bookings?id=' + paid)
+    const existing = page.getByRole('link', { name: /成交意向 #660/ })
+    await expect(existing).toBeVisible()
+    await expect(offlineOpen(page)).toHaveCount(0)
+    const invite = page.getByRole('link', { name: '发送合同签约邀请' })
+    if (state === '待双方确认') {
+      await expect(invite).toHaveAttribute('href', '/owner/contracts?bookingId=7102&version=3')
+    } else {
+      await expect(invite).toHaveCount(0)
+    }
+    if (state === '已产生成交奖励') {
+      await expect(page.getByText('该预约已产生成交奖励，请在新的有效到场后发起意向。')).toBeVisible()
+    }
+    if (state === '逾期') {
+      await existing.click()
+      await expect(page).toHaveURL('/owner/bookings?tab=intents&id=660')
+      await expect(page.getByText('出租对象 #' + current.unitId).first()).toBeVisible()
+      await expect(page.getByRole('button', { name: '提出争议' })).toHaveCount(0)
+      await expect(page.getByRole('button', { name: '确认签约与首租凭证' })).toHaveCount(0)
+    }
+    expect(writes).toHaveLength(0)
+  })
+}

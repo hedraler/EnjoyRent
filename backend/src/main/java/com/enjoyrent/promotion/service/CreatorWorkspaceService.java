@@ -32,10 +32,17 @@ public class CreatorWorkspaceService {
                 row.getPublishedCount(), row.getNormalCount(), row.getPromotionCount(),
                 row.getActiveCooperations(), row.getExpiringCooperations(), row.getPendingOffers(),
                 row.getSettledNetFen());
-        var content = mapper.posts(actor.userId(), kind, size, (page - 1) * size).stream()
-                .map(item -> new Content(posts.detail(item.getId()), item.getLikeCount(),
+        var rows = mapper.posts(actor.userId(), kind, size, (page - 1) * size);
+        posts.loadCards(rows);
+        var content = rows.stream()
+                .map(item -> new Content(posts.publicDetail(item), item.getLikeCount(),
                         item.getFavoriteCount(), item.getCommentCount()))
                 .toList();
-        return new Overview(stats, new PageResult<>(content, page, size, mapper.count(actor.userId(), kind)));
+        long total = switch (kind) {
+            case "normal" -> stats.normalCount();
+            case "promotion" -> stats.promotionCount();
+            default -> stats.publishedCount();
+        };
+        return new Overview(stats, new PageResult<>(content, page, size, total));
     }
 }

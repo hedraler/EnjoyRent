@@ -52,9 +52,26 @@ class RedisLoginSessionStoreIT {
         factory.destroy();
     }
 
-    /**
-     * 验证真实Lua刷新轮换不延长TTL，旧刷新哈希重用会撤销整次登录。
-     */
+    /** 管理员按账号撤销多端登录，其他用户和之后的新登录仍可正常使用。 */
+    @Test
+    void accountRevocationInvalidatesAllDevicesButNotOtherUsersOrLaterLogins() {
+        store.create(sid, 42, "first", Duration.ofMinutes(1));
+        store.create("tablet", 42, "second", Duration.ofMinutes(1));
+        store.create("other", 43, "third", Duration.ofMinutes(1));
+        store.revokeAll(42);
+        assertThat(store.active(sid, 42)).isFalse();
+        assertThat(store.rotate("tablet", "second", "rotated")).isEmpty();
+        assertThat(store.remaining("tablet")).isZero();
+        assertThat(store.active("other", 43)).isTrue();
+        store.create("later", 42, "again", Duration.ofMinutes(1));
+        assertThat(store.active("later", 42)).isTrue();
+        assertThat(store.rotate("later", "again", "fresh")).isEqualTo("42");
+        store.revokeAll(42);
+        assertThat(store.remaining("later")).isZero();
+        assertThat(store.active("other", 43)).isTrue();
+    }
+
+    /** 验证真实 Lua 刷新轮换不延长 TTL，旧刷新哈希重用会撤销整次登录。 */
     @Test
     void rotationPreservesExpiryAndRejectsReplay() {
         store.create(sid, 42, "old-hash", Duration.ofSeconds(60));

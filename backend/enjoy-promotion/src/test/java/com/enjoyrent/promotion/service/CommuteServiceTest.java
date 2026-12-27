@@ -496,4 +496,25 @@ class CommuteServiceTest {
         verify(sub).cancel();
         assertThrows(CompletionException.class,()->b.getBody().toCompletableFuture().join());
     }
+
+    @Test void publicServiceIdentityAndModeMustBothAgree() {
+        String canonical = TRIP.replace("示例一号线","地铁1号线");
+        for (String option : List.of(
+                canonical.replace("地铁线路","非地铁线路"),
+                canonical.replace("地铁线路","公交线路"),
+                canonical.replace("地铁线路",""),
+                canonical.replace("北--南","北--南--西"),
+                canonical.replace("北--南","--南"),
+                canonical.replace("北--南","北--"),
+                canonical.replace("北--南","支线"),
+                canonical.replace("地铁1号线","直达地铁1号线"))) {
+            maps(POI,GATE,option);
+            assertEquals("NO_VERIFIED_ROUTE",
+                    service.estimate(limits(1,200,170,1),1L).items().getFirst().status());
+        }
+        maps(POI,GATE,canonical.replace("(北--南)","（北--南）"));
+        var leg=service.estimate(limits(1,200,170,1),1L).items().getFirst().route().legs().get(1);
+        assertEquals("地铁1号线",leg.line());
+        assertEquals("南",leg.direction());
+    }
 }

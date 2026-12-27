@@ -56,7 +56,41 @@ class ServiceTargetsTest {
         assertTrue(targets.instances(ServiceTargets.WRITER).isEmpty());
         when(client.getInstances("enjoy-search")).thenReturn(List.of());
         assertTrue(targets.probes("search").isEmpty());
-        assertThrows(IllegalArgumentException.class,()->targets("agent"));
+        assertThrows(IllegalArgumentException.class,()->targets("worker"));
+    }
+
+    private static DefaultServiceInstance agent(int port, String role, String env, boolean secure) {
+        var i = new DefaultServiceInstance("id-" + port, "enjoy-agent", "127.0.0.1", port, secure);
+        i.getMetadata().putAll(Map.of("ms-env", env, "ms-role", role, "ms-api", "agent-v1"));
+        return i;
+    }
+
+    @Test void fullApplicationOnlyAndNoFallbackWhenInstancesDisappear() {
+        var t = new ServiceTargets(here, factory.getBeanProvider(DiscoveryClient.class),
+                "*", "127.0.0.1/32", "http://127.0.0.1:24208");
+        assertEquals("lb://enjoy-agent", t.route("agent", "/api/agent/v1/sessions/{sid}/runs"));
+        assertTrue(targets("agent").dynamic("agent"));
+        assertEquals("http://127.0.0.1:24208", targets("").route("agent", "/api/agent/v1/health"));
+        var first = agent(37191,"multi-agent","test",false);
+        var second = agent(49523,"multi-agent","test",false);
+        var old = agent(42000,"multi-agent","test",false);
+        old.getMetadata().remove("ms-api");
+        when(client.getInstances("enjoy-agent")).thenReturn(List.of(
+            old, first, first, second, agent(30900,"search","test",false),
+            agent(31000,"multi-agent","dev",false), agent(22,"multi-agent","test",false)));
+        assertEquals(List.of(37191,49523),t.probes("agent").stream().map(java.net.URI::getPort).toList());
+        when(client.getInstances("enjoy-agent")).thenReturn(List.of());
+        assertTrue(t.probes("agent").isEmpty());
+        assertEquals("lb://enjoy-agent",t.route("agent","/api/agent/v1/health"));
+    }
+
+    @Test void productionAgentDiscoveryRequiresVerifiedSecureEndpoints() {
+        var prod = new ServiceDirectory("prod","gateway",here.keys());
+        var t = new ServiceTargets(prod, factory.getBeanProvider(DiscoveryClient.class),
+                "*", "127.0.0.1/32", "");
+        when(client.getInstances("enjoy-agent")).thenReturn(List.of(
+                agent(32100,"multi-agent","prod",false),agent(32101,"multi-agent","prod",true)));
+        assertEquals(List.of(java.net.URI.create("https://127.0.0.1:32101")),t.probes("agent"));
     }
 
     @Test void productionRequiresExplicitSecureOrigins() {

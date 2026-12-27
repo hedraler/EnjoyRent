@@ -16,7 +16,7 @@ import org.springframework.stereotype.Component;
 public final class ServiceTargets {
     static final String WRITER = "enjoy-search-writer";
     private static final Set<String> BACKENDS = ServiceDirectory.NAMES.stream()
-            .filter(n -> !Set.of("agent", "gateway").contains(n)).collect(Collectors.toUnmodifiableSet());
+            .filter(n -> !"gateway".equals(n)).collect(Collectors.toUnmodifiableSet());
     private final ServiceDirectory directory;
     private final ObjectProvider<DiscoveryClient> registry;
     private final Set<String> dynamic;
@@ -38,10 +38,11 @@ public final class ServiceTargets {
         trusted = Ipv4Network.parse(networks);
         if (!dynamic.isEmpty() && trusted.isEmpty())
             throw new IllegalArgumentException("Explicit registry networks required");
-        if (agent.isBlank()) {
-            if (prod && directory.self().equals("gateway"))
-                throw new IllegalArgumentException("MS_AGENT_ORIGIN is required");
-            this.agent = prod ? null : directory.http("agent");
+        if (dynamic("agent")) {
+            // Discovery is authoritative, including an empty pool. Never fall back to a stale origin.
+            this.agent = null;
+        } else if (agent.isBlank()) {
+            this.agent = directory.http("agent");
         } else {
             URI origin = URI.create(agent);
             if (origin.getHost() == null || origin.getUserInfo() != null || origin.getQuery() != null
@@ -64,7 +65,7 @@ public final class ServiceTargets {
     }
 
     public String route(String service, String path) {
-        if ("agent".equals(service)) return Objects.requireNonNull(agent);
+        if ("agent".equals(service) && !dynamic(service)) return Objects.requireNonNull(agent);
         if (!BACKENDS.contains(service)) throw new IllegalArgumentException("Unknown service");
         boolean ws = path.equals("/ws/conversations");
         if (!dynamic(service)) return ws ? "ws://127.0.0.1:" + directory.port(service) : directory.http(service);
@@ -83,6 +84,9 @@ public final class ServiceTargets {
             var metadata = instance.getMetadata();
             if (metadata == null || !directory.env().equals(metadata.get("ms-env"))
                     || !id.equals(instance.getServiceId()) || !allowed(instance)) continue;
+            // Do not route to an individual tool, worker or incompatible API version.
+            if (id.equals("enjoy-agent") && (!"multi-agent".equals(metadata.get("ms-role"))
+                    || !"agent-v1".equals(metadata.get("ms-api")) || instance.getPort() < 1024)) continue;
             if (id.equals("enjoy-search")) {
                 String role = metadata.get("ms-role");
                 if (!"writer".equals(role) && (writer || !"reader".equals(role))) continue;

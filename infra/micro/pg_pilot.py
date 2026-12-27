@@ -444,7 +444,7 @@ class Pilot:
             MS_ENV="exercise", MS_KEY_DIR=str(self.root / "keys" / name), SERVER_PORT=str(port),
             MS_NACOS_ADDRESS="127.0.0.1:28948", MS_NACOS_NAMESPACE=NAMESPACE, MS_REGISTER_IP="127.0.0.1",
             MS_NACOS_USER=NAMESPACE, MS_NACOS_PASSWORD=self.secret("nacos-client"),
-            MS_DISCOVERY_TARGETS="*" if self.business else "search,property,promotion",
+            MS_DISCOVERY_TARGETS=",".join(lab.SERVICES) if self.business else "search,property,promotion",
             MS_AGENT_ORIGIN="http://127.0.0.1:24608", SPRING_MAIN_BANNER_MODE="off",
             SPRING_PROFILES_ACTIVE="cloud", SERVER_FORWARD_HEADERS_STRATEGY="NONE",
         )

@@ -2,6 +2,7 @@ package com.enjoyrent.catalog.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.With;
+import com.enjoyrent.common.business.RentalAttributes;
 
 import com.enjoyrent.owner.model.ReviewEvent;
 import jakarta.validation.Valid;
@@ -24,7 +25,13 @@ public final class CatalogContracts {
     /** 单元自己的公开资料。旧版本未收集的字段保持为空。 */
     public record UnitDetails(@Size(max=20) String orientation, @Size(max=2000) String description,
                               @Size(max=10) List<@NotNull @Positive Long> photoFileIds,
-                              FacilityUse toilet, FacilityUse shower, Boolean wifi, FacilityUse washer) { }
+                              FacilityUse toilet, FacilityUse shower, Boolean wifi, FacilityUse washer,
+                              @Valid @JsonInclude(JsonInclude.Include.NON_NULL) RentalAttributes attributes) {
+        public UnitDetails(String orientation, String description, List<Long> photoFileIds,
+                           FacilityUse toilet, FacilityUse shower, Boolean wifi, FacilityUse washer) {
+            this(orientation, description, photoFileIds, toilet, shower, wifi, washer, null);
+        }
+    }
 
     /** 出租对象输入，月租金使用整数分，面积保留最多两位小数。编码用于跨版本复用稳定对象ID。 */
     public record UnitInput(@NotBlank @Pattern(regexp="[A-Z0-9_-]{1,24}") String code,

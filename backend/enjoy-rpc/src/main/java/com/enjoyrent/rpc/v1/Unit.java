@@ -494,6 +494,32 @@ private static final long serialVersionUID = 0L;
     return photoFileId_;
   }
 
+  public static final int ATTRIBUTES_FIELD_NUMBER = 16;
+  private com.enjoyrent.rpc.v1.RentalAttributes attributes_;
+  /**
+   * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+   * @return Whether the attributes field is set.
+   */
+  @java.lang.Override
+  public boolean hasAttributes() {
+    return ((bitField0_ & 0x00000040) != 0);
+  }
+  /**
+   * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+   * @return The attributes.
+   */
+  @java.lang.Override
+  public com.enjoyrent.rpc.v1.RentalAttributes getAttributes() {
+    return attributes_ == null ? com.enjoyrent.rpc.v1.RentalAttributes.getDefaultInstance() : attributes_;
+  }
+  /**
+   * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+   */
+  @java.lang.Override
+  public com.enjoyrent.rpc.v1.RentalAttributesOrBuilder getAttributesOrBuilder() {
+    return attributes_ == null ? com.enjoyrent.rpc.v1.RentalAttributes.getDefaultInstance() : attributes_;
+  }
+
   private byte memoizedIsInitialized = -1;
   @java.lang.Override
   public final boolean isInitialized() {
@@ -553,6 +579,9 @@ private static final long serialVersionUID = 0L;
     if (((bitField0_ & 0x00000020) != 0)) {
       output.writeInt64(15, photoFileId_);
     }
+    if (((bitField0_ & 0x00000040) != 0)) {
+      output.writeMessage(16, getAttributes());
+    }
     getUnknownFields().writeTo(output);
   }
   private int computeSerializedSize_0() {
@@ -608,6 +637,10 @@ private static final long serialVersionUID = 0L;
     if (((bitField0_ & 0x00000020) != 0)) {
       size += com.google.protobuf.CodedOutputStream
         .computeInt64Size(15, photoFileId_);
+    }
+    if (((bitField0_ & 0x00000040) != 0)) {
+      size += com.google.protobuf.CodedOutputStream
+        .computeMessageSize(16, getAttributes());
     }
     return size;
   }
@@ -682,6 +715,11 @@ private static final long serialVersionUID = 0L;
       if (getPhotoFileId()
           != other.getPhotoFileId()) return false;
     }
+    if (hasAttributes() != other.hasAttributes()) return false;
+    if (hasAttributes()) {
+      if (!getAttributes()
+          .equals(other.getAttributes())) return false;
+    }
     if (!getUnknownFields().equals(other.getUnknownFields())) return false;
     return true;
   }
@@ -741,6 +779,10 @@ private static final long serialVersionUID = 0L;
       hash = (37 * hash) + PHOTO_FILE_ID_FIELD_NUMBER;
       hash = (53 * hash) + com.google.protobuf.Internal.hashLong(
           getPhotoFileId());
+    }
+    if (hasAttributes()) {
+      hash = (37 * hash) + ATTRIBUTES_FIELD_NUMBER;
+      hash = (53 * hash) + getAttributes().hashCode();
     }
     hash = (29 * hash) + getUnknownFields().hashCode();
     memoizedHashCode = hash;
@@ -861,13 +903,19 @@ private static final long serialVersionUID = 0L;
 
     // Construct using com.enjoyrent.rpc.v1.Unit.newBuilder()
     private Builder() {
-
+      maybeForceBuilderInitialization();
     }
 
     private Builder(
         com.google.protobuf.GeneratedMessage.BuilderParent parent) {
       super(parent);
-
+      maybeForceBuilderInitialization();
+    }
+    private void maybeForceBuilderInitialization() {
+      if (com.google.protobuf.GeneratedMessage
+              .alwaysUseFieldBuilders) {
+        internalGetAttributesFieldBuilder();
+      }
     }
     @java.lang.Override
     public Builder clear() {
@@ -888,6 +936,11 @@ private static final long serialVersionUID = 0L;
       bath_ = false;
       description_ = "";
       photoFileId_ = 0L;
+      attributes_ = null;
+      if (attributesBuilder_ != null) {
+        attributesBuilder_.dispose();
+        attributesBuilder_ = null;
+      }
       return this;
     }
 
@@ -973,6 +1026,12 @@ private static final long serialVersionUID = 0L;
         result.photoFileId_ = photoFileId_;
         to_bitField0_ |= 0x00000020;
       }
+      if (((from_bitField0_ & 0x00008000) != 0)) {
+        result.attributes_ = attributesBuilder_ == null
+            ? attributes_
+            : attributesBuilder_.build();
+        to_bitField0_ |= 0x00000040;
+      }
       result.bitField0_ |= to_bitField0_;
     }
 
@@ -1048,6 +1107,9 @@ private static final long serialVersionUID = 0L;
       }
       if (other.hasPhotoFileId()) {
         setPhotoFileId(other.getPhotoFileId());
+      }
+      if (other.hasAttributes()) {
+        mergeAttributes(other.getAttributes());
       }
       this.mergeUnknownFields(other.getUnknownFields());
       onChanged();
@@ -1150,6 +1212,13 @@ private static final long serialVersionUID = 0L;
               bitField0_ |= 0x00004000;
               break;
             } // case 120
+            case 130: {
+              input.readMessage(
+                  internalGetAttributesFieldBuilder().getBuilder(),
+                  extensionRegistry);
+              bitField0_ |= 0x00008000;
+              break;
+            } // case 130
             default: {
               if (!super.parseUnknownField(input, extensionRegistry, tag)) {
                 done = true; // was an endgroup tag
@@ -2010,6 +2079,127 @@ private static final long serialVersionUID = 0L;
       photoFileId_ = 0L;
       onChanged();
       return this;
+    }
+
+    private com.enjoyrent.rpc.v1.RentalAttributes attributes_;
+    private com.google.protobuf.SingleFieldBuilder<
+        com.enjoyrent.rpc.v1.RentalAttributes, com.enjoyrent.rpc.v1.RentalAttributes.Builder, com.enjoyrent.rpc.v1.RentalAttributesOrBuilder> attributesBuilder_;
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     * @return Whether the attributes field is set.
+     */
+    public boolean hasAttributes() {
+      return ((bitField0_ & 0x00008000) != 0);
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     * @return The attributes.
+     */
+    public com.enjoyrent.rpc.v1.RentalAttributes getAttributes() {
+      if (attributesBuilder_ == null) {
+        return attributes_ == null ? com.enjoyrent.rpc.v1.RentalAttributes.getDefaultInstance() : attributes_;
+      } else {
+        return attributesBuilder_.getMessage();
+      }
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    public Builder setAttributes(com.enjoyrent.rpc.v1.RentalAttributes value) {
+      if (attributesBuilder_ == null) {
+        if (value == null) {
+          throw new NullPointerException();
+        }
+        attributes_ = value;
+      } else {
+        attributesBuilder_.setMessage(value);
+      }
+      bitField0_ |= 0x00008000;
+      onChanged();
+      return this;
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    public Builder setAttributes(
+        com.enjoyrent.rpc.v1.RentalAttributes.Builder builderForValue) {
+      if (attributesBuilder_ == null) {
+        attributes_ = builderForValue.build();
+      } else {
+        attributesBuilder_.setMessage(builderForValue.build());
+      }
+      bitField0_ |= 0x00008000;
+      onChanged();
+      return this;
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    public Builder mergeAttributes(com.enjoyrent.rpc.v1.RentalAttributes value) {
+      if (attributesBuilder_ == null) {
+        if (((bitField0_ & 0x00008000) != 0) &&
+          attributes_ != null &&
+          attributes_ != com.enjoyrent.rpc.v1.RentalAttributes.getDefaultInstance()) {
+          getAttributesBuilder().mergeFrom(value);
+        } else {
+          attributes_ = value;
+        }
+      } else {
+        attributesBuilder_.mergeFrom(value);
+      }
+      if (attributes_ != null) {
+        bitField0_ |= 0x00008000;
+        onChanged();
+      }
+      return this;
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    public Builder clearAttributes() {
+      bitField0_ = (bitField0_ & ~0x00008000);
+      attributes_ = null;
+      if (attributesBuilder_ != null) {
+        attributesBuilder_.dispose();
+        attributesBuilder_ = null;
+      }
+      onChanged();
+      return this;
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    public com.enjoyrent.rpc.v1.RentalAttributes.Builder getAttributesBuilder() {
+      bitField0_ |= 0x00008000;
+      onChanged();
+      return internalGetAttributesFieldBuilder().getBuilder();
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    public com.enjoyrent.rpc.v1.RentalAttributesOrBuilder getAttributesOrBuilder() {
+      if (attributesBuilder_ != null) {
+        return attributesBuilder_.getMessageOrBuilder();
+      } else {
+        return attributes_ == null ?
+            com.enjoyrent.rpc.v1.RentalAttributes.getDefaultInstance() : attributes_;
+      }
+    }
+    /**
+     * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+     */
+    private com.google.protobuf.SingleFieldBuilder<
+        com.enjoyrent.rpc.v1.RentalAttributes, com.enjoyrent.rpc.v1.RentalAttributes.Builder, com.enjoyrent.rpc.v1.RentalAttributesOrBuilder> 
+        internalGetAttributesFieldBuilder() {
+      if (attributesBuilder_ == null) {
+        attributesBuilder_ = new com.google.protobuf.SingleFieldBuilder<
+            com.enjoyrent.rpc.v1.RentalAttributes, com.enjoyrent.rpc.v1.RentalAttributes.Builder, com.enjoyrent.rpc.v1.RentalAttributesOrBuilder>(
+                getAttributes(),
+                getParentForChildren(),
+                isClean());
+        attributes_ = null;
+      }
+      return attributesBuilder_;
     }
 
     // @@protoc_insertion_point(builder_scope:enjoy.v1.Unit)

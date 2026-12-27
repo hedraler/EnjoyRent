@@ -37,7 +37,7 @@ public record PublicPropertyContent(long id, long ownerUserId, @JsonProperty(req
         UnitDetails d = unit.details();
         if (d == null || d.photoFileIds() == null) return unit;
         var frozen = new UnitDetails(d.orientation(), d.description(), immutableList(d.photoFileIds()),
-                d.toilet(), d.shower(), d.wifi(), d.washer());
+                d.toilet(), d.shower(), d.wifi(), d.washer(), d.attributes());
         return new UnitView(unit.id(), unit.code(), unit.name(), unit.area(), unit.monthlyRentFen(), frozen);
     }
 

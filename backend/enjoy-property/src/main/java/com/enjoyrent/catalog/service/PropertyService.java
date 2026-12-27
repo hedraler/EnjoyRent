@@ -225,7 +225,7 @@ public class PropertyService {
                     d == null || d.description() == null || d.description().isBlank() ? property.description() : d.description(),
                     d == null || d.photoFileIds() == null || d.photoFileIds().isEmpty() ? property.photoFileIds() : d.photoFileIds(),
                     d == null ? null : d.toilet(), d == null ? null : d.shower(),
-                    d == null ? null : d.wifi(), d == null ? null : d.washer());
+                    d == null ? null : d.wifi(), d == null ? null : d.washer(), d == null ? null : d.attributes());
             unit = new UnitView(unit.id(), unit.code(), unit.name(), unit.area(), unit.monthlyRentFen(), details);
         }
         return new PublicUnit(propertyId, property.rentalMode(), property.city(), property.district(), property.community(), unit, otherRooms);

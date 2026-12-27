@@ -95,6 +95,13 @@ message Unit {
   string rental_mode = 9; int64 monthly_rent_fen = 10; optional double area = 11;
   optional string facing = 12; optional bool bath = 13; optional string description = 14;
   optional int64 photo_file_id = 15;
+  RentalAttributes attributes = 16;
+}
+// Reviewed declarations. Absence is unknown and is different from 0 or false.
+message RentalAttributes {
+  optional int32 rooms = 1; optional int32 halls = 2; optional string pet_policy = 3;
+  optional bool desk = 4; optional bool light = 5; optional bool lift = 6;
+  optional bool metro = 7; optional bool green = 8; optional bool quiet = 9; optional bool balcony = 10;
 }
 message UnitIds { repeated int64 items = 1; }
 message Check { int64 unit_id = 1; string availability = 2; Unit unit = 3; optional string public_place_id = 4; }

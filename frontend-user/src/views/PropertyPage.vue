@@ -12,6 +12,7 @@ import { retryClick, unconfirmedClick } from '../promotion-clicks'
 import { positiveId } from '../business-notices'
 import { money, type Property, type PublicUnit } from '../types'
 import { facilityLabels, unitPath } from '../unit-details'
+import { attributeLabels } from '../../../frontend-shared/rental-attributes'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import PropertyGallery from '../components/PropertyGallery.vue'
 import ThemeSwitch from '../components/ThemeSwitch.vue'
@@ -35,6 +36,7 @@ const showCoupons = ref(false), showRelated = ref(false)
 const lifetime = new AbortController()
 const room = computed(() => detail.value?.rentalMode === 'ROOM')
 const details = computed(() => detail.value?.unit.details)
+const declarations = computed(() => attributeLabels(details.value?.attributes))
 const facilities = computed(() => {
   const d = details.value
   return [
@@ -212,6 +214,11 @@ onMounted(() => {
           <dl class="unit-facilities">
             <div v-for="f in facilities" :key="f.icon"><dt><OutlineIcon :name="f.icon" :size="21" />{{ f.name }}</dt><dd>{{ f.value || '待补充' }}</dd></div>
           </dl>
+          <div v-if="declarations.length" class="unit-declarations">
+            <h3>房东补充资料</h3>
+            <p>{{ declarations.join(' · ') }}</p>
+            <small>采光、环境和出行便利程度由房东描述，建议看房时实地确认。</small>
+          </div>
         </section>
         <section class="unit-description">
           <h2>{{ room ? '房间介绍' : '房屋介绍' }}</h2>

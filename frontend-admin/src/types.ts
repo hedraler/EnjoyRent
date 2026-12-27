@@ -76,6 +76,7 @@ export interface FileInfo {
   status: string
 }
 export interface Unit {
+  details?: { attributes?: import('../../frontend-shared/rental-attributes').RentalAttributes | null } | null
   id?: number
   code: string
   name: string

@@ -58,6 +58,7 @@ export interface FileInfo {
 }
 export type FacilityUse = 'PRIVATE' | 'SHARED' | 'NONE'
 export interface UnitDetails {
+  attributes?: import('../../frontend-shared/rental-attributes').RentalAttributes | null
   orientation?: string | null
   description?: string | null
   photoFileIds?: number[] | null

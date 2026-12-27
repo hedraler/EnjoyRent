@@ -100,7 +100,7 @@ public final class ReadClient implements AutoCloseable {
         ref.setCluster("failfast");
         ref.setCheck(false);
         ref.setTimeout(4000);
-        ref.setUrl("tri://[::1]:"+target.port());
+        ref.setUrl("tri://"+com.enjoyrent.rpc.RpcLoopback.selected().authority()+":"+target.port());
         try {ref.get();return ref;}
         catch(RuntimeException failure){ref.destroy();throw failure;}
     }

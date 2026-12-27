@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const target = 'http://127.0.0.1:' + Number(process.argv[2])
+const lab = target === 'http://127.0.0.1:24200' ? await (await import('./lab-live.mjs')).supervised('owner-intents') : null
+const protocol = []
 const f = JSON.parse(process.env.INTENT_FIXTURE)
 async function api(path, token, body, expected = 200, method = body === undefined ? 'GET' : 'POST', workspace = 'PERSONAL') {
   const response = await fetch(target + path, {
@@ -17,6 +19,8 @@ async function api(path, token, body, expected = 200, method = body === undefine
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const result = await response.json()
+  if (lab) protocol.push({method,path:path.split('?')[0],expected,status:response.status,request:response.headers.get('x-request-id')})
+  if (result.data?.refreshToken) lab?.sessions.add(result.data.refreshToken)
   expect(response.status, path + ' ' + result.message).toBe(expected)
   return result.data
 }
@@ -28,6 +32,8 @@ async function login(account) {
     })
   ).accessToken
 }
+let browser, server
+try {
 const owner = await login(f.owner),
   other = await login(f.other),
   tenant = await login(f.tenants[1])
@@ -101,8 +107,10 @@ expect(
 ).toEqual(people.items.slice(2, 4).map((o) => o.id))
 expect((await options('tenant')).items[0].id).toBe(f.tenants[1].id)
 const freshHome = f.homes[6]
+const currentUnit = lab ? (await api('/api/rent-assistant/units/check', tenant, [freshHome.unitId]))[0].unit : null
 const visit = await api('/api/bookings', tenant, {
   unitId: freshHome.unitId,
+  ...(lab && {propertyId:currentUnit.propertyId, revision:currentUnit.revision, monthlyRentFen:currentUnit.monthlyRentFen}),
   startsAt: new Date(Date.now() + 7200000).toISOString(),
   requestId: randomUUID(),
 })
@@ -128,16 +136,15 @@ console.log(
   'HTTP verified: property=7 tenant=6 property-only=2 tenant-only=2 intersection=1 empty=0, role isolation, stable snapshots and status transitions.',
 )
 
-const server = await preview({
+if (!lab) server = await preview({
   root: resolve('frontend-user'),
   configFile: false,
   preview: { host: '127.0.0.1', port: 0, proxy: { '/api': target, '/ws': { target, ws: true } } },
 })
-let browser
-try {
   browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, colorScheme: 'dark' })
-  const base = 'http://127.0.0.1:' + server.httpServer.address().port
+  lab?.observe(page)
+  const base = lab?.base ?? 'http://127.0.0.1:' + server.httpServer.address().port
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(base + '/owner/bookings?tab=intents')
@@ -174,7 +181,8 @@ try {
   const total = async (n) => expect(reg.locator('header small')).toHaveText(n + ' 笔')
   const capture = async (name) => {
     await page.screenshot({
-      path: resolve('.local/it-browser', 'owner-intents-' + name + '.png'),
+      ...lab?.shield(page),
+      path: resolve(lab?.out ?? resolve('.local/it-browser'), 'owner-intents-' + name + '.png'),
       animations: 'disabled',
     })
   }
@@ -254,10 +262,21 @@ try {
   await expect(page.getByRole('heading', { name: new RegExp('成交意向 #' + f.first) })).toBeVisible()
   await expect(page.getByRole('button', { name: '确认签约与首租凭证' })).toBeVisible()
   expect(errors).toEqual([])
+  if (lab) {
+    const current = await api('/api/bookings/' + visit.id, tenant)
+    const cancelled = await api('/api/bookings/' + visit.id + '/cancel',tenant,{version:current.version,reason:'完成筛选核对，申请取消并退款。'})
+    // The visit was scheduled exactly two hours out. After navigation, cancellation always needs review.
+    expect(cancelled).toMatchObject({status:'REVIEW',paymentStatus:'PAID'})
+  }
   console.log(
     'Browser verified: both filter orders, paging + apply/cancel/Esc, independent removal, empty recovery, deep link, 1440/1280.',
   )
 } finally {
   await browser?.close()
-  await server.close()
+  await server?.close()
+  if (lab) {
+    const {writeFile} = await import('node:fs/promises')
+    await writeFile(resolve(lab.out,'protocol.json'),JSON.stringify(protocol,null,2))
+    await lab.finish()
+  }
 }

@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 
 const target = 'http://127.0.0.1:' + Number(process.argv[2])
+const lab = target === 'http://127.0.0.1:24200' ? await (await import('./lab-live.mjs')).supervised('scoped-chat') : null
+const liveRequests = []
 const f = JSON.parse(process.env.CHAT_FIXTURE)
 async function api(user, scope, path, body, expected = 200) {
   const response = await fetch(target + path, {
@@ -17,6 +19,8 @@ async function api(user, scope, path, body, expected = 200) {
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const envelope = await response.json()
+  if (lab) liveRequests.push({path:path.split('?')[0],scope,expected,status:response.status,request:response.headers.get('x-request-id')})
+  if (envelope.data?.refreshToken) lab?.sessions.add(envelope.data.refreshToken)
   expect(response.status, path + ' ' + scope + ' ' + envelope.message).toBe(expected)
   return envelope.data
 }
@@ -235,12 +239,12 @@ try {
   )
   connections.forEach((c) => c.close())
 
-  server = await preview({
+  if (!lab) server = await preview({
     root: resolve('frontend-user'),
     configFile: false,
     preview: { host: '127.0.0.1', port: 0, proxy: { '/api': target, '/ws': { target, ws: true } } },
   })
-  const base = 'http://127.0.0.1:' + server.httpServer.address().port
+  const base = lab?.base ?? 'http://127.0.0.1:' + server.httpServer.address().port
   browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 960 } })
   await ctx.addInitScript((tokens) => {
@@ -251,6 +255,7 @@ try {
   const errors = []
   const httpErrors = []
   function checkPage(view, account) {
+    lab?.observe(view)
     view.on('pageerror', (error) => errors.push(error.message))
     view.on('response', (response) => {
       if (response.status() < 400) return
@@ -300,7 +305,7 @@ try {
     const latest = (await history(b, 'OWNER', pb)).items[0]
     return {body:latest.body, context:latest.context ?? null}
   }).toEqual({body:'浏览器咨询第二套房', context:null})
-  await page.screenshot({ path: resolve('.local/it-browser', 'scoped-chat-live.png'), animations: 'disabled' })
+  await page.screenshot({ ...lab?.shield(page), path: resolve(lab?.out ?? resolve('.local/it-browser'), 'scoped-chat-live.png'), animations: 'disabled' })
   await draft.fill('保留这套房的草稿')
   await page.getByRole('link', { name: '查看对方主页' }).click()
   await page.getByRole('button', { name: '私信联系' }).click()
@@ -367,4 +372,9 @@ try {
   for (const ws of connections) if (ws.readyState < WebSocket.CLOSING) ws.close()
   if (browser) await browser.close()
   if (server) await server.close()
+  if (lab) {
+    const { writeFile } = await import('node:fs/promises')
+    await writeFile(resolve(lab.out,'protocol.json'), JSON.stringify({requests:liveRequests,sockets:connections.length},null,2))
+    await lab.finish()
+  }
 }

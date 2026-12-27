@@ -79,7 +79,8 @@ async function setup(page: Page, scenario = 'ok', dark = false) {
         json: { code: status === 200 ? 0 : status, message, data },
       })
     if (request.method() !== 'GET') calls.push({ path, body: request.postDataJSON() })
-    if (path === '/api/me') return send(tenant)
+    if (path === '/api/me')
+      return send(request.headers().authorization === 'Bearer next-access' ? { ...tenant, id: 114 } : tenant)
     if (path === '/api/me/unread-counts') return send({ notifications: 0, messages: 0 })
     if (path === '/api/me/support-cases') return send({ items: [], size: 8, total: 0, page: 1 })
     if (path === '/api/wallet/top-up-options') return send({ enabled: true, packages: [] })
@@ -162,10 +163,17 @@ test('320 像素暗色下提交遇到结算竞争，重新核对后直接带单�
   await dialog.getByRole('button', { name: '确认提交异议' }).click()
   await expect(dialog.getByText(/已结算，请提交投诉/)).toBeVisible()
   await expect(dialog.getByRole('button', { name: '对成交奖励提出异议' })).toHaveCount(0)
-  await dialog.getByRole('link', { name: '对成交奖励提交投诉' }).click()
-  await expect(page).toHaveURL('/reports?subjectType=REWARD&subjectId=711')
-  await expect(page.getByLabel('问题类型')).toHaveValue('REWARD')
-  await expect(page.getByLabel('推荐奖励编号')).toHaveValue('711')
+  await dialog.getByRole('button', { name: '对成交奖励提交投诉' }).click()
+  await expect(page).toHaveURL(/\/orders\?.*id=610/)
+  const form = page.getByRole('dialog', { name: '投诉推荐奖励' })
+  await expect(form).toContainText('推荐奖励 #711')
+  await expect(form).toContainText('成交奖励')
+  await expect(form.getByLabel('问题说明')).toBeFocused()
+  await expect(form.getByLabel('推荐奖励编号')).toHaveCount(0)
+  await expect(form.getByRole('button', { name: '提交投诉' })).toBeDisabled()
+  await expect(form).toBeInViewport()
+  await form.getByRole('button', { name: '取消' }).click()
+  await expect(dialog).toBeVisible()
   expect(calls).toHaveLength(1)
   expect(reads).toHaveLength(2)
   expect(errors).toEqual([])
@@ -194,7 +202,7 @@ test('已冲正、未通过的奖励不再提交异议，仅通过工单反馈',
   await expect(dialog).toContainText('已冲正')
   await expect(dialog).toContainText('未通过')
   await expect(dialog.getByRole('button', { name: /异议/ })).toHaveCount(0)
-  await expect(dialog.getByRole('link', { name: /提交投诉/ })).toHaveCount(2)
+  await expect(dialog.getByRole('button', { name: /提交投诉/ })).toHaveCount(2)
   expect(calls).toHaveLength(0)
 })
 
@@ -247,6 +255,8 @@ test('另一标签换号时卸载租客的奖励草稿，不以新身份提交',
     const key = 'enjoy-rent.tokens'
     const session = JSON.parse(localStorage.getItem(key)!)
     session.user.id = 114
+    session.accessToken = 'next-access'
+    session.refreshToken = 'next.refresh'
     localStorage.setItem(key, JSON.stringify(session))
     button.click()
     window.dispatchEvent(new StorageEvent('storage', { key }))

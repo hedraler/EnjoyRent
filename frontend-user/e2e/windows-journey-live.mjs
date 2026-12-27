@@ -2,25 +2,25 @@
 import { chromium, expect } from '@playwright/test'
 import { observeConversationAuth } from './windows-conversation-live.mjs'
 import { randomBytes } from 'node:crypto'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { parseEnv } from 'node:util'
+import { baseURL, backend as api, demoPassword, takeMail, verifyEnvironment } from './lab-live.mjs'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const settings = parseEnv(await readFile(resolve(root, '.env'), 'utf8'))
-const baseURL = 'http://127.0.0.1:5273'
-const api = 'http://127.0.0.1:18088'
 const name = 'web_' + randomBytes(7).toString('hex')
-const out = resolve(root, '.local/user-journey', name)
+const out = resolve(root, '../EnjoyRent微服务改造/证据/06/windows', name)
 await mkdir(out, { recursive: true })
-const evidence = { checks: [], failures: [], statuses: [], wallets: {} }
-const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
+const evidence = { checks: [], identities: [], apiResponses: 0, failures: [], statuses: [], wallets: {} }
+const startBrowser = () => chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
+const expires = process.argv.includes('--expire')
+const tenantPassword = randomBytes(15).toString('hex') + 'Qa8!'
+let browser = await startBrowser()
 const sessions = new Map()
 const button = (area, name) => area.getByRole('button', { name, exact: typeof name === 'string' })
 const link = (area, name) => area.getByRole('link', { name, exact: typeof name === 'string' })
 const check = (valid, message) => {
-  if (!valid) throw new Error(message)
+  if (!valid) { evidence.failedCheck = message; throw new Error(message) }
   evidence.checks.push(message)
 }
 let step = ''
@@ -44,6 +44,7 @@ async function newPage(width, storageState) {
       evidence.failures.push('请求失败 ' + new URL(request.url()).pathname.replaceAll(/\d+/g, '#'))
   })
   page.on('response', response => {
+    if (new URL(response.url()).pathname.startsWith('/api/')) evidence.apiResponses++
     if (response.status() >= 400 && !response.url().endsWith('favicon.ico')) {
       const path = new URL(response.url()).pathname.replaceAll(/\d+/g, '#')
       evidence.failures.push(response.status() + ' ' + path)
@@ -54,7 +55,7 @@ async function newPage(width, storageState) {
 async function photo(page, file) {
   await page.screenshot({
     path: resolve(out, file + '.png'), animations: 'disabled',
-    mask: [page.locator('input[type="password"], .ob-code, .ob-record-meta, .ob-address, .bn-code, .bn-contract-body, .bn-signatures, .bn-fields')],
+    mask: [page.locator('input[type="password"], .ob-code, .ob-record-meta, .ob-address, .bn-code, .bn-contract-body, .bn-signatures, .bn-fields, input[type=email], [autocomplete=username], [autocomplete=one-time-code], [role=log], .messages-preview, .profile-name, .account-name, .case-receipts p, .user-name')],
     maskColor: '#e5eeee',
   })
 }
@@ -77,6 +78,11 @@ async function signIn(page, username, password, register = false) {
   if (register) {
     await button(page, '注册账号').click()
     await credentials()
+    const email = username + '@example.invalid'
+    await page.getByLabel('邮箱', { exact: true }).fill(email)
+    const issued = await submit(page, '/api/auth/register/email-code', () => button(page, '发送验证码').click())
+    expect(issued.expiresIn).toBe(300)
+    await page.getByLabel('邮箱验证码', { exact: true }).fill(await takeMail(page.request, email))
     await submit(page, '/api/auth/register', () => button(page, '创建账号').click())
     await expect(page.getByRole('status')).toContainText('注册成功')
   }
@@ -86,6 +92,7 @@ async function signIn(page, username, password, register = false) {
   sessions.set(page, result)
   await loginAuth()
   const current = await read(page, '/api/me')
+  evidence.identities.push(current.id)
   check(current.username === username && current.id === result.user.id, '当前登录身份与隔离接口一致')
 }
 async function direct(page, path, data) {
@@ -110,8 +117,8 @@ async function wallet(page, key) {
   const { availableFen, frozenFen } = await read(page, '/api/wallet')
   return evidence.wallets[key] = { availableFen, frozenFen }
 }
-const owner = await newPage(1440)
-const tenant = await newPage(390)
+let owner = await newPage(1440)
+let tenant = await newPage(390)
 let booking, bookingPath, reason
 function record(result) {
   const before = booking
@@ -284,12 +291,15 @@ async function communityJourney() {
     check(await author.locator('.shared-post-card').count() === 1, '只收到一张帖子分享卡')
 
     phase('本人举报和取消互动')
-    await link(tenant, '举报帖子').tap()
-    await tenant.getByLabel('问题说明').fill('请核对帖子所在地是否准确。本条是隔离环境演示反馈。' + name)
-    const report = await submit(tenant, '/api/support-cases', () => button(tenant, '提交举报').tap())
+    await button(tenant, '投诉').tap()
+    await expect(tenant.locator('.case-target')).toContainText('社区帖子 #' + published.id)
+    await tenant.locator('.case-form textarea').fill('请核对帖子所在地是否准确。本条是隔离环境演示反馈。' + name)
+    const report = await submit(tenant, '/api/support-cases', () => button(tenant.locator('.case-form'), '提交投诉').tap())
     check(report.subjectType === 'POST' && report.subjectId === published.id &&
       report.reporterUserId === sessions.get(tenant).user.id, '真实帖子举报与本人身份匹配')
     evidence.caseId = report.id
+    await tenant.getByText('查看处理进度').tap()
+    await expect(tenant.locator('.case-receipts details[open]')).toContainText('请核对帖子所在地')
     await tenant.goto('/posts/' + published.id)
     await submit(tenant, path + '/comments/' + comment.id, () => button(tenant, '删除评论：' + commentText).tap(), 'DELETE')
     await submit(tenant, path + '/like', () => button(tenant, '取消点赞帖子').tap(), 'DELETE')
@@ -363,6 +373,47 @@ async function verifyNightBooking(promoted) {
     }
   }
 }
+async function verifyExpiry(deadline, initial) {
+  phase('保留真实截止时间，改约后等待未付关闭')
+  await propose(owner, time(7, '11:00'))
+  await decide(tenant, 'accept')
+  check(booking.paymentDeadline === deadline && booking.status === 'ACCEPTED', '改约确认后原付款时限不变')
+  await open(tenant)
+  await expect(button(tenant, '支付预约款')).toBeVisible()
+  await photo(tenant, 'before-timeout')
+  const target = Date.parse(deadline)
+  evidence.expiry = { booking: booking.id, deadline, observedBefore: new Date().toISOString(), realTime: true }
+  await writeFile(resolve(out, 'armed.json'), JSON.stringify(evidence.expiry, null, 2))
+  await signOut(tenant)
+  await signOut(owner)
+  await browser.close()
+  console.log('等待真实未付款截止时间', booking.id, deadline)
+  while (Date.now() < target + 3000) {
+    await new Promise(done => setTimeout(done, Math.min(2000, Math.max(0, target + 3000 - Date.now()))))
+  }
+  phase('两端重登验证真实超时关闭')
+  browser = await startBrowser()
+  owner = await newPage(1440)
+  tenant = await newPage(390)
+  await verifyEnvironment(owner.request)
+  await signIn(owner, 'demo_owner', demoPassword())
+  await signIn(tenant, name, tenantPassword)
+  await expect.poll(async () => (await read(tenant, bookingPath)).status, {timeout: 65000, intervals: [1000]}).toBe('EXPIRED')
+  record(await read(tenant, bookingPath))
+  evidence.expiry.observedAfter = new Date().toISOString()
+  check(booking.paymentStatus === 'NONE' && !booking.reschedule, '超时没有扣款和待改约')
+  await open(tenant)
+  await expect(detail().locator('.ob-state')).toHaveText('已到期')
+  await expect(button(tenant, '支付预约款')).toHaveCount(0)
+  await photo(tenant, 'after-timeout')
+  await expect.poll(() => wallet(owner, 'released'), {timeout: 15000}).toEqual(initial)
+  await open(owner)
+  await expect(owner.getByText('付款超时，预约已关闭')).toBeVisible()
+  await expect(owner.getByText('本次到场奖励预留已释放。')).toBeVisible()
+  await photo(owner, 'owner-timeout')
+  const lines = await read(tenant, '/api/me/transactions?origin=DEPOSIT')
+  check(lines.total === 0 && lines.netFen === 0, '超时后租客无付款记录，房东冻结已解除')
+}
 async function bookingJourney(initial) {
   phase('房源排序及月租范围')
   await tenant.goto('/find')
@@ -431,6 +482,7 @@ async function bookingJourney(initial) {
   await propose(tenant, time(6, '13:15'))
   await decide(owner, 'reject')
   check(deadline === booking.paymentDeadline, '付款截止时间保持不变')
+  if (expires) return verifyExpiry(deadline, initial)
   phase('模拟付款和生成到场码')
   await open(tenant)
   await button(tenant, '支付预约款').click()
@@ -447,6 +499,16 @@ async function bookingJourney(initial) {
   const confirmed = await read(owner, bookingPath)
   check(confirmed.paymentStatus === 'PAID' && confirmed.startsAt === booking.startsAt &&
     confirmed.depositFen === 5000 && !confirmed.reschedule, '跨角色读取已确认的新时间与原付款')
+  // Verify the previous code BEFORE requesting any replacement. Only record status and trace.
+  const expiredCode = await owner.request.post(api + bookingPath + '/verify', {
+    headers: { Authorization: 'Bearer ' + sessions.get(owner).accessToken },
+    data: { version: confirmed.version, code: oldCode.code },
+  })
+  evidence.oldCodeRejection = { status: expiredCode.status(), request: expiredCode.headers()['x-request-id'] }
+  check(expiredCode.status() === 409 && (await expiredCode.json()).message === '核验码不存在、已过期或不匹配',
+    '改约确认后且未生成替代码，原到场码即已失效')
+  const unchanged = await read(owner, bookingPath)
+  check(unchanged.version === confirmed.version && unchanged.status === 'PAID', '旧码未变更订单版本或触发到场')
   const newCode = await code()
   check(/^[\da-f]{32}$/.test(newCode.code) && newCode.code !== oldCode.code, '改约后可以获取新到场码')
   phase('取消并全额退款')
@@ -455,7 +517,14 @@ async function bookingJourney(initial) {
   await tenant.getByRole('textbox', { name: '取消原因' }).fill('演示预约已完成改期验证，申请取消并全额退款。')
   record(await submit(tenant, bookingPath + '/cancel', () => button(tenant, '确认取消预约').click()))
   check(booking.status === 'CANCELLED' && booking.paymentStatus === 'REFUNDED', '预约取消并全额退款')
-  const released = await wallet(owner, 'afterCancellation')
+  const submittedAt = Date.now()
+  // Cancellation commits a release command with the refund. The wallet acknowledges it independently.
+  evidence.initialReleaseRead = await wallet(owner, 'afterCancellation')
+  await expect.poll(() => wallet(owner, 'afterCancellation'), {
+    message: '房东预约预留按原号释放', timeout: 15000, intervals: [150,250,500,1000],
+  }).toEqual(initial)
+  evidence.releaseObservedMs = Date.now() - submittedAt
+  const released = evidence.wallets.afterCancellation
   check(released.availableFen === initial.availableFen && released.frozenFen === initial.frozenFen,
     '房东可用金额与已冻结金额还原')
   const deposits = await read(tenant, '/api/me/deposit-transactions?page=1&size=10')
@@ -464,8 +533,15 @@ async function bookingJourney(initial) {
     deposits.items.some(d => d.kind === 'PAY') && deposits.items.some(d => d.kind === 'REFUND'),
   '本人唯一一笔 5000 分付款与退款流水')
   await tenant.goto('/service?tab=deposits')
-  await expect(tenant.locator('main')).toContainText('模拟付款')
-  await expect(tenant.locator('main')).toContainText('全额退款')
+  await tenant.waitForURL(u => u.pathname === '/me/transactions' && u.searchParams.get('origin') === 'DEPOSIT')
+  await expect(tenant.locator('.statement-item')).toHaveCount(2)
+  await expect(tenant.locator('main')).toContainText('支付预约款')
+  await expect(tenant.locator('main')).toContainText('退回预约款')
+  const ledger = await read(tenant, '/api/me/transactions?origin=DEPOSIT&size=12')
+  evidence.entries = ledger.items.map(({bookingId, kind, amountFen, grossFen}) => ({bookingId, kind, amountFen, grossFen}))
+  check(ledger.total === 2 && ledger.incomeFen === 5000 && ledger.expenseFen === 5000 && ledger.netFen === 0 &&
+    ledger.items.every(d => d.bookingId === booking.id && d.grossFen === 5000 &&
+      d.amountFen === ({PAY: -5000, REFUND: 5000})[d.kind]), '统一流水付款、退款方向正确，净额归零')
   await photo(tenant, 'deposits')
   phase('从真实通知打开退款后的预约，返回原信并检查已读状态')
   const inboxPath = '/api/me/business-notices?page=1&size=10'
@@ -514,27 +590,28 @@ async function bookingJourney(initial) {
   phase('创建预约投诉，读取本人列表与详情')
   await open(tenant)
   await detail().locator('summary').click()
-  await link(tenant, '投诉预约').click()
+  await button(tenant, '投诉预约').click()
   const complaint = '请核对本次演示预约的改期及退款记录，当前无需额外退款。' + name
-  await tenant.locator('main textarea').fill(complaint)
+  await tenant.locator('.case-form textarea').fill(complaint)
   const ticket = await submit(tenant, '/api/support-cases', () => button(tenant, '提交投诉').click())
   check(ticket.subjectType === 'BOOKING' && ticket.subjectId === booking.id &&
     ticket.reporterUserId === booking.tenantUserId, '工单归属与预约一致')
   evidence.caseId = ticket.id
-  await expect(tenant.getByRole('region', { name: '我的记录' })).toContainText(complaint)
+  await tenant.getByText('查看处理进度').click()
+  await expect(tenant.locator('.case-receipts details[open]')).toContainText(complaint)
   await tenant.goto('/reports?id=' + ticket.id)
-  await expect(tenant.getByRole('region', { name: '我的记录' })).toContainText(complaint)
+  await expect(tenant.locator('.case-receipts details[open]')).toContainText(complaint)
   await photo(tenant, 'support')
 }
 console.log('真实用户端业务验收目录', out)
 try {
   phase('核实本机隔离服务与房东身份')
-  if (!settings.DEMO_PASSWORD) throw new Error('缺少本地演示配置')
-  await signIn(owner, 'demo_owner', settings.DEMO_PASSWORD)
+  await verifyEnvironment(owner.request)
+  await signIn(owner, 'demo_owner', demoPassword())
   check(sessions.get(owner).user.roles.includes('OWNER'), '房东角色已核验')
   const initial = await wallet(owner, 'before')
   phase('租客注册、登录')
-  await signIn(tenant, name, randomBytes(15).toString('hex') + 'Qa8!', true)
+  await signIn(tenant, name, tenantPassword, true)
 
   if (process.argv.includes("--community")) await communityJourney()
   else await bookingJourney(initial)
@@ -572,7 +649,7 @@ try {
   await browser.close()
   await writeFile(resolve(out, 'summary.json'), JSON.stringify(evidence, null, 2))
   console.log(evidence.checks.length, '项校验，', evidence.failures.length, '项接口或脚本错误')
-  console.log('USER_LIVE', process.argv.includes('--community') ? 'community' : 'booking',
+  console.log('USER_LIVE', process.argv.includes('--community') ? 'community' : expires ? 'expire' : 'booking',
     evidence.checks.length, 'issues', evidence.failures.length)
   if (!evidence.passed || evidence.failures.length) process.exitCode = 1
 }

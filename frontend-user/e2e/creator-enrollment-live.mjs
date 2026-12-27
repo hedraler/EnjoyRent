@@ -6,6 +6,9 @@ import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const target = 'http://127.0.0.1:' + Number(process.argv[2])
+const lab = target === 'http://127.0.0.1:24200' ? await (await import('./lab-live.mjs')).supervised('enrollment') : null
+const output = lab?.out ?? resolve('.local/it-browser')
+const mask = page => lab?.shield(page) ?? {animations:'disabled'}
 const design = resolve('docs/designs/enjoy-rent-creator-application-c-v2-preview.html')
 const model = JSON.parse(
   (await readFile(design, 'utf8')).match(
@@ -16,6 +19,7 @@ const servers = []
 let browser
 
 async function start(project) {
+  if (lab) return project === 'frontend-user' ? lab.base : lab.adminURL
   const server = await preview({
     root: resolve(project),
     configFile: false,
@@ -76,10 +80,11 @@ async function publishSamples(token) {
 try {
   const userBase = await start('frontend-user'),
     adminBase = await start('frontend-admin')
-  const { accessToken } = await api('/api/auth/login', 'POST', {
+  const { accessToken, refreshToken } = await api('/api/auth/login', 'POST', {
     username: process.env.CREATOR_IT_USER,
     password: process.env.CREATOR_IT_PASS,
   })
+  lab?.sessions.add(refreshToken)
   await api(
     '/api/profile',
     'PUT',
@@ -93,6 +98,8 @@ try {
   const size = { width: 1440, height: 960 }
   const page = await browser.newPage({ viewport: size }),
     staff = await browser.newPage({ viewport: size })
+  lab?.observe(page)
+  lab?.observe(staff)
   staff.on('dialog', (prompt) => (prompt.type() === 'confirm' ? prompt.accept() : prompt.dismiss()))
   const prototype = await browser.newPage({ viewport: size })
   const pageErrors = []
@@ -129,9 +136,9 @@ try {
     await page.evaluate(() => document.fonts.ready)
     await page.screenshot({
       path: resolve(
-        '.local/it-browser/creator-application-' + state + '-' + width + '.png',
+        output, 'creator-application-' + state + '-' + width + '.png',
       ),
-      animations: 'disabled',
+      ...mask(page),
     })
   }
   async function checkBounds(locator) {
@@ -199,12 +206,13 @@ try {
   await login(staff, process.env.CREATOR_IT_ADMIN, process.env.CREATOR_IT_ADMIN_PASS, '登录管理端')
   await expect(staff.getByRole('heading', { name: '业务概览', exact: true })).toBeVisible()
   await expect(staff.getByRole('heading', { name: '待办事项', exact: true })).toBeVisible()
-  await staff.screenshot({ path: resolve('.local/it-browser/admin-overview.png'), animations: 'disabled' })
+  await staff.screenshot({ path: resolve(output,'admin-overview.png'), ...mask(staff) })
   await staff.getByRole('link', { name: '身份与房源审核', exact: true }).click()
   await expect(staff).toHaveURL(adminBase + '/admin')
   await staff.getByRole('button', { name: '创作者申请', exact: true }).click()
   await expect(staff.getByRole('heading', { name: selected.title, exact: true })).toBeVisible()
-  await staff.screenshot({ path: resolve('.local/it-browser/admin-creator-review.png'), animations: 'disabled' })
+  await staff.screenshot({ path: resolve(output,'admin-creator-review.png'), ...mask(staff) })
+  if (lab) await expect(staff.locator('.review-detail .row-between .hint')).toContainText(process.env.CREATOR_IT_USER)
   await staff.getByLabel('审核说明').fill('请把本人现场观察写得更具体。')
   await staff.getByRole('button', { name: '退回修改' }).click()
   await expect(staff.getByText('当前状态下没有创作者申请')).toBeVisible()
@@ -223,6 +231,7 @@ try {
   await staff.reload()
   await staff.getByRole('button', { name: '创作者申请', exact: true }).click()
   await expect(staff.locator('.review-materials')).toContainText('检查照明')
+  if (lab) await expect(staff.locator('.review-detail .row-between .hint')).toContainText(process.env.CREATOR_IT_USER)
   await staff.getByRole('button', { name: '通过创作者申请' }).click()
   await expect(staff.getByText('当前状态下没有创作者申请')).toBeVisible()
   await page.goto(userBase + '/creator-application')
@@ -234,5 +243,6 @@ try {
   console.log('CREATOR_LIVE_EDGE write_select_cancel_reject_resubmit_approve=passed adminOverview=true screenshots=8')
 } finally {
   if (browser) await browser.close()
+  await lab?.finish()
   for (const server of servers.reverse()) await server.close()
 }

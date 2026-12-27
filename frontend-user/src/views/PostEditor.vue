@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../post-compose.css'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { hasRole, post, request, user } from '../api'
@@ -8,6 +9,7 @@ import type { PropertySummary } from '../creator-management'
 import FileUploader from '../components/FileUploader.vue'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import PostCard from '../components/PostCard.vue'
+import UnsavedChanges from '../components/UnsavedChanges.vue'
 import RegionPicker from '../components/RegionPicker.vue'
 import { currentRegion, type Region } from '../location'
 const props = withDefaults(defineProps<{ promotionOnly?: boolean }>(), { promotionOnly: false })
@@ -56,6 +58,9 @@ const router = useRouter(),
   uploading = ref(false),
   error = ref('')
 const photoLimit = 9
+const published = ref(false)
+const dirty = computed(() => !published.value && !!(title.value || body.value || photos.value.length ||
+  uploading.value || cooperationId.value || region.value.province || region.value.city || region.value.district))
 const titleLimit = 100
 const bodyLimit = 5000
 const isCreator = computed(() => hasRole('CREATOR'))
@@ -146,6 +151,7 @@ async function publish() {
       cooperationId: hasRole('CREATOR') ? cooperationId.value : null,
       ...(isPromotion.value ? { province: '', city: '', district: '' } : region.value),
     })
+    published.value = true
     if (active) await router.push(`/posts/${result.id}`)
   } catch (e) {
     error.value = (e as Error).message
@@ -156,6 +162,7 @@ async function publish() {
 </script>
 <template>
   <section class="compose-page">
+    <UnsavedChanges :dirty="dirty" :saving="busy" />
     <header class="compose-header">
       <div>
         <h1>{{ promotionOnly ? '发布推广帖' : '发布帖子' }}</h1>

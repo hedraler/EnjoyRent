@@ -4,7 +4,8 @@ import { preview } from 'vite'
 import { resolve } from 'node:path'
 
 const [target, port, ownerId] = process.argv.slice(2)
-const server = await preview({
+const lab = target === 'http://127.0.0.1:24200' ? await (await import('./lab-live.mjs')).supervised('profile') : null
+const server = lab ? null : await preview({
   root: resolve('frontend-user'),
   configFile: false,
   logLevel: 'error',
@@ -15,7 +16,9 @@ const server = await preview({
     proxy: { '/api': target, '/ws': { target, ws: true } },
   },
 })
-const base = 'http://127.0.0.1:' + server.httpServer.address().port
+const base = lab?.base ?? 'http://127.0.0.1:' + server.httpServer.address().port
+const output = lab?.out ?? resolve('.local/it-browser')
+const masks = p => lab?.shield(p) ?? { animations: 'disabled' }
 const name = '晴窗小记',
   bio = '在城里租了一间有阳光的小屋。\n记录窗边的四季，也分享实用的租住心得。'
 const email = 'window@example.test',
@@ -26,7 +29,7 @@ const pageOptions = {
   timezoneId: 'Asia/Shanghai',
   colorScheme: 'light',
 }
-async function login(page, username = 'profile_window') {
+async function login(page, username = process.env.PROFILE_USERNAME || 'profile_window') {
   await page.goto(base + '/login?redirect=/me/profile')
   await page.getByLabel('用户名', { exact: true }).fill(username)
   await page.getByLabel('密码', { exact: true }).fill(process.env.PROFILE_TEST_PASSWORD)
@@ -54,6 +57,7 @@ try {
     channel: process.platform === 'win32' ? 'msedge' : undefined,
   })
   const page = await browser.newPage(pageOptions)
+  lab?.observe(page)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await login(page)
@@ -77,7 +81,7 @@ try {
   await expect(button(page, '保存修改')).toBeEnabled()
   await layout(page, 1440)
   await page.locator('#profile-title').click()
-  await page.screenshot({ path: resolve('.local/it-browser/personal-profile-implemented.png'), animations: 'disabled' })
+  await page.screenshot({ path: resolve(output, 'personal-profile-implemented.png'), ...masks(page) })
   await button(page, '查看访客视角').click()
   const dialog = page.getByRole('dialog', { name: '访客视角' })
   await expect(dialog).toContainText(name)
@@ -91,7 +95,7 @@ try {
   await expect(button(page, '查看访客视角')).toBeFocused()
   await page.setViewportSize({ width: 1280, height: 900 })
   await layout(page, 1280)
-  await page.screenshot({ path: resolve('.local/it-browser/personal-profile-1280.png'), animations: 'disabled' })
+  await page.screenshot({ path: resolve(output, 'personal-profile-1280.png'), ...masks(page) })
   await button(page, '保存修改').click()
   await expect(page.locator('.pe-state')).toHaveText('个人资料已保存')
   await expect(image).toHaveAttribute('src', /^\/api\/files\/\d+\/content$/)
@@ -114,6 +118,7 @@ try {
   await login(page)
   await readBack()
   const publicPage = await browser.newPage(pageOptions)
+  lab?.observe(publicPage)
   publicPage.on('pageerror', (e) => errors.push(e.message))
   await publicPage.goto(base + '/users/' + ownerId)
   const header = publicPage.locator('.user-home-header')
@@ -127,18 +132,27 @@ try {
   await expect(publicPage.locator('.profile-post-byline .public-avatar img')).toHaveAttribute('src', savedSrc)
   await expect(publicPage.locator('body')).not.toContainText(email)
   await expect(publicPage.locator('body')).not.toContainText(contact)
-  await publicPage.screenshot({ path: resolve('.local/it-browser/personal-profile-visitor.png'), animations: 'disabled' })
-  await login(publicPage, 'profile_guest')
+  await publicPage.screenshot({ path: resolve(output, 'personal-profile-visitor.png'), ...masks(publicPage) })
+  await login(publicPage, process.env.PROFILE_GUEST || 'profile_guest')
   const guestCard = publicPage.getByRole('region', { name: '公开资料预览' })
   await expect(guestCard.locator('.card-avatar [role="img"]')).toHaveText('p')
   await expect(guestCard).toContainText('加入未满 1 年')
   await expect(publicPage.getByLabel('邮箱', { exact: true })).toHaveValue('')
   await expect(publicPage.getByLabel('联系方式', { exact: true })).toHaveValue('')
+  if (lab) {
+    for (const tab of [page, publicPage]) {
+      await tab.goto(base + '/me')
+      await button(tab, '更多').click()
+      await button(tab, '退出登录').click()
+      await expect(tab).toHaveURL(base + '/')
+    }
+  }
   expect(errors).toEqual([])
   console.log(
     'PROFILE_BROWSER_OK preview/visitor-dialog/upload/save/reload/logout/login/anonymous-home old-avatar-fallback under-one-year two desktop widths',
   )
 } finally {
   await browser?.close()
-  await new Promise((done) => server.httpServer.close(done))
+  await lab?.finish()
+  if (server) await new Promise((done) => server.httpServer.close(done))
 }

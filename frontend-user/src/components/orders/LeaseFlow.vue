@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import type { LeaseContract, RentBill } from '../../contracts'
 import { user } from '../../api'
 import { localTime } from '../../types'
-import type { Ticket } from '../../coupons'
+import type { Picker } from '../../use-bill-coupons'
 import BillCouponChoice from '../BillCouponChoice.vue'
 import OutlineIcon from '../OutlineIcon.vue'
 import OwnerHomePhoto from '../OwnerHomePhoto.vue'
@@ -28,14 +28,12 @@ const props = defineProps<{
   canPay: boolean
   paymentNote: string
   busy: boolean
-  options: Ticket[]
-  couponId: number
+  picker: Picker
   discount: number
-  needsOptions: boolean
   couponsBusy: boolean
   couponError: string
 }>()
-defineEmits<{ back: []; sign: []; pay: []; choose:[id:number]; reloadCoupons:[] }>()
+defineEmits<{ back: []; sign: []; pay: [] }>()
 const consent = ref(false)
 watch(
   () => [props.contract.id, props.contract.bodySha256, props.mode],
@@ -154,8 +152,8 @@ const bodyLines = computed(() => props.contract.bodyText.split(/\r?\n/))
           <div class="ol-row">
             <span>预约款抵扣</span><strong>{{ credit ? '−' : '' }}{{ amount(credit) }}</strong>
           </div>
-          <BillCouponChoice v-if="needsOptions" :options="options" :coupon-id="couponId" :loading="couponsBusy" :busy="busy"
-            :error="couponError" @choose="$emit('choose',$event)" @reload="$emit('reloadCoupons')" />
+          <BillCouponChoice :picker="picker" :busy="busy" />
+          <div v-if="bill.status==='PAID' && bill.couponId" class="ol-row"><span>已用优惠券</span><strong>#{{ bill.couponId }}</strong></div>
           <div v-if="bill.periodNo===1" class="ol-row"><span>优惠券抵扣</span><strong>{{ discount ? '−' : '' }}{{ amount(discount) }}</strong></div>
           <div class="ol-bill-total">
             <b>{{ bill.status === 'PAID' ? '本期实付' : '本次模拟支付' }}</b

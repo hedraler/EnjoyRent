@@ -396,3 +396,37 @@
   margin-top: 8px;
   font-size: 13px;
 }
+
+@media (max-width: 1190px) {
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-header { grid-template-columns: 130px minmax(0, 1fr); gap: 32px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-avatar { width: 130px; height: 130px; font-size: 48px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-actions { flex-basis: 180px; }
+}
+
+@media (max-width: 900px) {
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-page { padding: 24px 16px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-header { grid-template-columns: 86px minmax(0, 1fr); gap: 18px; margin-bottom: 32px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-avatar { width: 86px; height: 86px; font-size: 30px; }
+  .user-home-page .user-home-title-row { flex-wrap: wrap; gap: 8px; }
+  .user-home-header .user-home-title-row h1 { font-size: 22px; }
+  .user-home-header .home-display { flex: 1 1 175px; }
+  .user-home-header .user-home-actions { flex: 0 0 auto; min-height: 38px; }
+  .user-home-header .user-home-actions.is-self { display: none; }
+  .user-home-header .user-home-actions :is(.follow-button, .user-home-follow) { min-height: 36px; min-width: 76px; padding: 6px 16px; font-size: 14px; }
+  .user-home-header .user-home-bio { margin: 12px 0; font-size: 15px; }
+  .user-home-header .user-home-stats { gap: 12px; font-size: 14px; }
+}
+
+@media (max-width: 720px) {
+  .user-home-header .user-home-other-actions { justify-content: flex-start; gap: 8px; }
+  .user-home-page .user-home-account { row-gap: 4px; overflow-wrap: anywhere; }
+  .user-home-page .user-home-actions .follow-error { right: auto; left: 0; width: min(230px, calc(100vw - 118px)); }
+}
+@media (max-width: 560px) {
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-header { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-avatar { width: 64px; height: 64px; font-size: 24px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-title-row { align-items: flex-start; flex-direction: column; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .home-display { flex: none; max-width: 100%; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-info :is(.user-home-stats, .user-home-bio) { margin-left: -78px; }
+  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-info .user-home-bio { margin-top: 20px; }
+}

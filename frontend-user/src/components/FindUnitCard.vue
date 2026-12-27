@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { post as record, user } from '../api'
+import { recordClick } from '../promotion-clicks'
 import { unitPath } from '../unit-details'
 import { hasViewed } from '../browsing'
 import type { Post } from '../journey'
@@ -9,11 +9,36 @@ import { money, rentalModeName } from '../types'
 import OutlineIcon from './OutlineIcon.vue'
 import UserAvatar from './UserAvatar.vue'
 
-const props = defineProps<{ post: Post }>()
+const props = defineProps<{ post: Post; loadImmediately: boolean }>()
 const emit = defineEmits<{ open: [id: number] }>()
 const author = computed(() => props.post.authorUsername?.trim() || '未命名用户')
 const cover = computed(() => props.post.photoFileIds[0])
+// 原生 lazy 在手机上可能提前数屏下载。首批直接给出图片，其余接近滚动区再交给浏览器选图。
+const photo = ref<HTMLElement | null>(null)
+const loadCover = ref(props.loadImmediately || typeof IntersectionObserver !== 'function')
+let observer: IntersectionObserver | undefined
+onMounted(() => {
+  if (loadCover.value || !photo.value) return
+  observer = new IntersectionObserver((entries) => {
+    if (!entries.some(entry => entry.isIntersecting)) return
+    loadCover.value = true
+    observer?.disconnect()
+    observer = undefined
+  }, { root: photo.value.closest('.find-page'), rootMargin: '288px 0px' })
+  observer.observe(photo.value)
+})
 const failedCover = ref<number>()
+const originalOnly = ref<number>()
+const coverSet = computed(() => {
+  const id = cover.value
+  if (!id || originalOnly.value === id) return undefined
+  return [384, 512, 768, 1024].map(w => '/api/files/' + id + '/content?width=' + w + ' ' + w + 'w').join(', ')
+})
+function coverError(event: Event) {
+  const image = event.currentTarget as HTMLImageElement
+  if (image.currentSrc.includes('?width=') && originalOnly.value !== cover.value) originalOnly.value = cover.value
+  else failedCover.value = cover.value
+}
 const mode = computed(() => rentalModeName[props.post.rentalMode || ''])
 const postRead = computed(() => props.post.postViewed || hasViewed('posts', props.post.id))
 const homeRead = computed(() => props.post.propertyViewed || hasViewed('properties', props.post.propertyId))
@@ -21,7 +46,10 @@ const router = useRouter()
 const href = computed(() => props.post.propertyId && props.post.unitId ? unitPath(props.post.propertyId, props.post.unitId) : null)
 const opening = ref(false), openError = ref('')
 let active = true
-onBeforeUnmount(() => { active = false })
+onBeforeUnmount(() => {
+  active = false
+  observer?.disconnect()
+})
 async function visit(event: MouseEvent) {
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !href.value) return
   event.preventDefault()
@@ -29,7 +57,7 @@ async function visit(event: MouseEvent) {
   opening.value = true
   openError.value = ''
   try {
-    if (user.value) await record(`/api/posts/${props.post.id}/touch`, {})
+    if (props.post.unitId) recordClick(props.post.id, props.post.unitId)
     if (active) await router.push(href.value)
   } catch (e) {
     openError.value = (e as Error).message
@@ -39,15 +67,19 @@ async function visit(event: MouseEvent) {
 
 <template>
   <article class="find-unit" :class="{ 'find-unit-read': postRead }">
-    <div class="find-unit-photo">
+    <div ref="photo" class="find-unit-photo">
       <img
-        v-if="cover && cover !== failedCover"
+        v-if="loadCover && cover && cover !== failedCover"
+        :key="cover"
+        sizes="auto, (max-width: 720px) calc(100vw - 28px), (max-width: 1023px) calc(50vw - 28px), (max-width: 1340px) 28vw, 445px"
+        :srcset="coverSet"
         :src="`/api/files/${cover}/content`"
         alt=""
         loading="lazy"
-        @error="failedCover = cover"
+        decoding="async"
+        @error="coverError"
       />
-      <span v-else class="find-photo-empty">图片暂不可用</span>
+      <span v-else-if="!cover || cover === failedCover" class="find-photo-empty">图片暂不可用</span>
       <span v-if="mode" class="find-unit-mode">{{ mode }}</span>
       <span v-if="homeRead" class="find-unit-visited">浏览过此房</span>
     </div>

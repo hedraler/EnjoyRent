@@ -6,7 +6,8 @@ const png = Buffer.from(
   'base64',
 )
 const time = '2026-11-24T08:00:00Z'
-const photo = '../.local/home-a-photo.jpg'
+// srcset 会按选中的像素密度修正 naturalWidth，1 像素占位图在手机上可能被取整为 0。
+const photo = readFileSync('../infra/scripts/database/images/living.jpg')
 const ordinary = {
   id: 50,
   authorUserId: 42,
@@ -44,11 +45,11 @@ const promos = Array.from({ length: 13 }, (_, index) => ({
 const viewer = { id: 42, username: '小林同学', roles: ['TENANT', 'CREATOR'] }
 const tokens = (id: number) => ({
   accessToken: `access-${id}`,
-  refreshToken: `refresh-${id}`,
+  refreshToken: `10000000-0000-4000-8000-${String(id).padStart(12, '0')}.${'r'.repeat(43)}`,
   user: { ...viewer, id },
 })
 
-async function fixture(page: Page, { login = false, location = false } = {}) {
+async function fixture(page: Page, { login = false, location = false, distinctCovers = false } = {}) {
   await mockConversationSocket(page, viewer.id)
   const queries: URL[] = [],
     writes: { path: string; body: any; method: string }[] = []
@@ -79,10 +80,11 @@ async function fixture(page: Page, { login = false, location = false } = {}) {
       })
     if (path.includes('/files/') && path.endsWith('/content'))
       return route.fulfill({
-        contentType: existsSync(photo) ? 'image/jpeg' : 'image/png',
-        body: existsSync(photo) ? readFileSync(photo) : png,
+        contentType: 'image/jpeg',
+        body: photo,
       })
     if (path === '/api/files') return send({ id: 55 })
+    if (path.endsWith('/touch')) return send({ recorded: true })
     if (path === '/api/me') return send({ ...viewer, id: account.includes('99') ? 99 : 42 })
     if (path === '/api/me/unread-counts') return send({ notifications: 0, messages: 0 })
     if (path === '/api/discovery/location/status') return send({ enabled: location })
@@ -119,6 +121,7 @@ async function fixture(page: Page, { login = false, location = false } = {}) {
           ? []
           : promos.slice((number - 1) * 12, number * 12).map((p) => ({
               ...p,
+              photoFileIds: distinctCovers ? [100 + p.id] : p.photoFileIds,
               postViewed: postReads.get(account)?.has(p.id) ?? false,
               propertyViewed: homeReads.get(account)?.has(p.propertyId) ?? false,
             }))
@@ -172,6 +175,100 @@ const cityPicker = (page: Page) => page.getByRole('button', { name: '选择省�
 async function ready(page: Page) {
   await expect(page.locator('article.find-unit')).toHaveCount(12)
 }
+
+test.describe('找房封面按滚动位置加载', () => {
+  test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1 })
+
+  test('首屏只预取附近封面，完整滚动后每张只下载一次且卡片不跳动', async ({ page }) => {
+    const { queries } = await fixture(page, { distinctCovers: true })
+    const images = () => queries.filter(query => /^\/api\/files\/1\d\d\/content$/.test(query.pathname))
+    await page.goto('/find')
+    await ready(page)
+    const photos = page.locator('.find-unit-photo')
+    const loaded = (index: number) => expect.poll(() =>
+      photos.nth(index).evaluate(box => {
+        const img = box.querySelector('img')
+        return !!img && img.complete && img.naturalWidth > 1 && img.naturalHeight > 1
+      }),
+    ).toBe(true)
+    await loaded(0)
+    await loaded(1)
+    await page.waitForLoadState('networkidle')
+    const start = images()
+    expect(start.length).toBeGreaterThanOrEqual(2)
+    expect(start.length).toBeLessThanOrEqual(3)
+    expect(start.some(url => url.pathname === '/api/files/112/content')).toBe(false)
+    await expect(photos.last()).not.toContainText('图片暂不可用')
+    const geometry = () => photos.evaluateAll(nodes =>
+      nodes.map(node => [node.clientWidth, node.clientHeight, (node as HTMLElement).offsetTop]))
+    const initial = await geometry()
+    expect(initial.every(([w, h]) => w > 340 && h > 200)).toBe(true)
+    // 直接跳到末尾，随后反向滚动，不能只加载从头顺序经过的图片。
+    for (let i = 11; i >= 0; i--) {
+      await photos.nth(i).scrollIntoViewIfNeeded()
+      await loaded(i)
+    }
+    expect(await geometry()).toEqual(initial)
+    expect(images().map(u => u.pathname).sort()).toEqual(
+      Array.from({ length: 12 }, (_, i) => '/api/files/' + (101 + i) + '/content'),
+    )
+    expect(images().every(u => u.search === '?width=384')).toBe(true)
+  })
+
+  test('缺少 IntersectionObserver 时仍由浏览器原生延迟加载', async ({ page }) => {
+    await page.addInitScript(() => Object.defineProperty(window, 'IntersectionObserver', { value: undefined }))
+    await fixture(page, { distinctCovers: true })
+    await page.goto('/find')
+    await ready(page)
+    const photos = page.locator('.find-unit-photo img[loading="lazy"]')
+    await expect(photos).toHaveCount(12)
+    await photos.last().scrollIntoViewIfNeeded()
+    await expect.poll(() => photos.last().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(1)
+  })
+})
+
+for (const density of [1, 2]) {
+  test.describe('找房手机图片像素比 ' + density, () => {
+    test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: density })
+    test('按实际展示宽度选择封面，详情仍用原图', async ({ page }) => {
+      await fixture(page)
+      const loads: string[] = []
+      page.on('request', request => {
+        const url = new URL(request.url())
+        if (url.pathname === '/api/files/11/content') loads.push(url.search)
+      })
+      await page.goto('/find')
+      await ready(page)
+      const cover = unitCard(page).locator('.find-unit-photo img')
+      const expected = density === 1 ? '?width=384' : '?width=768'
+      await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.currentSrc)).toContain(expected)
+      await expect.poll(() => cover.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+      expect([...new Set(loads)]).toEqual([expected])
+      const size = await cover.boundingBox()
+      expect(size?.width).toBeGreaterThan(340)
+      expect(size?.width).toBeLessThan(384)
+      await unitCard(page).locator('.find-unit-open').click()
+      await expect(page.locator('.unit-photo-open img')).toHaveAttribute('src', '/api/files/11/content')
+      await expect.poll(() => loads).toContain('')
+    })
+  })
+}
+
+test('缩略图读取失败只回退一次原图，原图不可用则给出占位', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await fixture(page)
+  const attempts: string[] = []
+  await page.route('**/api/files/11/content*', route => {
+    attempts.push(new URL(route.request().url()).search)
+    return route.fulfill({ status: 503, body: 'unavailable' })
+  })
+  await page.goto('/find')
+  await ready(page)
+  await expect(unitCard(page).getByText('图片暂不可用')).toBeVisible()
+  expect(attempts[0]).toBe('?width=384')
+  expect(attempts).toContain('')
+  expect(attempts.length).toBeLessThanOrEqual(24)
+})
 async function revisitFind(page: Page) {
   await page.getByRole('link', { name: '首页', exact: true }).click()
   await expect(page).toHaveURL('/')
@@ -188,6 +285,244 @@ function lastFindQuery(api: Awaited<ReturnType<typeof fixture>>) {
   const query = api.queries.filter((url) => url.pathname === '/api/discovery/posts').at(-1)
   return Object.fromEntries(query?.searchParams ?? [])
 }
+
+for (const kind of ['找房', '帖子搜索'] as const) {
+  test(kind + '按核验后的下一页翻页，未知总数时只显示本页数量', async ({ page }) => {
+    await fixture(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const find = kind === '找房'
+    const calls: number[] = []
+    await page.route(find ? '**/api/discovery/posts?**' : '**/api/posts?**', route => {
+      const query = new URL(route.request().url()).searchParams
+      if (!find && !query.get('q')) {
+        expect(query.has('exactTotal')).toBe(false)
+        return route.fallback()
+      }
+      expect(query.get('exactTotal')).toBe('false')
+      if (!find) expect(query.get('q')).toBe('阳光')
+      const number = Number(query.get('page'))
+      calls.push(number)
+      const data = {
+        items: promos.slice(12 * (number - 1), 12 * number), page: number, size: 12,
+        hasNext: number === 1, ...(number === 1 ? {} : { total: 13 }),
+      }
+      return route.fulfill({ json: { code: 0, data } })
+    })
+    await page.goto(find ? '/find' : '/')
+    if (!find) {
+      const input = page.getByRole('searchbox', { name: '帖子关键词' })
+      await input.fill('阳光')
+      await input.press('Enter')
+    }
+    const count = page.locator(find ? '.find-count' : '.browse-count')
+    await expect(count).toHaveText(find ? '本页 12 篇推广帖' : '本页 12 篇分享')
+    await expect(page.locator('.pagination span')).toHaveText('第 1 页')
+    await page.locator('.pagination').getByText('下一页').click()
+    await expect(count).toHaveText(find ? '共 13 篇推广帖' : '共 13 篇分享')
+    await expect(page.locator('.pagination').getByText('下一页')).toBeDisabled()
+    await page.locator('.pagination').getByText('上一页').click()
+    await expect(count).toContainText('本页 12')
+    expect(calls).toEqual([1, 2, 1])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  })
+}
+
+test('过期找房页码可带原筛选返回首页，越界参数不会打到服务端', async ({ page }) => {
+  const api = await fixture(page)
+  await page.goto('/find?rentalMode=ROOM&page=3')
+  await page.getByRole('button', { name: '返回第一页' }).click()
+  await ready(page)
+  expect(lastFindQuery(api)).toMatchObject({ page: '1', rentalMode: 'ROOM' })
+  await expect(page).toHaveURL('/find?rentalMode=ROOM')
+  await page.goto('/find?page=10001')
+  await ready(page)
+  expect(lastFindQuery(api).page).toBe('1')
+})
+
+for (const [query, issue] of [
+  ['minRent=1200&maxRent=oops', '最高月租'],
+  ['minRent=1000001', '最低月租'],
+  ['minRent=3000&maxRent=1500', '最低月租不能大于最高月租'],
+  ['maxRent=1500&maxRent=1800', '月租参数重复'],
+]) {
+  test('异常分享链接可以单独清除月租并保留其余条件 · ' + query, async ({ page }) => {
+    const api = await fixture(page)
+    const searches = () => api.queries.filter(url => url.pathname === '/api/discovery/posts')
+    await page.goto('/find?city=杭州市&rentalMode=ROOM&sort=rentAsc&page=2&' + query)
+    await expect(page.getByRole('alert')).toContainText(issue, { timeout: 2000 })
+    await expect(page.getByRole('button', { name: '选择月租范围' })).not.toHaveText(/NaN|∞/)
+    await expect(page.getByRole('button', { name: '重新加载' })).toHaveCount(0)
+    expect(searches()).toHaveLength(0)
+    await page.getByLabel('房源排序').selectOption('rentDesc')
+    await expect(page).toHaveURL(/sort=rentDesc/)
+    await expect(page.getByRole('alert')).toContainText(issue)
+    expect(searches()).toHaveLength(0)
+    await page.getByRole('button', { name: '清除月租条件' }).click()
+    await ready(page)
+    expect(searches()).toHaveLength(1)
+    expect(lastFindQuery(api)).toMatchObject({ page: '1', rentalMode: 'ROOM', sort: 'rentDesc', city: '杭州市' })
+    expect(lastFindQuery(api).minRentFen).toBeUndefined()
+    expect(lastFindQuery(api).maxRentFen).toBeUndefined()
+    expect(Object.fromEntries(new URL(page.url()).searchParams)).toEqual({
+      city: '杭州市', rentalMode: 'ROOM', sort: 'rentDesc',
+    })
+  })
+}
+
+test('无效上限可在弹窗内重填，保留下限和精确到分的值', async ({ page }) => {
+  const api = await fixture(page)
+  await page.goto('/find?minRent=1200.05&maxRent=oops')
+  const rent = page.getByRole('button', { name: '选择月租范围' })
+  await expect(rent).toContainText('需修改', { timeout: 2000 })
+  await rent.click()
+  await expect(page.getByLabel('最低月租（元）', { exact: true })).toHaveValue('1200.05')
+  const upper = page.getByLabel('最高月租（元）', { exact: true })
+  await expect(upper).toHaveValue('')
+  await upper.fill('2e3')
+  await page.getByRole('button', { name: '应用筛选' }).click()
+  await expect(page.locator('.find-rent-menu [role="alert"]')).toContainText('最高月租')
+  expect(api.queries.filter(url => url.pathname === '/api/discovery/posts')).toHaveLength(0)
+  await upper.fill('1500.01')
+  await page.getByRole('button', { name: '应用筛选' }).click()
+  await ready(page)
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  expect(lastFindQuery(api)).toMatchObject({ minRentFen: '120005', maxRentFen: '150001' })
+})
+
+test('再次从侧栏进入找房时，沿用的地区也能随链接复制，只查询一次', async ({ page, context }) => {
+  const api = await fixture(page)
+  await page.goto('/find?city=杭州市&district=西湖区')
+  await ready(page)
+  await revisitFind(page)
+  await ready(page)
+  expect(new URL(page.url()).searchParams.get('city')).toBe('杭州市')
+  expect(new URL(page.url()).searchParams.get('district')).toBe('西湖区')
+  expect(api.queries.filter(url => url.pathname === '/api/discovery/posts')).toHaveLength(2)
+  const tab = await context.newPage()
+  const copy = await fixture(tab, { location: true })
+  await tab.goto(page.url())
+  await ready(tab)
+  expect(lastFindQuery(copy)).toMatchObject({ city: '杭州市', district: '西湖区' })
+  expect(locationCalls(copy)).toEqual({ checks: 0, lookups: 0 })
+  await tab.close()
+})
+
+test('普通入口的筛选和页码可以刷新、复制和从详情返回，草稿不会写进链接', async ({ page, context }) => {
+  const api = await fixture(page)
+  await page.goto('/find')
+  await ready(page)
+  await page.getByLabel('租赁方式', { exact: true }).selectOption('ROOM')
+  await page.getByRole('button', { name: '选择月租范围' }).click()
+  await page.getByLabel('最高月租（元）', { exact: true }).fill('1500')
+  expect(new URL(page.url()).searchParams.has('maxRent')).toBe(false)
+  await page.getByRole('button', { name: '应用筛选' }).click()
+  await page.getByLabel('房源排序').selectOption('rentAsc')
+  await ready(page)
+  const link = page.url()
+  expect(Object.fromEntries(new URL(link).searchParams)).toEqual({
+    rentalMode: 'ROOM', maxRent: '1500', sort: 'rentAsc',
+  })
+  await page.reload()
+  await ready(page)
+  expect(lastFindQuery(api)).toMatchObject({ rentalMode: 'ROOM', maxRentFen: '150000', sort: 'rentAsc' })
+  await expect(page).toHaveTitle(/找房/)
+  await unitCard(page).locator('.find-unit-open').click()
+  await expect(page).toHaveTitle(/房源详情/)
+  await page.getByRole('navigation', { name: '面包屑' }).getByRole('link', { name: '找房' }).click()
+  await expect(page).toHaveURL(link)
+  await page.getByRole('button', { name: '下一页', exact: true }).click()
+  await expect(page.locator('article.find-unit')).toHaveCount(1)
+  expect(new URL(page.url()).searchParams.get('page')).toBe('2')
+  const tab = await context.newPage()
+  const copy = await fixture(tab, { location: true })
+  await tab.goto(page.url())
+  await expect(tab.locator('article.find-unit')).toHaveCount(1)
+  expect(lastFindQuery(copy)).toMatchObject({ page: '2', maxRentFen: '150000', rentalMode: 'ROOM' })
+  expect(locationCalls(copy)).toEqual({ checks: 0, lookups: 0 })
+  await tab.close()
+  await page.getByRole('button', { name: '重置', exact: true }).click()
+  await ready(page)
+  await expect(page).toHaveURL('/find')
+  expect(lastFindQuery(api).maxRentFen).toBeUndefined()
+})
+
+test('定位服务明确关闭后只提供重新检测，恢复配置后可再次定位', async ({ page }) => {
+  const api = await fixture(page)
+  await page.goto('/find')
+  await expect(page.getByText('自动定位尚未配置，请手动选择省市区。')).toBeVisible()
+  await expect(page.getByRole('button', { name: '使用当前位置' })).toHaveCount(0)
+  await page.getByLabel('租赁方式', { exact: true }).selectOption('ROOM')
+  await ready(page)
+  expect(locationCalls(api)).toEqual({ checks: 1, lookups: 0 })
+  await page.route('**/api/discovery/location/status', route =>
+    route.fulfill({ json: { code: 0, data: { enabled: true } } }))
+  await page.getByRole('button', { name: '重新检测定位' }).click()
+  await expect(page.getByRole('button', { name: '使用当前位置' })).toBeEnabled()
+  expect(locationCalls(api).lookups).toBe(0)
+})
+
+test('历史同步挂起不会推迟房东优惠券请求', async ({ page }) => {
+  await fixture(page, { login: true })
+  let resume!: () => void
+  const paused = new Promise<void>(resolve => { resume = resolve })
+  await page.route('**/api/properties/7/view', async route => {
+    await paused
+    await route.fulfill({ status: 503, json: { code: 503 } })
+  })
+  const history = page.waitForRequest('**/api/properties/7/view')
+  const coupons = page.waitForRequest('**/api/properties/7/coupons', { timeout: 5000 })
+  try {
+    await page.goto('/homes/7?unitId=71')
+    await Promise.all([history, coupons])
+    await expect(page.getByRole('heading', { name: '南向两居' })).toBeVisible()
+  } finally { resume() }
+})
+
+test('推广来源挂起与失败时仍能读详情，刷新后用同一个点击号重试再预约', async ({ page }) => {
+  await fixture(page, { login: true })
+  const ids: string[] = []
+  let release!: () => void
+  const wait = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/posts/1/touch', async route => {
+    ids.push(route.request().postDataJSON().clickId)
+    if (ids.length > 1) return route.fulfill({ json: { code: 0, data: { recorded: true } } })
+    await wait
+    return route.fulfill({ status: 503, json: { code: 503, message: '模拟来源暂时不可用' } })
+  })
+  try {
+    await page.goto('/find')
+    await ready(page)
+    await unitCard(page).locator('.find-unit-open').click()
+    await expect(page.getByRole('heading', { level: 1, name: '南向两居', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '正在确认预约来源…' })).toBeDisabled()
+    expect(ids).toHaveLength(1)
+    expect(ids[0]).toMatch(/^[0-9a-f-]{36}$/)
+  } finally { release() }
+  const retry = page.getByRole('button', { name: '重新确认来源' })
+  await expect(retry).toBeVisible()
+  await page.reload()
+  await expect(retry).toBeVisible()
+  expect(ids).toHaveLength(1)
+  await retry.click()
+  await expect(page.getByRole('link', { name: '预约整套看房' })).toBeVisible()
+  expect(ids).toEqual([ids[0], ids[0]])
+  expect(await page.evaluate(() => sessionStorage.getItem('enjoy-rent.pending-promotion-clicks'))).toBeNull()
+})
+
+test('写帖后可取消站内跳转，浏览器后退也必须明确放弃修改', async ({ page }) => {
+  await fixture(page, { login: true })
+  await page.goto('/find')
+  await ready(page)
+  await page.getByRole('link', { name: '发布帖子', exact: true }).click()
+  await page.locator('#compose-body').fill('一段尚未发布的合成文字')
+  await page.getByRole('link', { name: '管理我的帖子' }).click()
+  const dialog = page.getByRole('dialog', { name: '要放弃未保存的修改吗？' })
+  await dialog.getByRole('button', { name: '继续编辑' }).click()
+  await expect(page.locator('#compose-body')).toHaveValue('一段尚未发布的合成文字')
+  await page.goBack()
+  await dialog.getByRole('button', { name: '放弃修改' }).click()
+  await expect(page).toHaveURL('/find')
+})
 
 test('找房首次定位等待期间往返，最多请求一次并保留返回后选择的城市', async ({ page, context }) => {
   await context.grantPermissions(['geolocation'])

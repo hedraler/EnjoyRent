@@ -1,9 +1,14 @@
 <script setup lang="ts">
+import '../unit-detail.css'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import ReportButton from '../components/ReportButton.vue'
 import { useRoute, useRouter } from 'vue-router'
 import { contactLocation } from '../chat-workspace'
 import { request, user } from '../api'
+import { observeFavorites } from '../favorites'
+import { type PropertySocial } from '../property-post'
 import { rememberView, viewerScope } from '../browsing'
+import { retryClick, unconfirmedClick } from '../promotion-clicks'
 import { positiveId } from '../business-notices'
 import { money, type Property, type PublicUnit } from '../types'
 import { facilityLabels, unitPath } from '../unit-details'
@@ -16,8 +21,11 @@ import UnitRelatedPosts from '../components/UnitRelatedPosts.vue'
 
 const route = useRoute(), router = useRouter()
 const fromAssistant = window.history.state?.back === '/agent'
+const previous = window.history.state?.back
+const findLink = typeof previous === 'string' && previous.startsWith('/find?') ? previous : '/find'
 const propertyId = positiveId(route.params.id)
 const unitId = positiveId(route.query.unitId)
+const click = computed(() => unconfirmedClick(unitId))
 const detail = ref<PublicUnit | null>(null)
 const error = ref(''), busy = ref(true)
 const status = ref<Record<number, string>>({}), statusBusy = ref(true), statusError = ref(false)
@@ -37,6 +45,35 @@ const facilities = computed(() => {
   ]
 })
 let active = true
+const starred = ref<boolean>()
+const updating = ref(false), starError = ref('')
+const notify = observeFavorites((kind,id) => {
+  if (kind === 'properties' && id === propertyId) void readFavorite()
+})
+async function readFavorite() {
+  if (!user.value || !active) return
+  starError.value = ''
+  try {
+    const social = await request<PropertySocial>('/api/properties/' + propertyId + '/social', { signal:lifetime.signal })
+    if (active) starred.value = social.favorited
+  } catch (e) { if (active) starError.value = (e as Error).message }
+}
+async function favorite() {
+  if (!user.value) return router.push({ path: '/login', query: { redirect: route.fullPath } })
+  if (updating.value) return
+  if (starred.value === undefined) return readFavorite()
+  updating.value = true
+  starError.value = ''
+  try {
+    const state = starred.value
+    await request('/api/properties/' + propertyId + '/favorite', { method: state ? 'DELETE' : 'PUT' })
+    if (active) {
+      starred.value = !state
+      notify('properties',propertyId)
+    }
+  } catch (e) { if (active) starError.value = (e as Error).message }
+  finally { updating.value = false }
+}
 onBeforeUnmount(() => {
   active = false
   lifetime.abort()
@@ -79,9 +116,10 @@ async function load() {
     if (!active) return
     detail.value = item
     // 首屏优先读取出租状态和房东名片。浏览历史本地立即更新，等状态完成后再同步。
-    // 两路请求分别结束后再加载优惠券与关联帖子，避免降级时同页请求争用服务端并发额度。
+    // 状态→查券和名片→关联帖各占一条读取通道。历史单独写入，不阻塞这两条读取。
     const availability = loadStatus()
-    void Promise.all([availability, rememberView('properties', propertyId, account, availability)]).then(() => {
+    void rememberView('properties', propertyId, account, availability)
+    void availability.then(() => {
       if (active) showCoupons.value = true
     })
   } catch (e) {
@@ -114,7 +152,7 @@ onMounted(() => {
       <nav aria-label="面包屑">
         <RouterLink class="unit-brand" to="/" aria-label="享租客首页"><OutlineIcon name="home" :size="32" />享租客</RouterLink>
         <button v-if="fromAssistant" type="button" class="text-button" @click="router.back()">返回 AI 找房</button>
-        <RouterLink v-else to="/find">找房</RouterLink>
+        <RouterLink v-else :to="findLink">找房</RouterLink>
         <OutlineIcon name="next" :size="14" />
         <span aria-current="page">{{ detail ? (room ? '房间详情' : '整租详情') : '出租单元详情' }}</span>
       </nav>
@@ -132,7 +170,13 @@ onMounted(() => {
           <div class="unit-kinds">
             <span class="unit-mode">{{ room ? '分间出租' : '整套出租' }}</span>
             <span class="unit-status" :class="{ available: status[unitId] === 'AVAILABLE' }" role="status">{{ statusName(unitId) }}</span>
+            <button type="button" class="unit-star" :disabled="updating" :aria-pressed="!!starred" @click="favorite">
+              <OutlineIcon name="star" :size="18" />{{ starred ? '已收藏' : starred === undefined && user ? '查询收藏' : '收藏' }}
+            </button>
+            <ReportButton subject="PROPERTY" :id="propertyId" :unit-id="unitId"
+              :summary="[detail.community, detail.unit.name].filter(Boolean).join(' · ')" />
           </div>
+          <p v-if="starError" class="unit-warning" role="alert">{{ starError }}</p>
           <h1>{{ detail.unit.name }}</h1>
           <p class="unit-address"><OutlineIcon name="pin" :size="19" />{{ detail.city }}{{ detail.district }}<span v-if="detail.community">{{ detail.community }}</span></p>
           <p class="unit-price" :aria-label="room ? '本间月租' : '整套月租'"><span>¥</span><strong>{{ money(detail.unit.monthlyRentFen) }}</strong><small>/ 月</small></p>
@@ -140,15 +184,22 @@ onMounted(() => {
             <div><dt>{{ room ? '房间面积' : '房屋面积' }}</dt><dd><b>{{ detail.unit.area }}</b> m²</dd></div>
             <div><dt>朝向</dt><dd>{{ details?.orientation || '待补充' }}</dd></div>
           </dl>
-          <UnitLandlord :property-id="propertyId" @settled="showRelated = true">
+          <UnitLandlord :property-id="propertyId" @settled="showRelated = true" @favorite="starred = $event">
             <button class="unit-ask" :disabled="contactBusy" @click="contact"><OutlineIcon name="message" :size="20" />{{ contactBusy ? '联系中…' : '咨询房东' }}</button>
           </UnitLandlord>
           <div class="unit-actions">
-            <RouterLink v-if="status[unitId] === 'AVAILABLE'" class="unit-book" :to="{ path: '/orders', query: { kind: 'bookings', new: '1', propertyId, unitId } }">
+            <button v-if="status[unitId] === 'AVAILABLE' && click" class="unit-book" disabled>
+              {{ click.pending ? '正在确认预约来源…' : '待确认预约来源' }}
+            </button>
+            <RouterLink v-else-if="status[unitId] === 'AVAILABLE'" class="unit-book" :to="{ path: '/orders', query: { kind: 'bookings', new: '1', propertyId, unitId } }">
               <OutlineIcon name="calendar" :size="17" />{{ room ? '预约这间房' : '预约整套看房' }}
             </RouterLink>
             <button v-else class="unit-book" disabled><OutlineIcon name="calendar" :size="17" />{{ status[unitId] === 'RENTED' ? '已出租，暂不可预约' : '暂不可预约' }}</button>
           </div>
+          <p v-if="click && !click.pending" class="unit-warning" role="alert">
+            详情可正常查看，预约前需要确认推广来源。
+            <button type="button" class="text-button" @click="retryClick(unitId)">重新确认来源</button>
+          </p>
           <p class="unit-fee">房东接受后支付 50 元预约款，到场不租可全额退还。</p>
           <p v-if="statusError" class="unit-warning" role="alert">暂时无法确认出租状态。<button class="text-button" @click="loadStatus">重新读取出租状态</button></p>
           <p v-if="contactError" class="unit-warning" role="alert">{{ contactError }}</p>

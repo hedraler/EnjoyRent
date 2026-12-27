@@ -14,7 +14,7 @@ import time
 
 NAME = "enjoy-cache"
 DOCKER = ("docker", "--context", "desktop-linux")
-PROJECT = "enjoy-rent-dev"
+PROJECT = "er-ms-261218" if os.getenv("ER_MS_SIMULATION") == "1" else "enjoy-rent-dev"
 target = "127.0.0.1"
 credential = None
 RUN_KEY = "enjoy-rent:sentinel-simulation:run"

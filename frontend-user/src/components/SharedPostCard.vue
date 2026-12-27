@@ -35,3 +35,72 @@ const failed = ref(false)
     <p v-else>帖子已隐藏或暂不可查看</p>
   </div>
 </template>
+
+<style>
+.shared-post-card {
+  width: 270px;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--theme-raised, #f3f4f1);
+  color: var(--theme-text, #384139);
+  text-align: left;
+}
+.shared-post-content {
+  display: block;
+  color: inherit;
+}
+.shared-post-content > img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.shared-post-content > h3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin: 14px 16px 8px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+.shared-post-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 180px;
+  margin: 0;
+  padding: 22px 18px 0;
+  background: var(--theme-raised, #f2f4e7);
+  color: var(--theme-text, #414c3d);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.shared-post-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 14px;
+  color: var(--theme-muted, #939a92);
+  font-size: 12px;
+}
+.shared-post-author > a {
+  color: inherit;
+}
+.shared-post-author .public-avatar {
+  width: 24px;
+  height: 24px;
+  font-size: 10px;
+}
+.shared-post-card.is-unavailable {
+  padding: 20px;
+  color: var(--theme-muted, #969d96);
+  font-size: 13px;
+}
+</style>

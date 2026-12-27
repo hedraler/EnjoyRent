@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportButton from '../components/ReportButton.vue'
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { post, request } from '../api'
@@ -30,6 +31,8 @@ const selected = ref<ManagedReward | null>(null),
   disputing = ref(false),
   reason = ref(''),
   notice = ref('')
+const reasonLength = computed(() => reason.value.trim().length)
+const validReason = computed(() => reasonLength.value >= 10 && reasonLength.value <= 500)
 const tabs = [
   { id: 'all', label: '全部' },
   { id: 'WAITING', label: '异议期' },
@@ -49,11 +52,7 @@ function eventTime(item: ManagedReward) {
   return item.reversedAt || item.settledAt || (item.status === 'WAITING' ? item.eligibleAt : null)
 }
 async function dispute() {
-  if (busy.value || !selected.value) return
-  if (reason.value.trim().length < 10) {
-    actionError.value = '请填写至少 10 字的异议依据'
-    return
-  }
+  if (busy.value || selected.value?.status !== 'WAITING' || !disputing.value || !validReason.value) return
   busy.value = true
   actionError.value = ''
   try {
@@ -62,7 +61,9 @@ async function dispute() {
     selected.value = { ...selected.value, status: 'DISPUTED', reason: reason.value.trim() }
     disputing.value = false
     notice.value = '异议已提交，该笔奖励暂停结算'
-    await load()
+    // 写入已确认，允许立即关闭详情。旧明细和金额已失效，刷新失败时只允许重新读取。
+    data.value = null
+    void load()
   } catch (e) {
     if (alive) actionError.value = (e as Error).message
   } finally {
@@ -286,8 +287,7 @@ onBeforeUnmount(() => (alive = false))
         <p v-if="selected.status === 'WAITING'" class="cm-drawer-note">
           异议期结束且没有争议后进行模拟结算，当前金额未计入账户余额。
         </p>
-        <RouterLink v-if="!disputing" class="cm-text-link"
-          :to="{ path: '/reports', query: { subjectType: 'REWARD', subjectId: selected.id } }">投诉推荐奖励</RouterLink>
+        <ReportButton v-if="!disputing" subject="REWARD" :id="selected.id" :summary="selected.propertyTitle">投诉推荐奖励</ReportButton>
         <form v-if="disputing" id="reward-dispute" class="cm-field" @submit.prevent="dispute">
           <label for="reward-reason">异议依据</label
           ><textarea
@@ -295,11 +295,17 @@ onBeforeUnmount(() => (alive = false))
             v-model="reason"
             required
             minlength="10"
-            maxlength="1000"
             rows="4"
             :disabled="busy"
-            placeholder="请说明具体问题，至少 10 字"
+            :aria-invalid="reason.length > 0 && !validReason"
+            aria-describedby="reward-reason-hint"
+            placeholder="请说明具体问题，10 至 500 字"
+            @input="actionError = ''"
           />
+          <p v-if="reasonLength > 500" id="reward-reason-hint" class="cw-error" role="alert">
+            最多 500 字，请删减 {{ reasonLength - 500 }} 字
+          </p>
+          <p v-else id="reward-reason-hint" class="cm-tip">请填写 10 至 500 字，已填 {{ reasonLength }} 字</p>
         </form>
         <p v-if="actionError" class="cw-error" role="alert">{{ actionError }}</p></template
       ><template #footer
@@ -309,7 +315,7 @@ onBeforeUnmount(() => (alive = false))
           @click="disputing = true"
         >
           提出异议</button
-        ><button v-if="disputing" class="cm-button primary" form="reward-dispute" :disabled="busy">
+        ><button v-if="disputing" class="cm-button primary" form="reward-dispute" :disabled="busy || !validReason">
           {{ busy ? '提交中…' : '提交异议，暂停结算' }}</button
         ><RouterLink v-else class="cm-button primary" to="/creator/wallet">查看资金流水</RouterLink></template
       ></CreatorDrawer

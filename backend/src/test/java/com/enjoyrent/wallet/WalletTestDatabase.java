@@ -19,7 +19,7 @@ public final class WalletTestDatabase implements AutoCloseable {
             String user=env.get("MYSQL_TEST_USER"), password=env.get("MYSQL_TEST_PASSWORD");
             if(user==null || user.isBlank() || "root".equalsIgnoreCase(user) || user.equalsIgnoreCase(env.get("MYSQL_USER"))
                     || password==null || password.isBlank()) {
-                throw new IllegalStateException("需要独立 MYSQL_TEST_USER 与 MYSQL_TEST_PASSWORD，请先执行 Init-Database.ps1");
+                throw new IllegalStateException("需要独立 MYSQL_TEST_USER 与 MYSQL_TEST_PASSWORD，请使用 EnjoyRent.ps1 Verify");
             }
             administrator=DriverManager.getConnection(url(""),user,password);
             requireTestName();
@@ -64,25 +64,20 @@ public final class WalletTestDatabase implements AutoCloseable {
     private String url(String name) {
         String host = System.getProperty("test.mysql.host", "127.0.0.1");
         if (!Set.of("127.0.0.1", "localhost").contains(host)) throw new IllegalArgumentException("数据库测试仅限本机");
-        int port = Integer.getInteger("test.mysql.port", 13306);
-        if (port < 1 || port > 65535) throw new IllegalArgumentException("非法 MySQL 测试端口");
+        int port = Integer.getInteger("test.mysql.port", -1);
+        if (port != 23306) throw new IllegalArgumentException("非法 MySQL 测试端口");
         // 只有创建/销毁随机库的管理连接不指定库。Docker Desktop 清理全文索引可能超过业务查询的 10 秒上限。
         int socketTimeoutMs = name.isEmpty() ? 120_000 : 10_000;
         return "jdbc:mysql://" + host + ":" + port + "/" + name + "?sslMode=DISABLED&allowPublicKeyRetrieval=true"
                 + "&connectionTimeZone=UTC&forceConnectionTimeZoneToSession=true&connectTimeout=3000&socketTimeout=" + socketTimeoutMs;
     }
 
-    /** 在内存读取本地管理凭据，显式进程变量优先，不将秘密写入源码或日志。 */
-    private Map<String,String> environment() throws Exception {
-        var keys=Set.of("MYSQL_TEST_USER","MYSQL_TEST_PASSWORD","MYSQL_USER");
-        Map<String,String> values=new HashMap<>();Path file=Files.exists(Path.of(".env"))?Path.of(".env"):Path.of("../.env");
-        if(Files.exists(file))for(String line:Files.readAllLines(file)){
-            String text=line.trim();int split=text.indexOf('=');if(split<1 || text.startsWith("#"))continue;
-            String key=text.substring(0,split).trim();if(!keys.contains(key))continue;
-            String value=text.substring(split+1).trim();if(value.length()>=2 && ((value.startsWith("\"") && value.endsWith("\"")) || (value.startsWith("'") && value.endsWith("'"))))value=value.substring(1,value.length()-1);
-            values.put(key,value);
+    /** 仅使用本次临时授权，测试不读取原项目的本地配置。 */
+    private Map<String,String> environment() {
+        String user = System.getenv("MYSQL_TEST_USER");
+        if (user == null || !user.matches("enjoy_rent_test_[0-9a-f]{16}")) {
+            throw new IllegalStateException("请通过隔离验收入口获取一次性测试授权");
         }
-        for(String key:keys)if(System.getenv(key)!=null)values.put(key,System.getenv(key));
-        return values;
+        return System.getenv();
     }
 }

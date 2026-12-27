@@ -1,0 +1,182 @@
+# PostgreSQL / Nacos use the separate compose.pgcloud.yaml project and independent volumes.
+name: er-ms-261218
+x-local: &local
+  restart: "no"
+  logging: {driver: local, options: {max-size: 5m, max-file: "3"}}
+services:
+  vector-data:
+    <<: *local
+    profiles: [vector]
+    image: &milvus-image milvusdb/milvus:v3.0.7@sha256:bbfb5fbf0883e7479579af448328f1da3e5f5c61faf80e3387ce307fa86cee5c
+    user: "0:0"
+    network_mode: none
+    read_only: true
+    mem_limit: 192m
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        base=/var/lib/milvus
+        owner="$$(id -u milvus):$$(id -g milvus)"
+        marker="$$base/.erms-owner-$$owner"
+        if [ ! -e "$$marker" ]; then
+          chown -R "$$owner" "$$base"
+          touch "$$marker"
+          chown "$$owner" "$$marker"
+        fi
+    volumes: [vectors:/var/lib/milvus]
+  vector-meta:
+    <<: *local
+    profiles: [vector]
+    image: quay.io/coreos/etcd:v3.5.25@sha256:52f17f7e56e4f7239f0320dbfcbcc24721163d7d78ae710b466af3254ccf6366
+    networks: [vector_private]
+    mem_limit: 320m
+    cpus: 0.75
+    environment:
+      ETCD_AUTO_COMPACTION_MODE: revision
+      ETCD_AUTO_COMPACTION_RETENTION: "1000"
+      ETCD_QUOTA_BACKEND_BYTES: "1073741824"
+      ETCD_SNAPSHOT_COUNT: "50000"
+    command: ["etcd","-advertise-client-urls=http://vector-meta:2379","-listen-client-urls=http://0.0.0.0:2379","--data-dir=/etcd"]
+    volumes: [vector_meta:/etcd]
+    healthcheck:
+      test: ["CMD","etcdctl","endpoint","health"]
+      interval: 8s
+      timeout: 5s
+      retries: 16
+  vector-objects:
+    <<: *local
+    profiles: [vector]
+    image: milvusdb/minio:RELEASE.2024-12-18T13-15-44Z@sha256:1dce27c494a16bae114774f1cec295493f3613142713130c2d22dd5696be6ad3
+    networks: [vector_private]
+    mem_limit: 420m
+    cpus: 1
+    environment:
+      MINIO_ROOT_USER: erobjects
+      MINIO_ROOT_PASSWORD: ${MINIO_PASSWORD:?isolated object store password required}
+      MINIO_BROWSER: "off"
+    command: ["minio","server","/minio_data"]
+    volumes: [vector_objects:/minio_data]
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:9000/minio/health/ready"]
+      interval: 8s
+      timeout: 5s
+      retries: 20
+  milvus:
+    <<: *local
+    profiles: [vector]
+    image: *milvus-image
+    mem_limit: 2450m
+    cpus: 2
+    stop_grace_period: 30s
+    networks: [vector_private]
+    ports: ["127.0.0.1:29530:19530"]
+    command: ["milvus","run","standalone"]
+    environment:
+      GOMAXPROCS: "2"
+      GOMEMLIMIT: "1050MiB"
+      OMP_NUM_THREADS: "2"
+      MINIO_REGION: us-east-1
+      ETCD_ENDPOINTS: vector-meta:2379
+      MINIO_ADDRESS: vector-objects:9000
+    volumes:
+      - vectors:/var/lib/milvus
+      - type: bind
+        source: ../../.local/ms-261218/milvus-user.yaml
+        target: /milvus/configs/user.yaml
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      vector-data: {condition: service_completed_successfully}
+      vector-meta: {condition: service_healthy}
+      vector-objects: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD","curl","-fsS","http://127.0.0.1:9091/healthz"]
+      timeout: 6s
+      start_period: 45s
+      interval: 8s
+      retries: 20
+  elastic:
+    <<: *local
+    profiles: [search]
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    mem_limit: 1100m
+    cpus: 2.0
+    environment:
+      discovery.type: single-node
+      cluster.name: er-ms-261218
+      node.name: er-search-01
+      ES_JAVA_OPTS: "-Xms420m -Xmx420m -XX:ActiveProcessorCount=2"
+      ELASTIC_PASSWORD: ${ES_PASSWORD:?elastic bootstrap password required}
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.ml.enabled: "false"
+      xpack.security.enrollment.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      action.destructive_requires_name: "true"
+    networks: [elastic_private]
+    ports: ["127.0.0.1:29200:9200"]
+    volumes: [elastic:/usr/share/elasticsearch/data]
+    healthcheck:
+      test: ["CMD-SHELL", 'curl -fsS -u "elastic:$$ELASTIC_PASSWORD" "http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=4s" >/dev/null']
+      interval: 8s
+      timeout: 6s
+      retries: 25
+  mysql:
+    <<: *local
+    image: mysql:8.4
+    mem_limit: 800m
+    environment:
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD: ${MS_ROOT_PASSWORD:?local root required}
+    ports: ["127.0.0.1:23306:3306"]
+    command: ["--default-time-zone=+00:00","--character-set-server=utf8mb4","--collation-server=utf8mb4_0900_ai_ci","--log-bin-trust-function-creators=1","--innodb-buffer-pool-size=128M","--performance-schema=ON","--max-connections=120","--table-open-cache=1200"]
+    volumes: [db:/var/lib/mysql]
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=socket -uroot -Nse "SELECT 1"']
+      interval: 5s
+      timeout: 4s
+      retries: 30
+  namesrv:
+    <<: *local
+    image: apache/rocketmq:5.3.4
+    mem_limit: 384m
+    command: ["sh","mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: "-Xms64m -Xmx144m -Xmn32m -XX:ActiveProcessorCount=2"
+    ports: ["127.0.0.1:19876:9876"]
+    healthcheck:
+      test: ["CMD","bash","-c","exec 3<>/dev/tcp/127.0.0.1/9876"]
+      interval: 5s
+      retries: 20
+  mq-init:
+    image: apache/rocketmq:5.3.4
+    user: "0:0"
+    entrypoint: ["chown", "rocketmq:rocketmq", "/home/rocketmq/store"]
+    volumes: [mq:/home/rocketmq/store]
+    restart: "no"
+  broker:
+    <<: *local
+    image: apache/rocketmq:5.3.4
+    mem_limit: 900m
+    command: ["sh","mqbroker","-n","namesrv:9876","-c","/home/rocketmq/broker.conf"]
+    environment:
+      JAVA_OPT_EXT: "-Xms160m -Xmx320m -Xmn64m -XX:ActiveProcessorCount=2"
+    depends_on:
+      namesrv: {condition: service_healthy}
+      mq-init: {condition: service_completed_successfully}
+    ports: ["127.0.0.1:20911:20911","127.0.0.1:20909:20909"]
+    volumes: ["./broker.conf:/home/rocketmq/broker.conf:ro","mq:/home/rocketmq/store"]
+    healthcheck:
+      test: ["CMD","bash","-c","exec 3<>/dev/tcp/127.0.0.1/20911"]
+      interval: 5s
+      retries: 30
+volumes:
+  db: {}
+  mq: {}
+  elastic: {}
+  vectors: {}
+  vector_meta: {}
+  vector_objects: {}
+networks:
+  vector_private: {}
+  elastic_private: {}

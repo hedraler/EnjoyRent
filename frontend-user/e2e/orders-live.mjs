@@ -7,17 +7,19 @@ import { mkdir } from 'node:fs/promises'
 const apiBase = 'http://127.0.0.1:' + Number(process.argv[2])
 const fixture = JSON.parse(process.env.ORDERS_FIXTURE)
 const { accepted, paid, vacant, contract, offline, visitDay } = fixture
-const server = await preview({
+const lab = apiBase === 'http://127.0.0.1:24200' ? await (await import('./lab-live.mjs')).supervised('orders') : null
+const server = lab ? null : await preview({
   root: resolve('frontend-user'), configFile: false, logLevel: 'error',
   preview: { host: '127.0.0.1', port: 0, proxy: { '/api': apiBase, '/ws': { target: apiBase, ws: true } } },
 })
-const base = 'http://127.0.0.1:' + server.httpServer.address().port
-const output = resolve('.local/it-browser/orders')
+const base = lab?.base ?? 'http://127.0.0.1:' + server.httpServer.address().port
+const output = lab?.out ?? resolve('.local/it-browser/orders')
 let browser
 try {
   await mkdir(output, { recursive: true })
   browser = await chromium.launch({ headless: true, channel: process.platform === 'win32' ? 'msedge' : undefined })
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 }, timezoneId: 'Asia/Shanghai' })
+  lab?.observe(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   const go = path => page.goto(base + path)
@@ -30,7 +32,7 @@ try {
       await Promise.all([...document.querySelectorAll('.orders-content img')].map(img => img.decode()))
       document.getElementById('main')?.scrollTo(0, 0)
     })
-    await page.screenshot({ path: resolve(output, name + '.png'), animations: 'disabled' })
+    await page.screenshot({ path: resolve(output, name + '.png'), animations: 'disabled', ...lab?.shield(page) })
   }
   async function login(username) {
     const response = await fetch(apiBase + '/api/auth/login', {
@@ -38,7 +40,9 @@ try {
       body: JSON.stringify({ username, password: process.env.ORDERS_PASSWORD }),
     })
     expect(response.status).toBe(200)
-    return (await response.json()).data.accessToken
+    const auth = (await response.json()).data
+    lab?.sessions.add(auth.refreshToken)
+    return auth.accessToken
   }
   const token = await login(process.env.ORDERS_USERNAME)
   const owner = await login(process.env.ORDERS_OWNER)
@@ -168,6 +172,8 @@ try {
   await expect(btn(/^确认模拟支付/)).toHaveCount(0)
   await go('/orders?kind=leases&billId=' + first.id)
   await expect(btn(/^确认模拟支付/)).toContainText(amount(net))
+  await expect(btn(/^确认模拟支付/)).toBeEnabled()
+  await expect(page.locator('.ol-transaction')).toContainText('优惠券抵扣')
   await shot('bill')
   const settled = await readMutation('/api/demo/rent-bills/' + first.id + '/pay', () => btn(/^确认模拟支付/).click())
   expect(settled.status).toBe('ACTIVE')
@@ -185,5 +191,6 @@ try {
   console.log('ORDERS_DESKTOP_OK screenshots=11 calendar=same-day-two visits=new,paid,code-regenerated,cancelled-refunded offline=REVIEW online=ACTIVE first=318000-5000=313000')
 } finally {
   if (browser) await browser.close()
-  await server.close()
+  await server?.close()
+  await lab?.finish()
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../user-home.css'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { post, request, user } from '../api'
@@ -292,6 +293,12 @@ onBeforeUnmount(() => {
           }}<span v-if="profile.username !== heading">@{{ profile.username }}</span
           ><RouterLink v-if="isSelf" to="/me/profile">编辑资料</RouterLink>
         </p>
+        <nav v-if="isSelf" class="account-shortcuts" aria-label="个人服务">
+          <RouterLink to="/orders">我的订单</RouterLink>
+          <RouterLink to="/favorites">我的收藏</RouterLink>
+          <RouterLink to="/me/coupons">我的优惠券</RouterLink>
+          <RouterLink to="/me/transactions">我的流水</RouterLink>
+        </nav>
         <p class="user-home-bio">{{ profile.bio || '还没有简介' }}</p>
         <div class="user-home-stats" aria-label="关注与粉丝">
           <span
@@ -389,3 +396,8 @@ onBeforeUnmount(() => {
     </dialog>
   </section>
 </template>
+<style scoped>
+.account-shortcuts { display:flex; flex-wrap:wrap; gap:0 18px; margin:5px 0; }
+.account-shortcuts a { display:inline-flex; align-items:center; min-height:40px; color:var(--green); font-size:14px; font-weight:600; }
+@media(max-width:600px) { .account-shortcuts { gap:0 12px; } .account-shortcuts a { min-height:44px; font-size:13px; } }
+</style>

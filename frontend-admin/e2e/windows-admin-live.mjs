@@ -1,20 +1,13 @@
 /** Real Edge and isolated Java, no mock route, no saved auth state or credential trace. */
 import { chromium } from 'playwright'
-import { createServer } from 'vite'
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
-import { parseEnv } from 'node:util'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
+import { adminURL as base, evidenceRoot, checkIsolation, demoPassword, uniqueRun, shield } from '../../frontend-user/e2e/lab-live.mjs'
 
-const dir = '../.local/admin-live/' + new Date().toISOString().replace(/[:.]/g, '-') + '/'
+const dir = resolve(evidenceRoot, 'admin-views', uniqueRun()) + '/'
 mkdirSync(dir, { recursive: true })
-const cfg = parseEnv(readFileSync('../.env', 'utf8'))
-assert(cfg.DEMO_PASSWORD, 'Missing local demo configuration')
-const base = 'http://127.0.0.1:5274'
-process.env.ENJOY_BACKEND_PORT = '18088'
-const server = await createServer({
-  cacheDir: '../.local/admin-live/vite-cache',
-  server: { host: '127.0.0.1', port: 5274, strictPort: true, hmr: false },
-})
+const network = {}
 const errors = [],
   checks = []
 let browser,
@@ -113,7 +106,7 @@ async function snap(name, width, bookings) {
   ) {
     errors.push({ name, width, ...metrics })
   }
-  await page.screenshot({ path: dir + name + '-' + width + '.png', animations: 'disabled' })
+  await page.screenshot({ path: dir + name + '-' + width + '.png', ...shield(page) })
 }
 async function logout() {
   await page.setViewportSize({ width: 1280, height: 920 })
@@ -122,9 +115,7 @@ async function logout() {
   signedIn = false
 }
 try {
-  await server.listen()
-  const health = await fetch(base + '/api/health')
-  assert(health.ok, 'Test application 18088 must be running')
+  await checkIsolation(base)
   browser = await chromium.launch({ channel: 'msedge', headless: true })
   page = await browser.newPage()
   page.setDefaultTimeout(10000)
@@ -141,10 +132,15 @@ try {
         m.type(),
         new URL(page.url()).pathname,
         m.location().url?.split('?')[0]?.slice(0, 96),
-        m.text().split(/[:\n]/)[0].slice(0, 45),
+        ['ResizeObserver', 'WebSocket', 'Failed to load', 'Vue warn'].find(k => m.text().includes(k)) || 'other',
       ])
   })
   page.on('response', (r) => {
+    const path = new URL(r.url()).pathname
+    if (path.startsWith('/api/')) {
+      const key = [r.request().method(), path.replace(/\d+/g, '#'), r.status()].join(' ')
+      network[key] = (network[key] || 0) + 1
+    }
     if (r.status() >= 400) errors.push(['http', new URL(r.url()).pathname, r.status()])
   })
   page.on('requestfailed', (r) => {
@@ -156,7 +152,7 @@ try {
   await page.getByLabel('用户名', { exact: true }).fill('demo_admin')
   await page
     .getByLabel('密码', { exact: true })
-    .fill(cfg.DEMO_PASSWORD)
+    .fill(demoPassword())
     .catch(() => {
       throw new Error('未能填写管理端演示密码')
     })
@@ -167,7 +163,7 @@ try {
   const menu = page.getByRole('dialog', { name: '管理端菜单' })
   await menu.waitFor()
   assert.equal(await menu.getByRole('link').count(), 12)
-  await page.screenshot({ path: dir + 'menu-320.png' })
+  await page.screenshot({ path: dir + 'menu-320.png', ...shield(page) })
   await page.keyboard.press('Escape')
   await menu.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: '菜单', exact: true }).click()
@@ -176,13 +172,32 @@ try {
   await menu.waitFor({ state: 'hidden' })
   await page.locator('.op-row').first().waitFor()
   await page.getByRole('combobox', { name: '角色', exact: true }).selectOption('OWNER')
-  await page.getByRole('button', { name: '筛选用户' }).click()
-  await page.waitForLoadState('networkidle')
-  const ownerLink = await page
-    .locator('.op-row')
-    .filter({ hasText: 'demo_owner' })
-    .getByRole('link', { name: '核对资金' })
-    .getAttribute('href')
+  // Each run adds approved owners. Find the fixture through the actual paginated admin queue.
+  const ownerPage = async (name, expectedPage) => {
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => {
+        const url = new URL(r.url())
+        return url.pathname === '/api/admin/accounts' && url.searchParams.get('role') === 'OWNER'
+      }),
+      page.getByRole('button', { name, exact: true }).click(),
+    ])
+    assert.equal(response.status(), 200)
+    const { data } = await response.json()
+    assert.equal(data.page, expectedPage)
+    assert.ok(data.items.length && data.items.every((item) => item.roles.includes('OWNER')))
+    await page.getByRole('heading', { name: data.items[0].username, exact: true }).waitFor()
+    return data
+  }
+  let result = await ownerPage('筛选用户', 1)
+  const last = Math.ceil(result.total / result.size)
+  while (!result.items.some((item) => item.username === 'demo_owner') && result.page < last)
+    result = await ownerPage('下一页', result.page + 1)
+  const matches = result.items.filter((item) => item.username === 'demo_owner')
+  assert.equal(matches.length, 1)
+  const ownerLink = await page.locator('.op-row').filter({
+    has: page.getByRole('heading', { name: 'demo_owner', exact: true }),
+  }).getByRole('link', { name: '核对资金' }).getAttribute('href')
+  assert.equal(ownerLink, '/wallet?userId=' + matches[0].id)
   if (!partial) routes.push(['ledger', ownerLink, '.ledger-row'])
   for (const [name, route, ready] of routes) {
     let bookings
@@ -213,11 +228,13 @@ try {
   }
   await logout()
   assert.equal(errors.length, 0, 'See metrics.json for layout or HTTP errors')
+} catch (error) {
+  errors.push(['exception', error.name, error.stack?.match(/windows-admin-live\.mjs:(\d+)/)?.[1]])
+  process.exitCode = 1
 } finally {
   if (signedIn) await logout().catch(() => errors.push(['logout']))
   await browser?.close()
-  await server.close()
-  writeFileSync(dir + 'metrics.json', JSON.stringify({ checks, errors }, null, 2))
+  writeFileSync(dir + 'metrics.json', JSON.stringify({ checks, errors, network, passed: !errors.length && !process.exitCode }, null, 2))
   console.log(
     'Measurements',
     dir,

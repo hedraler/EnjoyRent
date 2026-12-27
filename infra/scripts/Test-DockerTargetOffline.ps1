@@ -51,7 +51,7 @@ foreach ($bad in @(
         @{ lines = @($expectedPipe); exitCode = 1 }
     )) {
     $reply = $bad
-    Assert-DockerRejected { & "$PSScriptRoot/Stop-Infra.ps1" 6>$null } 'Linux engine pipe'
+    Assert-DockerRejected { Invoke-DevCompose stop --timeout 35 6>$null } 'Linux engine pipe'
     Assert-DockerRejected { Invoke-DevCompose exec -T broker sh mqadmin updateTopic } 'Linux engine pipe'
 }
 
@@ -70,7 +70,7 @@ $reply.lines = @('npipe:////./pipe/otherEngine')
 Assert-DockerRejected { Invoke-DevCompose stop --timeout 35 } 'Linux engine pipe'
 $reply.lines = @($expectedPipe)
 $calls.Clear()
-& "$PSScriptRoot/Stop-Infra.ps1" 6>$null
+Invoke-DevCompose stop --timeout 35 6>$null
 if ($calls.Count -ne 2 -or $calls[1] -cnotlike '--context desktop-linux compose --env-file * -p enjoy-rent-dev -f * -f * stop --timeout 35') {
     throw 'Expected a stop of the local project only.'
 }

@@ -110,7 +110,16 @@ async function mockApi(page: Page, person = user) {
     if (/\/api\/files\/\d+\/content/.test(path))
       return route.fulfill({ status: 200, contentType: 'image/png', body: png })
     if (path === '/api/auth/login') return respond(tokens(person))
-    if (path === '/api/auth/register') return respond(person, 201)
+    if (path === '/api/auth/register/email-code') {
+      expect(data()).toEqual({ email: 'fiction@example.invalid' })
+      return respond({ batchId: 'fixture-batch', resendIn: 60 })
+    }
+    if (path === '/api/auth/register') {
+      expect(data()).toMatchObject({
+        username: 'fictional_user', email: 'fiction@example.invalid', code: '724513', batchId: 'fixture-batch',
+      })
+      return respond(person, 201)
+    }
     if (path === '/api/auth/logout') return respond(null)
     if (path === '/api/me') return respond(person)
     if (path === '/api/files' && method === 'POST') return respond({ id: ++nextFile, status: 'READY' }, 201)
@@ -242,6 +251,11 @@ test('注册后登录并将双Token作为整体保存', async ({ page }) => {
   await page.getByRole('button', { name: '注册账号', exact: true }).click()
   await page.getByLabel('用户名').fill('fictional_user')
   await page.getByLabel('密码', { exact: true }).fill('TestRent123!')
+  await page.getByLabel('邮箱', { exact: true }).fill('fiction@example.invalid')
+  await page.getByRole('button', { name: '发送验证码' }).click()
+  await expect(page.getByRole('button', { name: /秒后重发/ })).toBeDisabled()
+  await expect(page.getByLabel('邮箱验证码')).toBeFocused()
+  await page.getByLabel('邮箱验证码').fill('724513')
   await page.getByRole('button', { name: '创建账号', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('注册成功')
   await page.getByLabel('密码', { exact: true }).fill('TestRent123!')
@@ -342,6 +356,27 @@ test('发布页暂无已认证住房时可就地打开和关闭认证浮窗', as
   await expect(trigger).toBeFocused()
   await expect(page.getByRole('heading', { name: '暂无可发布的已认证住房' })).toBeVisible()
   expect(submissions).toHaveLength(0)
+})
+
+test('房东修改已有房源，取消离开或还原原值时保护内容且不存储地址', async ({ page }) => {
+  await mockApi(page)
+  await signInFixture(page)
+  await page.route('**/api/owner/properties/7', route => route.fulfill({
+    json: { code: 0, data: { ...property, address: '只留在内存的合成地址', ownershipFileId: 23 } },
+  }))
+  await page.goto('/owner/properties/7/edit')
+  const title = page.getByLabel('房源标题', { exact: true })
+  const back = page.getByRole('link', { name: '返回我的房源' })
+  const dialog = page.getByRole('dialog', { name: '要放弃未保存的修改吗？' })
+  await title.fill('房东刚写好的标题')
+  await back.click()
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(title).toHaveValue('房东刚写好的标题')
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain('只留在内存')
+  await title.fill(property.title)
+  await back.click()
+  await expect(page).toHaveURL('/owner/properties')
 })
 
 test('房东复用已审产权并上传公开照片，保存并提交整租房源', async ({ page }) => {

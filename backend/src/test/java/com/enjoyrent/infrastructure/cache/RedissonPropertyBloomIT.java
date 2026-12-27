@@ -38,7 +38,7 @@ class RedissonPropertyBloomIT {
 
     @BeforeEach void open() {
         String host = System.getProperty("test.redis.host", "127.0.0.1");
-        int port = Integer.getInteger("test.redis.port", 16379);
+        int port = com.enjoyrent.fixture.LocalRedis.port();
         connection = new LettuceConnectionFactory(host, port);
         connection.afterPropertiesSet();
         redis = new ControlledRedis(connection);

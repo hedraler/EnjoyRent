@@ -560,3 +560,24 @@
   .find-result-heading { flex-wrap: wrap; }
   .find-page .find-grid { grid-template-columns: minmax(0, 1fr); }
 }
+
+@media (max-width: 1190px) {
+  .find-page .find-band { flex-wrap: wrap; }
+  .find-page .find-result-heading { flex-wrap: wrap; gap: 8px 12px; }
+}
+@media (max-width: 1023px) {
+  .find-page .find-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .find-page { --find-gutter: 20px; }
+}
+
+@media (max-width: 720px) {
+  .workspace-main .find-page { --find-gutter: 14px; }
+  .find-page .find-mast h1 { font-size: 26px; }
+  .find-page .find-result-heading h2 { font-size: 19px; }
+  .find-page .find-location-notice { flex-basis: 100%; order: 1; }
+  .find-page .find-result-heading { gap: 8px; }
+  .find-page .find-count { margin-left: auto; font-size: 12px; }
+  .find-page .find-band .find-pick { padding-inline: 8px; }
+  .find-page .find-sort { padding: 5px; }
+  .find-page .find-grid { grid-template-columns: minmax(0, 1fr); }
+}

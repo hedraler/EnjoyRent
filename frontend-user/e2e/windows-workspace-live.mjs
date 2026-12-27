@@ -3,18 +3,12 @@ import { chromium, expect } from '@playwright/test'
 import { inspectPartnership } from './windows-partnership-live.mjs'
 import { observeConversationAuth } from './windows-conversation-live.mjs'
 import { inspectReadingControls } from './windows-reading-controls.mjs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { parseEnv } from 'node:util'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { baseURL, evidenceRoot, checkIsolation, demoPassword, shield, uniqueRun } from './lab-live.mjs'
 import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
-const root = fileURLToPath(new URL('../../', import.meta.url))
-const port = Number(process.env.ENJOY_USER_PORT || 5273)
-if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('用户端端口无效')
-const baseURL = 'http://127.0.0.1:' + port
-const settings = parseEnv(await readFile(resolve(root, '.env'), 'utf8'))
-const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-const out = resolve(root, '.local', 'user-live', stamp)
+await checkIsolation(baseURL)
+const out = resolve(evidenceRoot, 'workspace', uniqueRun())
 await mkdir(out, { recursive: true })
 const profiles = {
   public: {
@@ -57,7 +51,7 @@ const pageNames = new Set(selected.flatMap(role =>
   [...Object.keys(profiles[role]), ...detailPages[role]]))
 if (requestedPages?.some(page => !pageNames.has(page))) throw new Error('所选角色没有对应的页面')
 const colorScheme = process.env.ENJOY_THEME === 'dark' ? 'dark' : 'light'
-const output = []
+const output = [], network = {}
 const redirects = []
 const drawers = []
 const browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
@@ -84,6 +78,10 @@ try {
       record(role, active, size, 'console.error ' + category)
     })
     page.on('response', (response) => {
+      if (new URL(response.url()).pathname.startsWith('/api/')) {
+        const key = [role, active, response.request().method(), response.status()].join('/')
+        network[key] = (network[key] || 0) + 1
+      }
       if (response.status() >= 400) {
         const path = new URL(response.url()).pathname.replaceAll(/\d+/g, '#')
         record(role, active, size, response.status() + ' ' + path)
@@ -99,10 +97,10 @@ try {
       /^\/creator(?:\/|$)/.test(path) ? 'CREATOR' : 'PERSONAL'
     if (role !== 'public') {
       const loginAuth = nextAuth()
-      if (!settings.DEMO_PASSWORD) throw new Error('缺少本机演示账号配置')
+      if (!demoPassword()) throw new Error('缺少本机演示账号配置')
       await page.goto('/login')
       await page.getByLabel('用户名', { exact: true }).fill('demo_' + role)
-      await page.getByLabel('密码', { exact: true }).fill(settings.DEMO_PASSWORD).catch(() => {
+      await page.getByLabel('密码', { exact: true }).fill(demoPassword()).catch(() => {
         throw new Error('未能填写本地演示密码')
       })
       const logged = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/login')
@@ -153,7 +151,9 @@ try {
       await page.waitForLoadState('networkidle', { timeout: 6000 }).catch(() => {})
       if (role !== 'public') await pageAuth(workspaceFor(path))
       await page.evaluate(() => document.fonts.ready)
-      if (new URL(page.url()).pathname !== path.split('?')[0]) {
+      const arrived = new URL(page.url())
+      const expectedPath = ({ deposits: '/me/transactions', report: '/me/cases' })[name] ?? path.split('?')[0]
+      if (arrived.pathname !== expectedPath || (name === 'deposits' && arrived.searchParams.get('origin') !== 'DEPOSIT')) {
         record(role, active, size, '意外跳转 ' + new URL(page.url()).pathname)
         continue
       }
@@ -219,9 +219,7 @@ try {
           record(role, active, width, '页面异常')
         await page.screenshot({
           path: resolve(out, role + '-' + name + '-' + width + '.png'),
-          animations: 'disabled',
-          mask: [page.locator('input[type="password"], .property-editor input[readonly], .property-editor #property-basic select')],
-          maskColor: '#e5eeee',
+          ...shield(page),
         })
         if (name === 'partnerships' || name === 'discover') {
           const screenshot = resolve(out, role + '-' + name + '-drawer-' + width + '.png')
@@ -245,7 +243,10 @@ try {
           ['/me/settings', '/me/profile'],
           ['/service?tab=conversations', '/messages'],
           ['/service?tab=profile', '/me/profile'],
-          ['/service?tab=cases', '/service'],
+          ['/service?tab=cases', '/me/cases'],
+          ['/reports', '/me/cases'],
+          ['/service?tab=deposits', '/me/transactions', { origin: 'DEPOSIT' }],
+          ['/service?tab=favorites&kind=properties', '/favorites', { tab: 'properties' }],
           ['/owner', '/owner-application'],
           ['/creator', '/creator-application'],
         ],
@@ -283,7 +284,7 @@ try {
           expect(await title.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),
             '原出租对象名称需完整显示').toBe(true)
           await expect(page.getByRole('button', { name: '提交合作申请' })).toHaveCount(0)
-          await page.screenshot({ path: resolve(out, 'creator-current-cooperation.png'), animations: 'disabled' })
+          await page.screenshot({ path: resolve(out, 'creator-current-cooperation.png'), ...shield(page) })
           await detail.getByRole('button', { name: '关闭抽屉' }).click()
         }
         redirects.push({ role, source, target })
@@ -302,9 +303,14 @@ try {
     }
     await context.close()
   }
+ } catch (error) {
+  const line = error.stack?.match(/windows-workspace-live\.mjs:(\d+)/)?.[1]
+  record('suite', 'exception', 0, error.name + ' line ' + line)
+  console.error('VIEW_ERROR', error.name, line)
+  process.exitCode = 1
 } finally {
   await browser.close()
-  await writeFile(resolve(out, 'summary.json'), JSON.stringify({ colorScheme, output, redirects, drawers, issues }, null, 2))
+  await writeFile(resolve(out, 'summary.json'), JSON.stringify({ colorScheme, output, redirects, drawers, issues, network }, null, 2))
   console.log(output.length + ' 个视图，' + issues.length + ' 个待核查项')
   console.log('USER_LIVE', colorScheme, output.length, 'issues', issues.length)
   if (drawers.length) console.log('USER_LIVE', colorScheme + 'Drawers', drawers.length, 'issues', issues.length)

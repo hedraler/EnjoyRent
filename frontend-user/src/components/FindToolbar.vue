@@ -13,10 +13,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import OutlineIcon from './OutlineIcon.vue'
 import RegionPicker from './RegionPicker.vue'
 import { rentalModeName } from '../types'
+import { locationDisabled } from '../location'
+import { rentRange } from '../find-rent'
 
 const form = defineModel<FindFilters>({ required: true })
-const props = defineProps<{ locating: boolean }>()
-const emit = defineEmits<{ edit: []; apply: []; locate: []; reset: [] }>()
+const props = defineProps<{ locating: boolean; rentIssue?: boolean }>()
+const emit = defineEmits<{ edit: []; apply: [rentChanged?: boolean]; locate: []; recheck: []; reset: [] }>()
 type Menu = 'region' | 'rent'
 const menu = ref<Menu | null>(null)
 const menuForm = ref<HTMLFormElement | null>(null)
@@ -28,6 +30,7 @@ const cityLabel = computed(
   () => Array.from(new Set([form.value.province, form.value.city].filter(Boolean))).join(' / ') || '选择城市',
 )
 const rentLabel = computed(() => {
+  if (props.rentIssue) return '需修改'
   const { minRent, maxRent } = form.value
   const format = (amount: string) => Number(amount).toLocaleString('zh-CN', { maximumFractionDigits: 2 })
   if (minRent && maxRent) return `${format(minRent)} – ${format(maxRent)} 元`
@@ -63,15 +66,17 @@ async function toggleMenu(kind: Menu, event: MouseEvent, focusDistrict = false) 
 function applyMenu() {
   if (menu.value === 'rent') {
     const { minRent, maxRent } = draftRent.value
-    if (minRent && maxRent && Number(minRent) > Number(maxRent)) {
-      rentError.value = '最低月租不能大于最高月租'
-      menuForm.value?.querySelector('input')?.focus()
+    const range = rentRange(minRent, maxRent)
+    if (range.error) {
+      rentError.value = range.error
+      menuForm.value?.querySelectorAll('input')[range.focus]?.focus()
       return
     }
   }
   form.value = { ...form.value, ...(menu.value === 'region' ? draftRegion.value : draftRent.value) }
+  const rentChanged = menu.value === 'rent'
   closeMenu(true)
-  emit('apply')
+  emit('apply', rentChanged)
 }
 function clearRent() {
   draftRent.value = { minRent: '', maxRent: '' }
@@ -183,7 +188,10 @@ onBeforeUnmount(() => {
         </form>
       </div>
       <div class="find-tools">
-        <button class="find-locate" :disabled="locating" @click="emit('locate')">
+        <button v-if="locationDisabled" class="find-locate" :disabled="locating" @click="emit('recheck')">
+          <OutlineIcon name="locate" :size="15" />{{ locating ? '检测中…' : '重新检测定位' }}
+        </button>
+        <button v-else class="find-locate" :disabled="locating" @click="emit('locate')">
           <OutlineIcon name="locate" :size="15" />{{ locating ? '定位中…' : '使用当前位置' }}
         </button>
         <button class="find-reset" @click="emit('reset')">重置</button>

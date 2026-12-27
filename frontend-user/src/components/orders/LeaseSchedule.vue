@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import type { Picker } from '../../use-bill-coupons'
+import BillCouponChoice from '../BillCouponChoice.vue'
 import { computed } from 'vue'
 import { contractState, inclusiveEnd, type LeaseContract, type RentBill } from '../../contracts'
 import { money, type Page } from '../../types'
@@ -27,6 +29,7 @@ const props = defineProps<{
   canSign: boolean
   canPay: boolean
   paymentNote: string
+  picker: Picker
 }>()
 defineEmits<{
   inspect: []
@@ -149,7 +152,12 @@ function barStyle(b: RentBill) {
         <div class="ol-row">
           <span>预约款抵扣</span><strong>{{ credit ? '−' : '' }}{{ amount(credit) }}</strong>
         </div>
-          <div v-if="bill.status==='PAID' && bill.periodNo===1" class="ol-row"><span>优惠券抵扣</span><strong>{{ bill.couponDiscountFen ? '−' : '' }}{{ amount(bill.couponDiscountFen ?? 0) }}</strong></div>
+          <BillCouponChoice :picker="picker" />
+          <div v-if="bill.status === 'PAID' && bill.couponId" class="ol-row"><span>已用优惠券</span><strong>#{{ bill.couponId }}</strong></div>
+          <div v-if="bill.periodNo === 1" class="ol-row">
+            <span>优惠券抵扣</span>
+            <strong>{{ (bill.status === 'PAID' ? bill.couponDiscountFen : picker.discount) ? '−' : '' }}{{ amount(bill.status === 'PAID' ? bill.couponDiscountFen ?? 0 : picker.discount) }}</strong>
+          </div>
       </div>
       <div class="ol-summary">
         <div class="ol-total">

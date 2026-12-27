@@ -1,3 +1,4 @@
+import { shield } from './lab-live.mjs'
 // 核对打开的记录与详情响应，只读查看报价和申请表，不改变合作关系。
 import { expect } from '@playwright/test'
 
@@ -83,7 +84,7 @@ export async function inspectPartnership(page, role, screenshot) {
         }).length,
       }
     })
-    await page.screenshot({ path: screenshot, animations: 'disabled' })
+    await page.screenshot({ path: screenshot, ...shield(page) })
     await close.click()
     await expect(drawer).toBeHidden()
     return { ...metrics, writes }

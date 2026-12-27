@@ -1,9 +1,7 @@
 /* 租客页使用独立滚动容器，房东页保留窗口滚动，工作台抽屉打开后锁定底层。 */
 body:has(.owner-app):not(:has(dialog[open])) { overflow: auto; }
-.creator-app { min-width: 0; }
 .report-link { color: var(--theme-accent, #105f58); font-size: 13px; padding: 4px 0; }
 .report-link:hover { text-decoration: underline; }
-.messages-page .messages-back { display: none; }
 .discovery-sidebar .discovery-nav-item.is-current {
   background: var(--theme-accent-soft, #e2f2ef);
   color: var(--theme-accent, #105f58);
@@ -29,29 +27,6 @@ button:disabled:not([aria-busy=true]) { cursor: not-allowed; }
   .workspace-main .account-entry-inner { grid-template-columns: minmax(0, 1fr) minmax(330px, 420px); gap: 38px; }
   .workspace-main .account-context h1 { font-size: 27px; }
   .workspace-main .account-box { padding: 26px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-header { grid-template-columns: 130px minmax(0, 1fr); gap: 32px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-avatar { width: 130px; height: 130px; font-size: 48px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-actions { flex-basis: 180px; }
-  .find-page .find-band { flex-wrap: wrap; }
-  .find-page .find-result-heading { flex-wrap: wrap; gap: 8px 12px; }
-}
-
-/* 工作台已留出顶栏和页边距，详情只占可用高度，正文和评论单独滚动。 */
-#app .cw-main:has(.single-post-page) .cw-canvas-footer { display: none; }
-@media (min-width: 901px) {
-  .ow-canvas:has(.single-post-page) { height: calc(100dvh - var(--bar)); }
-  .cw-main > div:has(> .single-post-page) { height: 100%; }
-  :is(.ow-canvas, .cw-main) .single-post-page {
-    width: 100%;
-    height: min(100%, 860px);
-    min-height: 420px;
-    padding: 0;
-  }
-  :is(.ow-canvas, .cw-main) .single-post-page .post-detail-v2 {
-    height: 100%;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr) minmax(368px, 48%);
-  }
 }
 
 /* 收起工作台侧栏，内容宽度优先留给房源、订单及表单。 */
@@ -70,9 +45,6 @@ button:disabled:not([aria-busy=true]) { cursor: not-allowed; }
   #app :is(.ow-icon-btn, .cw-icon-button) { display: grid; place-items: center; min-width: 34px; min-height: 38px; }
   #app .owner-app .ow-canvas { margin: 0; padding: 18px clamp(12px, 3vw, 28px) 28px; }
   #app .creator-app main.cw-main { margin: 0; padding: 20px clamp(12px, 3vw, 28px); flex: 1; height: auto; min-height: 0; }
-  #app :is(.ow-canvas:has(.messages-page), .cw-main:has(.messages-page)) { padding: 0; }
-  #app :is(.ow-canvas, .cw-main) .messages-page { height: calc(100dvh - 56px); min-height: 0; }
-  #app .cw-main:has(.messages-page) .cw-canvas-footer { display: none; }
   .workspace-main .account-entry { width: min(470px, calc(100% - 32px)); padding: 24px 0; }
   .workspace-main .account-entry-inner { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .account-entry-inner .account-box { order: -1; min-width: 0; }
@@ -81,8 +53,6 @@ button:disabled:not([aria-busy=true]) { cursor: not-allowed; }
   .account-entry-inner .account-context > p { font-size: 14px; margin-bottom: 12px; }
   .account-entry-inner .account-benefits { display: none; }
   .workspace-main .discovery-masonry { column-count: 2; }
-  .find-page .find-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .find-page { --find-gutter: 20px; }
 }
 
 @media (max-width: 900px) {
@@ -192,151 +162,26 @@ button:disabled:not([aria-busy=true]) { cursor: not-allowed; }
   .workspace-main .page h1, #app .ow-canvas > .page :is(.page-heading, .section-title) h1 { font-size: 26px; line-height: 1.3; }
   .page :is(.page-heading, .section-title) { flex-wrap: wrap; gap: 12px; align-items: center; }
   .page .page-heading p, .page .section-title p { font-size: 14px; margin-top: 5px; text-wrap: balance; }
-  .page :is(.booking-workspace, .wallet-workspace, .service-layout, .editor-layout) { grid-template-columns: minmax(0, 1fr); gap: 16px; }
-  .page :is(.wallet-tools, .booking-side, .service-nav, .editor-side) { position: static; min-width: 0; }
-  .page .service-nav { display: flex; flex-wrap: wrap; padding: 5px; }
-  .page .service-nav button { padding: 8px 10px; font-size: 14px; }
+  .page :is(.booking-workspace, .wallet-workspace, .editor-layout) { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .page :is(.wallet-tools, .booking-side, .editor-side) { position: static; min-width: 0; }
   .page :is(.panel, .workspace-panel, .wallet-tools .panel, .wallet-balances .panel) { padding: 16px; }
   .page .wallet-balances .balance-card strong { font-size: 23px; }
   .page .pagination { flex-wrap: wrap; gap: 12px; }
   .page .pagination button { padding: 7px 12px; }
-  .activity-page .activity-toolbar, .activity-page .activity-list { width: calc(100% - 32px); }
-  .activity-page .activity-toolbar { flex-wrap: wrap; gap: 10px; padding: 14px 0; }
-  .activity-toolbar .activity-tabs, .activity-toolbar .activity-tools { padding: 0; gap: 6px; }
-  .activity-toolbar .activity-tabs button { font-size: 14px; padding: 8px 12px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-page { padding: 24px 16px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-header { grid-template-columns: 86px minmax(0, 1fr); gap: 18px; margin-bottom: 32px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-avatar { width: 86px; height: 86px; font-size: 30px; }
-  .user-home-page .user-home-title-row { flex-wrap: wrap; gap: 8px; }
-  .user-home-header .user-home-title-row h1 { font-size: 22px; }
-  .user-home-header .home-display { flex: 1 1 175px; }
-  .user-home-header .user-home-actions { flex: 0 0 auto; min-height: 38px; }
-  .user-home-header .user-home-actions.is-self { display: none; }
-  .user-home-header .user-home-actions :is(.follow-button, .user-home-follow) { min-height: 36px; min-width: 76px; padding: 6px 16px; font-size: 14px; }
-  .user-home-header .user-home-bio { margin: 12px 0; font-size: 15px; }
-  .user-home-header .user-home-stats { gap: 12px; font-size: 14px; }
-  .workspace-main .compose-page { --compose-gutter: 16px; }
-  .compose-page .compose-columns { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 18px 0; }
-  .compose-page .compose-header { padding: 20px 0; flex-wrap: wrap; gap: 10px; }
-  .compose-page .compose-header h1 { font-size: 28px; }
-  .compose-page .compose-preview { max-width: 450px; margin: auto; }
-  .compose-page .compose-actions { flex-wrap: wrap; }
-  .compose-page .compose-section-heading { flex-wrap: wrap; gap: 10px; }
-  #app :is(.owner-app .ow-canvas, .creator-app .cw-main):has(.single-post-page) { padding: 0; }
-  #app :is(.ow-canvas, .cw-main) .single-post-page {
-    width: 100%;
-    height: calc(100dvh - 56px);
-    min-height: 0;
-    padding: 0;
-  }
-  .workspace-main .single-post-page {
-    width: 100%;
-    height: var(--tenant-space);
-    min-height: 0;
-    padding: 0;
-  }
-  .workspace-main .single-post-page .post-detail-v2, :is(.ow-canvas, .cw-main) .single-post-page .post-detail-v2,
-  .feed-post-modal .post-detail-v2 {
-    height: 100%;
-    min-height: 0;
-    grid-template-columns: minmax(0, 1fr);
-    /* 短竖屏给作者、正文、两行回复和互动按钮预留空间。 */
-    grid-template-rows: min(31dvh, 285px, max(104px, 100% - 330px)) minmax(0, 1fr);
-    border-radius: 0;
-  }
-  .feed-post-modal {
-    width: calc(100vw - 24px);
-    height: calc(100dvh - 24px);
-    max-height: calc(100dvh - 24px);
-    overflow: auto;
-    overscroll-behavior: contain;
-    border-radius: 16px;
-  }
-  .feed-post-modal > .post-close { top: 8px; right: 8px; }
-  .post-detail-v2 .user-post-media { border-radius: 0; }
-  .post-detail-v2 .user-post-copy { padding: 12px 15px 0; border-radius: 0; }
-  .feed-post-modal .post-detail-v2:has(.feed-text-cover) .user-post-copy > header { padding-right: 40px; }
-  .post-detail-v2 .user-post-copy > header { gap: 8px; flex-wrap: wrap; }
-  .post-detail-v2 .user-post-copy .post-author-name { font-size: 14px; min-width: 64px; }
-  .user-post-detail.post-detail-v2 .follow-button { min-width: 60px; min-height: 34px; font-size: 14px; padding: 5px 12px; }
-  .user-post-detail .post-discussion-reading { padding: 0; scrollbar-gutter: auto; }
-  .user-post-detail.post-detail-v2 .community-post-article { padding: 12px 0 18px; }
-  .user-post-detail.post-detail-v2 .community-post-article h1 { font-size: 19px; }
-  .user-post-detail.post-detail-v2 .feed-text-cover { padding: 20px; min-height: 0; overflow: hidden; }
-  .user-post-detail.post-detail-v2 .feed-text-cover h2 { font-size: 20px; overflow-wrap: anywhere; }
-  .user-post-detail.post-detail-v2 .feed-text-cover p { -webkit-line-clamp: 4; }
-  .user-post-detail.post-detail-v2:has(.user-post-media > .feed-text-cover) { grid-template-rows: minmax(0, 1fr); }
-  .user-post-detail.post-detail-v2 .user-post-media:has(> .feed-text-cover) { display: none; }
 }
 
 /* 横屏同时保留图片、正文和评论输入区，翻图键与弹窗关闭键分开。 */
-@media (min-width: 500px) and (max-width: 900px) and (max-height: 540px) {
-  :is(.single-post-page, .feed-post-modal) .post-detail-v2:has(.user-post-media > img),
-  .property-post-dialog[open]:has(.post-media > img) {
-    grid-template-columns: minmax(0, 1fr) minmax(368px, 62%);
-    grid-template-rows: minmax(0, 1fr);
-  }
-  :is(.feed-post-modal, .property-post-dialog):has(:is(.post-media, .user-post-media) > img) > .post-close {
-    inset: 8px auto auto 8px;
-  }
-  /* 底栏跨两列，输入与互动按钮不再挤占右侧的正文高度。 */
-  :is(.single-post-page, .feed-post-modal) .post-detail-v2:has(.user-post-media > img) {
-    grid-template-rows: max-content minmax(72px, 1fr) auto;
-    overflow-y: auto;
-  }
-  .post-detail-v2:has(.user-post-media > img) .user-post-media { grid-row: 1 / 3; }
-  .post-detail-v2:has(.user-post-media > img) :is(.user-post-copy, .post-discussion) { display: contents; }
-  .post-detail-v2:has(.user-post-media > img) :is(.user-post-copy > header, .post-discussion-reading) {
-    margin-inline: 12px;
-  }
-  .post-detail-v2:has(.user-post-media > img) :is(.discussion-compose-area, .user-post-copy > p) {
-    grid-column: 1 / -1;
-    padding-inline: 12px;
-  }
-  .post-detail-v2 .user-post-copy > header { padding-block: 4px; }
-  .post-detail-v2 .discussion-compose-area { padding-block: 4px; }
-  .post-detail-v2 .discussion-compose-row { row-gap: 0; }
-  .post-detail-v2 .discussion-footer-actions { flex-grow: 0; gap: 6px; }
-  .post-detail-v2 .discussion-footer-actions button { min-height: 34px; }
-  .post-detail-v2 .discussion-replying { margin-bottom: 4px; }
-  .property-post-dialog[open]:has(.post-photo-placeholder) { grid-template-rows: 48px minmax(0, 1fr); }
-  .property-post-dialog .post-owner { gap: 6px; padding: 6px 10px; }
-  .post-owner > div:not(.follow-control) { flex-basis: 106px; }
-  .post-detail .discussion-compose-area { padding-block: 4px; }
-}
-@media (max-width: 900px) and (max-height: 540px) {
-  .property-post-dialog .post-discussion { grid-template-rows: minmax(72px, 1fr) auto; }
-}
-@media (max-width: 900px) and (max-height: 650px) {
-  .post-media .post-image-count, .user-post-media .post-image-count {
-    top: 8px;
-    left: 50%;
-    transform: translateX(-50%);
-  }
-  .post-media .post-image-dots, .user-post-media .post-image-dots { bottom: 10px; }
-}
 
 @media (max-width: 359px) {
   #app .discovery-sidebar { padding-inline: 10px 6px; gap: 6px; }
+  /* 320px 下给 16 个等宽字符至少 128px，避免最长账号挤到第三行。 */
+  #app .discovery-brand { padding-inline: 6px; }
   #app .discovery-sidebar-bottom { gap: 6px; }
   #app .discovery-sidebar-bottom .sidebar-account-name { font-size: 13px; }
   .post-tile .post-tile-copy { padding-inline: 14px; }
 }
 
 @media (max-width: 720px) {
-  #app .messages-page { grid-template-columns: minmax(0, 1fr); }
-  .messages-page:has(.messages-thread) .messages-rail, .messages-page .messages-welcome { display: none; }
-  .messages-page .messages-rail { grid-template-rows: 58px minmax(0, 1fr); }
-  .messages-page :is(.messages-rail-heading, .messages-thread-heading) { padding: 0 14px; gap: 9px; height: 58px; }
-  .messages-page button.messages-back { display: inline-flex; flex-shrink: 0; }
-  .messages-page .messages-person { gap: 12px; min-height: 74px; padding: 12px 16px; }
-  .messages-page .messages-timeline { padding: 14px; }
-  .messages-page .messages-composer-wrap { padding: 12px; }
-  .messages-page .messages-composer { gap: 8px; }
-  .messages-page .messages-composer button { padding-inline: 12px; }
-  .activity-page .activity-tools { margin-left: auto; gap: 16px; }
-  .activity-toolbar .activity-tabs { width: 100%; justify-content: space-between; }
-  .activity-toolbar .activity-tabs button { padding-inline: 8px; }
   .workspace-main .feed-page .discovery-top { padding-inline: 15px; }
   .workspace-main .feed-search { width: 100%; }
   /* 对称预留传统滚动条。浮动滚动条不占位置时，用内容宽度保留同样的页边距。 */
@@ -353,15 +198,6 @@ button:disabled:not([aria-busy=true]) { cursor: not-allowed; }
   .workspace-main .discovery-feed-title h1 { font-size: 19px; }
   .workspace-main .discovery-feed-title > span { font-size: 13px; }
   .workspace-main .feed-card { margin-bottom: 18px; }
-  .workspace-main .find-page { --find-gutter: 14px; }
-  .find-page .find-mast h1 { font-size: 26px; }
-  .find-page .find-result-heading h2 { font-size: 19px; }
-  .find-page .find-location-notice { flex-basis: 100%; order: 1; }
-  .find-page .find-result-heading { gap: 8px; }
-  .find-page .find-count { margin-left: auto; font-size: 12px; }
-  .find-page .find-band .find-pick { padding-inline: 8px; }
-  .find-page .find-sort { padding: 5px; }
-  .find-page .find-grid { grid-template-columns: minmax(0, 1fr); }
   .discovery-main .discovery-masonry { column-count: 1; }
   .page .wallet-balances { grid-template-columns: minmax(0, 1fr); }
   .page .wallet-balances .panel {
@@ -376,20 +212,8 @@ button:disabled:not([aria-busy=true]) { cursor: not-allowed; }
   .wallet-page .wallet-balances .balance-card .hint { grid-column: 1 / -1; margin: 0; }
   .workspace-main .account-box { padding: 18px; }
   .workspace-main .account-box .auth-tabs { margin-bottom: 20px; }
-  .user-home-header .user-home-other-actions { justify-content: flex-start; gap: 8px; }
-  .user-home-page .user-home-account { row-gap: 4px; overflow-wrap: anywhere; }
-  .user-home-page .user-home-actions .follow-error { right: auto; left: 0; width: min(230px, calc(100vw - 118px)); }
 }
 @media (max-width: 560px) {
   #app :is(.ow-brand, .cw-brand, .ow-brand-rule, .cw-brand-rule, .ow-account span:last-child, .cw-account > span:nth-child(2), .cw-account .cw-icon) { display: none; }
   #app :is(.ow-top-actions, .cw-top-actions) { gap: 3px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-header { grid-template-columns: 64px minmax(0, 1fr); gap: 14px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-avatar { width: 64px; height: 64px; font-size: 24px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-title-row { align-items: flex-start; flex-direction: column; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .home-display { flex: none; max-width: 100%; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-info :is(.user-home-stats, .user-home-bio) { margin-left: -78px; }
-  :is(.workspace-main, .ow-canvas, .cw-main) .user-home-info .user-home-bio { margin-top: 20px; }
-  .compose-page .compose-photos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .compose-page .compose-region-fields label { padding-inline: 8px; }
-  .compose-page .compose-region-fields select { font-size: 13px; }
 }

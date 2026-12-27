@@ -3,7 +3,8 @@ import { onMounted, ref } from 'vue'
 import { request, post, put } from '../api'
 import { emptyPage } from '../journey'
 import { localTime, money, type Page } from '../types'
-import { couponFen, type Campaign } from '../coupons'
+import AccountDialog from '../components/AccountDialog.vue'
+import { couponFen, stages, type Campaign } from '../coupons'
 import { beijingInput, beijingInstant } from '../business-time'
 import PaginationBar from '../components/PaginationBar.vue'
 import '../coupons.css'
@@ -28,12 +29,7 @@ const blank = (now = Date.now()) => ({
   until: beijingInput(now + 30 * 86400_000),
 })
 const form = ref(blank())
-const labels: Record<string, string> = {
-  DRAFT: '草稿',
-  PREPARING: '发布中',
-  OPEN: '已发布',
-  STOPPED: '已停止',
-}
+const preview = ref<Campaign>()
 async function load(page = 1) {
   const seq = ++generation
   loading.value = true
@@ -87,6 +83,9 @@ async function save() {
       version: target.value?.version,
     }
     const end = Date.parse(d.claimEnd)
+    if (!d.name) throw new Error('请填写活动名称')
+    if (d.discountFen <= 0) throw new Error('优惠面额须大于 0 元')
+    if (!Number.isSafeInteger(d.total) || d.total < 1) throw new Error('请填写正整数发行量')
     if (Date.parse(d.claimStart) >= end) throw new Error('领券开始须早于结束')
     if (Date.parse(d.useUntil) < end) throw new Error('用券截止不得早于领券结束')
     if (id) await put(api + '/' + id, d)
@@ -106,7 +105,7 @@ async function action(c: Campaign, kind: 'publish' | 'stop' | 'reconcile') {
   error.value = ''
   notice.value = ''
   try {
-    await post(api + '/' + c.id + '/' + kind, {})
+    await post(api + '/' + c.id + '/' + kind + '?version=' + c.version, {})
     notice.value = {
       publish: '活动已发布。',
       stop: '已停止发放，已领优惠券仍可按原规则使用。',
@@ -116,6 +115,7 @@ async function action(c: Campaign, kind: 'publish' | 'stop' | 'reconcile') {
   } catch (e) {
     error.value = (e as Error).message
   } finally {
+    preview.value = undefined
     await load(list.value.page)
     busy.value = false
   }
@@ -167,21 +167,21 @@ onMounted(() => load())
       <header>
         <h3>{{ c.name }}</h3>
         <span class="badge">{{
-          c.status === 'OPEN' && Date.parse(c.claimEnd) <= Date.now() ? '领券已结束' : labels[c.status]
+          stages[c.stage] ?? '待核对'
         }}</span>
       </header>
       <p class="coupon-value">
         满 ¥{{ money(c.thresholdFen) }} 减 <b>¥{{ money(c.discountFen) }}</b>
       </p>
       <p>
-        领券 {{ localTime(c.claimStart) }} 至 {{ localTime(c.claimEnd) }}<br />用券截止
-        {{ localTime(c.useUntil) }}
+        开抢　{{ localTime(c.claimStart) }}<br />结束　{{ localTime(c.claimEnd) }}<br />用券　{{ localTime(c.useUntil) }} 前
       </p>
       <dl class="coupon-stats">
         <div
           v-for="[name, value] in [
             ['总量', c.total],
-            ['剩余', c.remaining],
+            ['剩余', c.accepting ?? '待核对'],
+            ['在途', c.processing ?? '待核对'],
             ['已领', c.claimed],
             ['已用', c.used],
             ['过期', c.expired],
@@ -192,16 +192,19 @@ onMounted(() => load())
           <dd>{{ value }}</dd>
         </div>
       </dl>
+      <p v-if="c.stage === 'PAUSED'" class="quiet-note">领取入口已暂停，请核对库存。无法确认时将保留暂停状态。</p>
+      <p v-if="c.status === 'PREPARING'" class="quiet-note">发布尚未完成，可继续发布并核对结果。</p>
       <div class="coupon-actions">
+        <RouterLink v-if="c.status === 'OPEN' && c.stage !== 'ENDED'" :to="{ path: '/', query: { campaign: c.id } }">在首页查看</RouterLink>
         <button v-if="c.status === 'DRAFT'" class="secondary" :disabled="busy" @click="edit(c)">
           编辑草稿
         </button>
         <button
           v-if="['DRAFT', 'PREPARING'].includes(c.status)"
           :disabled="busy"
-          @click="action(c, 'publish')"
+          @click="preview = c"
         >
-          {{ c.status === 'PREPARING' ? '继续发布' : '发布活动' }}
+          {{ c.status === 'PREPARING' ? '继续发布' : '预览并发布' }}
         </button>
         <button
           v-if="['OPEN', 'PREPARING'].includes(c.status) && stopping !== c.id"
@@ -226,6 +229,19 @@ onMounted(() => load())
         ><button class="secondary" @click="stopping = 0">取消</button>
       </div>
     </article>
+    <AccountDialog v-if="preview" title="确认发布活动" :locked="busy" @close="preview = undefined">
+      <div class="coupon-preview">
+        <h3>{{ preview.name }}</h3>
+        <p class="coupon-value">满 ¥{{ money(preview.thresholdFen) }} 减 <b>¥{{ money(preview.discountFen) }}</b></p>
+        <p>共 {{ preview.total }} 张，每位租客限领 1 张。仅适用于你名下房源的首期线上租金。</p>
+        <p>开抢　{{ localTime(preview.claimStart) }}<br>结束　{{ localTime(preview.claimEnd) }}<br>截止用券　{{ localTime(preview.useUntil) }}</p>
+        <p>发布后不能再修改规则，提前停止发放不会收回已领的券。</p>
+        <div class="coupon-actions">
+          <button class="secondary" :disabled="busy" @click="preview = undefined">再检查一下</button>
+          <button :disabled="busy" @click="action(preview, 'publish')">{{ busy ? '正在发布…' : '确认发布' }}</button>
+        </div>
+      </div>
+    </AccountDialog>
     <PaginationBar v-bind="{ page: list.page, size: list.size, total: list.total }" @change="load" />
   </section>
 </template>

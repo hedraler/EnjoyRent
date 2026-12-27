@@ -52,7 +52,7 @@
 }
 .coupon-stats {
   margin: 15px 0;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   background: var(--theme-raised, #f4f7f3);
   padding: 12px;
   border-radius: 6px;
@@ -111,6 +111,13 @@
     padding: 14px;
   }
   .coupon-stats {
-    gap: 4px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
   }
 }
+
+.coupon-preview { overflow-wrap:anywhere; line-height:1.7; }
+.coupon-preview h3 { margin:0; }
+.coupon-preview .coupon-actions { justify-content:flex-end; margin-top:18px; }
+.coupon-actions :is(button,a) { min-height:44px; display:inline-flex; align-items:center; }
+.coupon-actions a { color:var(--green); font-size:14px; font-weight:600; }

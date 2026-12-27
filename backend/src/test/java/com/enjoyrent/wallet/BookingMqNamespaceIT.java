@@ -1,5 +1,6 @@
 package com.enjoyrent.wallet;
 
+import com.enjoyrent.fixture.LocalBroker;
 import org.apache.rocketmq.client.ClientConfig;
 import org.apache.rocketmq.client.exception.MQBrokerException;
 import org.apache.rocketmq.client.exception.MQClientException;
@@ -14,8 +15,8 @@ import java.util.Map;
 
 /** Script-only alternative to docker exec. Every broker operation addresses one name in this run. */
 class BookingMqNamespaceIT {
-    private static final String BROKER = System.getProperty("test.mq.broker", "127.0.0.1:10911");
-    private static final String NAMESRV = System.getProperty("test.mq.namesrv", "127.0.0.1:9876");
+    private static final String BROKER = LocalBroker.ADDRESS;
+    private static final String NAMESRV = LocalBroker.NAMESERVER;
     private static final long TIMEOUT = 5_000;
 
     @Test void manageIsolatedTopics() throws Exception {
@@ -68,7 +69,7 @@ class BookingMqNamespaceIT {
     private void clean(MQClientAPIImpl api, List<String> topics, List<String> groups) throws Exception {
         for (String topic : topics) {
             if (brokerHasTopic(api, topic)) api.deleteTopicInBroker(BROKER, topic, TIMEOUT);
-            if (hasRoute(api, topic)) api.deleteTopicInNameServer(NAMESRV, "EnjoyRentCluster", topic, TIMEOUT);
+            if (hasRoute(api, topic)) api.deleteTopicInNameServer(NAMESRV, LocalBroker.CLUSTER, topic, TIMEOUT);
         }
         for (String group : groups) api.deleteSubscriptionGroup(BROKER, group, true, TIMEOUT);
         assertAbsent(api, topics, groups);

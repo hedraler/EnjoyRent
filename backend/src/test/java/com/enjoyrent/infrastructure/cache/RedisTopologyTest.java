@@ -84,7 +84,7 @@ class RedisTopologyTest {
     @Test
     void testClasspathIsStandalone() {
         runner.withPropertyValues("spring.profiles.active=demo", "app.infra.host=127.0.0.1",
-                "REDIS_SIM_PASSWORD=unused").run(context -> {
+                "REDIS_TEST_PORT=16379", "REDIS_SIM_PASSWORD=unused").run(context -> {
             assertThat(context).hasNotFailed();
             assertThat(context.getEnvironment().getActiveProfiles()).contains("test", "demo");
             var factory = context.getBean(LettuceConnectionFactory.class);
@@ -93,5 +93,11 @@ class RedisTopologyTest {
             assertThat(context.getBean(DataRedisProperties.class).getPassword()).isNull();
             assertThat(context.getBean(CacheMasterFence.class).managed()).isFalse();
         });
+    }
+
+    @Test
+    void unconfiguredTestHasNoLiveRedisEndpoint() {
+        runner.withPropertyValues("spring.profiles.active=demo", "app.infra.host=127.0.0.1")
+                .run(context -> assertThat(context.getBean(LettuceConnectionFactory.class).getPort()).isZero());
     }
 }

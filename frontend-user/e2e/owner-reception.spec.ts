@@ -579,3 +579,19 @@ for (const state of ['对方已确认', '本人已确认', '逾期', '已产生�
     expect(writes).toHaveLength(0)
   })
 }
+
+for (const [status, expected] of [
+  ['PENDING', '正在释放到场奖励预留'],
+  ['REVIEW', '到场奖励预留还需人工核实'],
+  ['DONE', '本次到场奖励预留已释放。'],
+  [undefined, '请在推广钱包核对本次到场奖励预留'],
+] as const) {
+  test('关闭预约时依据实际钱包回执展示预留进度 ' + (status ?? '历史记录'), async ({ page }) => {
+    const { rows } = await fixture(page)
+    const record = rows.find(row => row.id === requested)!
+    Object.assign(record, { status: 'EXPIRED', arrivalReservationId: 891, arrivalReleaseStatus: status })
+    await page.goto('/owner/bookings?id=' + requested)
+    await expect(page.getByText(expected)).toBeVisible()
+    if (status !== 'DONE') await expect(page.getByText('本次到场奖励预留已释放。')).toHaveCount(0)
+  })
+}

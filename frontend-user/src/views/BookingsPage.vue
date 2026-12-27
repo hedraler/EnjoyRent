@@ -7,6 +7,7 @@ import { bookingWindow } from '../components/orders/booking-calendar'
 import BookingWindowHint from '../components/orders/BookingWindowHint.vue'
 import { unitPath } from '../unit-details'
 import { post, request, user } from '../api'
+import { ensureClick } from '../promotion-clicks'
 import { money, localTime, type Page } from '../types'
 import { emptyPage, stateName, type Booking, type Intent, type Reward } from '../journey'
 import FileUploader from '../components/FileUploader.vue'
@@ -112,8 +113,11 @@ function create() {
     const startsAt = beijingInstant(starts.value)
     windowRange.value = bookingWindow(Date.now())
     if (!windowRange.value.allows(Date.parse(startsAt))) throw new Error('请在可预约时段内选择看房时间')
+    const unitId = linkedUnit || unit.value
+    if (!unitId) throw new Error('请选择出租对象')
+    await ensureClick(unitId)
     await post('/api/bookings', {
-      unitId: linkedUnit || unit.value,
+      unitId,
       startsAt,
       requestId: requestId.value,
     })

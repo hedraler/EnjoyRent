@@ -39,7 +39,8 @@ const owners = ref<Page<OwnerApplication>>({ items: [], page: 1, size: 10, total
   properties = ref<Page<Property>>({ items: [], page: 1, size: 10, total: 0 })
 const reasons = ref<Record<number, string>>({}),
   identity = ref<Record<number, string>>({})
-const selectedId = ref<number | null>(null)
+const linkedHome = ref(tab.value === 'properties' && /^[1-9]\d*$/.test(String(query.id || '')) ? Number(query.id) : 0)
+const selectedId = ref<number | null>(linkedHome.value || null)
 const confirmation = ref('')
 const failed = ref(false)
 const expanded = ref(false)
@@ -115,6 +116,14 @@ async function load(page = 1) {
   error.value = ''
   try {
     const path = paths[requestedTab]
+    if (requestedTab === 'properties' && linkedHome.value) {
+      const home = await request<Property>('/api/admin/properties/' + linkedHome.value)
+      if (current !== generation) return
+      properties.value = { items: [home], total: 1, size: 1, page: 1 }
+      selectedId.value = home.id
+      status.value = home.status
+      return
+    }
     const data = await request<
       Page<OwnerApplication> | Page<HousingApplication> | Page<CreatorApplication> | Page<Property>
     >(`/api/admin/${path}?status=${status.value}&page=${page}&size=10`)
@@ -146,6 +155,7 @@ async function load(page = 1) {
   }
 }
 function switchTab(value: ReviewTab) {
+  linkedHome.value = 0
   confirmation.value = ''
   tab.value = value
   status.value = 'PENDING'
@@ -592,6 +602,7 @@ onMounted(() => load())
             @change="load"
           />
         </aside>
+        <button v-if="linkedHome" class="secondary" @click="switchTab('properties')">返回房源审核列表</button>
         <article v-if="selectedProperty" :key="selectedProperty.id" class="panel review-detail">
           <div class="row-between">
             <div>

@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { request } from '../api'
+import { request, user } from '../api'
 import type { PropertySocial, PublicAuthor } from '../property-post'
 import OutlineIcon from './OutlineIcon.vue'
 import UserAvatar from './UserAvatar.vue'
 
 const props = defineProps<{ propertyId: number }>()
-const emit = defineEmits<{ settled: [] }>()
+const emit = defineEmits<{ settled: []; favorite: [value:boolean] }>()
 const owner = ref<PublicAuthor | null>(null)
 const displayName = computed(() => owner.value?.displayName?.trim() || owner.value?.username?.trim() || '')
 
@@ -17,7 +17,8 @@ watch(
     onCleanup(() => controller.abort())
     owner.value = null
     try {
-      const data = await request<PropertySocial>(`/api/properties/${id}/social`, { signal: controller.signal }, false)
+      const data = await request<PropertySocial>(`/api/properties/${id}/social`, { signal: controller.signal }, Boolean(user.value))
+      if (!controller.signal.aborted) emit('favorite', data.favorited)
       if (!controller.signal.aborted && data?.owner && Number.isSafeInteger(data.owner.userId) && data.owner.userId > 0)
         owner.value = data.owner
     } catch {

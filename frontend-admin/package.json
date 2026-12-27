@@ -7,9 +7,10 @@
     "node": ">=22.18.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5174",
+    "dev": "node ../infra/micro/dev-client.mjs",
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1 --port 4174 --strictPort",
+    "test": "vitest run src",
     "test:e2e": "playwright test",
     "format": "prettier --write src e2e *.ts *.json index.html"
   },

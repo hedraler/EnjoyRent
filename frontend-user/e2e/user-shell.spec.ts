@@ -77,6 +77,7 @@ async function fixture(page: Page, roles = ['TENANT'], username = person.usernam
         sampleTitle: req.postDataJSON().draftTitle, sampleBody: req.postDataJSON().draftBody,
       } : null)
     if (path === '/api/me/unread-counts') return send({ notifications: 3, messages: 2 })
+    if (path === '/api/me/support-cases') return list([])
     if (path === '/api/me/business-notices') return send({ items: [], page: 1, size: 10, total: 0, unreadTotal: 0 })
     if (path === '/api/posts')
       return req.method() === 'POST'
@@ -468,7 +469,7 @@ test('我的悬浮到浮层不消失，Escape回到触发项，更多固定在�
   await page.getByRole('heading', { name: '发现生活里的好去处' }).click()
   await expect(popup).toHaveCount(0)
 })
-test('更多打开独立个人资料，旧设置地址可用，已移除的申诉入口不再加载工单', async ({ page }) => {
+test('更多打开独立个人资料，旧设置地址可用，旧投诉入口仅显示本人回执', async ({ page }) => {
   const { writes, queries } = await fixture(page)
   await page.goto('/me')
   await page.getByRole('button', { name: '更多', exact: true }).hover()
@@ -499,8 +500,11 @@ test('更多打开独立个人资料，旧设置地址可用，已移除的申�
   await expect(page).toHaveURL(/\/me\/profile$/)
   await expect(name).toHaveValue('新的展示名')
   await page.goto('/service?tab=cases&subjectType=INTENT&subjectId=42')
-  await expect(page).toHaveURL(/\/service$/)
-  await expect(page.getByRole('heading', { name: '业务通知', exact: true })).toBeVisible()
+  await expect(page).toHaveURL('/me/cases')
+  await expect(page.getByRole('heading', { name: '我的工单', exact: true })).toBeVisible()
+  await expect(page.getByText(/暂无回执/)).toBeVisible()
+  await expect(page.getByLabel('问题说明')).toHaveCount(0)
+  expect(queries.some(url => url.pathname === '/api/me/support-cases')).toBe(true)
   expect(queries.some(url => url.pathname === '/api/support-cases')).toBe(false)
 })
 test('普通用户可以发布管理帖子，房东管理入口及直接访问仍受限制', async ({ page }) => {
@@ -666,7 +670,7 @@ test('用户端即使有管理员角色，也没有审核入口或管理接口�
 
 test('窄屏登录说明的标题不留下单字尾行', async ({ page }) => {
   await page.goto('/login')
-  const title = page.locator('.account-context h1')
+  const title = page.getByRole('heading', { name: '登录享租客', exact: true })
   await expect(title).toBeVisible()
   await page.evaluate(() => document.fonts.ready)
   for (const width of [320, 329, 336, 360, 390]) {

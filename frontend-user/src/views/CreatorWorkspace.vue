@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import '../creator-workspace.css'
+import '../creator-workspace-overrides.css'
+import '../creator-management.css'
+import '../creator-discovery.css'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { request, user } from '../api'

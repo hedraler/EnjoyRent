@@ -1,0 +1,1107 @@
+{
+  "fk_user_role_user": {
+    "table": "user_role",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "fk_file_object_uploader": {
+    "table": "file_object",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_profile_ibfk_1": {
+    "table": "owner_profile",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_profile_ibfk_2": {
+    "table": "owner_profile",
+    "parent": "verified_owner",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_application_ibfk_1": {
+    "table": "owner_application",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_application_ibfk_2": {
+    "table": "owner_application",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_application_ibfk_3": {
+    "table": "owner_application",
+    "parent": "verified_owner",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "review_event_ibfk_1": {
+    "table": "review_event",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": [
+      "property"
+    ]
+  },
+  "creator_profile_ibfk_1": {
+    "table": "creator_profile",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "creator_application_ibfk_1": {
+    "table": "creator_application",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "creator_application_ibfk_2": {
+    "table": "creator_application",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "creator_application_ibfk_3": {
+    "table": "creator_application",
+    "parent": "community_post",
+    "local": [],
+    "remote": [
+      "user"
+    ]
+  },
+  "operation_event_ibfk_1": {
+    "table": "operation_event",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": [
+      "property",
+      "promotion",
+      "trade",
+      "wallet",
+      "message",
+      "search"
+    ]
+  },
+  "fk_user_profile_avatar": {
+    "table": "user_profile",
+    "parent": "file_object",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "user_profile_ibfk_1": {
+    "table": "user_profile",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_housing_application_ibfk_1": {
+    "table": "owner_housing_application",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_housing_application_ibfk_2": {
+    "table": "owner_housing_application",
+    "parent": "owner_application",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_housing_application_ibfk_3": {
+    "table": "owner_housing_application",
+    "parent": "app_user",
+    "local": [
+      "user"
+    ],
+    "remote": []
+  },
+  "owner_housing_application_ibfk_4": {
+    "table": "owner_housing_application",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "user"
+    ]
+  },
+  "rental_property_ibfk_1": {
+    "table": "rental_property",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "property"
+    ]
+  },
+  "rental_property_ibfk_2": {
+    "table": "rental_property",
+    "parent": "verified_owner",
+    "local": [],
+    "remote": [
+      "property"
+    ]
+  },
+  "rental_unit_ibfk_1": {
+    "table": "rental_unit",
+    "parent": "rental_property",
+    "local": [
+      "property"
+    ],
+    "remote": []
+  },
+  "property_revision_ibfk_1": {
+    "table": "property_revision",
+    "parent": "rental_property",
+    "local": [
+      "property"
+    ],
+    "remote": []
+  },
+  "cooperation_ibfk_1": {
+    "table": "cooperation",
+    "parent": "rental_unit",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "cooperation_ibfk_2": {
+    "table": "cooperation",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "cooperation_ibfk_3": {
+    "table": "cooperation",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "community_post_ibfk_1": {
+    "table": "community_post",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "community_post_ibfk_2": {
+    "table": "community_post",
+    "parent": "cooperation",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "promotion_touch_ibfk_1": {
+    "table": "promotion_touch",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "promotion_touch_ibfk_2": {
+    "table": "promotion_touch",
+    "parent": "community_post",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "promotion_touch_ibfk_3": {
+    "table": "promotion_touch",
+    "parent": "cooperation",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "promotion_touch_ibfk_4": {
+    "table": "promotion_touch",
+    "parent": "rental_unit",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "post_region_ibfk_1": {
+    "table": "post_region",
+    "parent": "community_post",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "user_post_view_ibfk_1": {
+    "table": "user_post_view",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "user_post_view_ibfk_2": {
+    "table": "user_post_view",
+    "parent": "community_post",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "user_property_view_ibfk_1": {
+    "table": "user_property_view",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "user_property_view_ibfk_2": {
+    "table": "user_property_view",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "post_favorite_ibfk_1": {
+    "table": "post_favorite",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "post_favorite_ibfk_2": {
+    "table": "post_favorite",
+    "parent": "community_post",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "property_stats_version_ibfk_1": {
+    "table": "property_stats_version",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_post_like_ibfk_1": {
+    "table": "property_post_like",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_post_like_ibfk_2": {
+    "table": "property_post_like",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_post_favorite_ibfk_1": {
+    "table": "property_post_favorite",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_post_favorite_ibfk_2": {
+    "table": "property_post_favorite",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_post_comment_ibfk_1": {
+    "table": "property_post_comment",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_post_comment_ibfk_2": {
+    "table": "property_post_comment",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "user_follow_ibfk_1": {
+    "table": "user_follow",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "user_follow_ibfk_2": {
+    "table": "user_follow",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_comment_reply_ibfk_1": {
+    "table": "property_comment_reply",
+    "parent": "property_post_comment",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "property_comment_reply_ibfk_2": {
+    "table": "property_comment_reply",
+    "parent": "property_post_comment",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "community_post_comment_ibfk_1": {
+    "table": "community_post_comment",
+    "parent": "community_post",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "community_post_comment_ibfk_2": {
+    "table": "community_post_comment",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "community_post_comment_ibfk_3": {
+    "table": "community_post_comment",
+    "parent": "community_post_comment",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "community_comment_like_ibfk_1": {
+    "table": "community_comment_like",
+    "parent": "community_post_comment",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "community_comment_like_ibfk_2": {
+    "table": "community_comment_like",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "property_comment_like_ibfk_1": {
+    "table": "property_comment_like",
+    "parent": "property_post_comment",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "property_comment_like_ibfk_2": {
+    "table": "property_comment_like",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "community_post_like_ibfk_1": {
+    "table": "community_post_like",
+    "parent": "community_post",
+    "local": [
+      "promotion"
+    ],
+    "remote": []
+  },
+  "community_post_like_ibfk_2": {
+    "table": "community_post_like",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "promotion"
+    ]
+  },
+  "booking_ibfk_1": {
+    "table": "booking",
+    "parent": "rental_unit",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_ibfk_2": {
+    "table": "booking",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_ibfk_3": {
+    "table": "booking",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_ibfk_4": {
+    "table": "booking",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_ibfk_5": {
+    "table": "booking",
+    "parent": "verified_owner",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_ibfk_6": {
+    "table": "booking",
+    "parent": "wallet_reservation",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "fk_reschedule_booking": {
+    "table": "booking_reschedule",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "fk_reschedule_proposer": {
+    "table": "booking_reschedule",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_payment_ibfk_1": {
+    "table": "booking_payment",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "deposit_transaction_ibfk_1": {
+    "table": "deposit_transaction",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "fk_deposit_entry_transaction_kind": {
+    "table": "deposit_entry",
+    "parent": "deposit_transaction",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "attendance_window_ibfk_1": {
+    "table": "attendance_window",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "attendance_window_ibfk_2": {
+    "table": "attendance_window",
+    "parent": "verified_owner",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "attendance_window_ibfk_3": {
+    "table": "attendance_window",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "lease_intent_ibfk_1": {
+    "table": "lease_intent",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "lease_intent_ibfk_2": {
+    "table": "lease_intent",
+    "parent": "rental_unit",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "lease_intent_ibfk_3": {
+    "table": "lease_intent",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "lease_intent_ibfk_4": {
+    "table": "lease_intent",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "lease_intent_ibfk_5": {
+    "table": "lease_intent",
+    "parent": "wallet_reservation",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "reward_claim_ibfk_1": {
+    "table": "reward_claim",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "reward_claim_ibfk_2": {
+    "table": "reward_claim",
+    "parent": "lease_intent",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "reward_claim_ibfk_3": {
+    "table": "reward_claim",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "reward_claim_ibfk_4": {
+    "table": "reward_claim",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "reward_claim_ibfk_5": {
+    "table": "reward_claim",
+    "parent": "wallet_reservation",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "booking_outbox_ibfk_1": {
+    "table": "booking_outbox",
+    "parent": "booking",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "fk_booking_accept_event": {
+    "table": "booking_outbox",
+    "parent": "operation_event",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "support_case_ibfk_1": {
+    "table": "support_case",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "support_case_ibfk_2": {
+    "table": "support_case",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "reward_reversal_ibfk_1": {
+    "table": "reward_reversal",
+    "parent": "reward_claim",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "reward_reversal_ibfk_2": {
+    "table": "reward_reversal",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "lease_contract_ibfk_1": {
+    "table": "lease_contract",
+    "parent": "lease_intent",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "lease_contract_ibfk_2": {
+    "table": "lease_contract",
+    "parent": "rental_unit",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "lease_contract_ibfk_3": {
+    "table": "lease_contract",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "lease_contract_ibfk_4": {
+    "table": "lease_contract",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "rent_bill_ibfk_1": {
+    "table": "rent_bill",
+    "parent": "lease_contract",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "coupon_campaign_ibfk_1": {
+    "table": "coupon_campaign",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "coupon_claim_ibfk_1": {
+    "table": "coupon_claim",
+    "parent": "coupon_campaign",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "user_coupon_ibfk_1": {
+    "table": "user_coupon",
+    "parent": "coupon_claim",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "user_coupon_ibfk_2": {
+    "table": "user_coupon",
+    "parent": "coupon_campaign",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "user_coupon_ibfk_3": {
+    "table": "user_coupon",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "user_coupon_ibfk_4": {
+    "table": "user_coupon",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "rent_payment_ibfk_1": {
+    "table": "rent_payment",
+    "parent": "user_coupon",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "rent_payment_ibfk_2": {
+    "table": "rent_payment",
+    "parent": "rent_bill",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "rent_payment_ibfk_3": {
+    "table": "rent_payment",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "rent_payment_ibfk_4": {
+    "table": "rent_payment",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "trade"
+    ]
+  },
+  "rent_payment_ibfk_5": {
+    "table": "rent_payment",
+    "parent": "deposit_transaction",
+    "local": [
+      "trade"
+    ],
+    "remote": []
+  },
+  "fk_wallet_user": {
+    "table": "wallet_account",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "wallet"
+    ]
+  },
+  "fk_wallet_transaction_account": {
+    "table": "wallet_transaction",
+    "parent": "wallet_account",
+    "local": [
+      "wallet"
+    ],
+    "remote": []
+  },
+  "fk_wallet_entry_account": {
+    "table": "wallet_entry",
+    "parent": "wallet_account",
+    "local": [
+      "wallet"
+    ],
+    "remote": []
+  },
+  "fk_wallet_entry_transaction": {
+    "table": "wallet_entry",
+    "parent": "wallet_transaction",
+    "local": [
+      "wallet"
+    ],
+    "remote": []
+  },
+  "fk_wallet_release_transaction": {
+    "table": "wallet_reservation",
+    "parent": "wallet_transaction",
+    "local": [
+      "wallet"
+    ],
+    "remote": []
+  },
+  "fk_wallet_reservation_account": {
+    "table": "wallet_reservation",
+    "parent": "wallet_account",
+    "local": [
+      "wallet"
+    ],
+    "remote": []
+  },
+  "fk_wallet_reserve_transaction": {
+    "table": "wallet_reservation",
+    "parent": "wallet_transaction",
+    "local": [
+      "wallet"
+    ],
+    "remote": []
+  },
+  "notification_ibfk_1": {
+    "table": "notification",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "notification_ibfk_2": {
+    "table": "notification",
+    "parent": "operation_event",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "conversation_ibfk_1": {
+    "table": "conversation",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "conversation_ibfk_2": {
+    "table": "conversation",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "fk_conversation_merge_target": {
+    "table": "conversation",
+    "parent": "conversation",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "conversation_context_ibfk_1": {
+    "table": "conversation_context",
+    "parent": "conversation",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "consultation_message_ibfk_1": {
+    "table": "consultation_message",
+    "parent": "conversation_context",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "consultation_message_ibfk_2": {
+    "table": "consultation_message",
+    "parent": "conversation",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "consultation_message_ibfk_3": {
+    "table": "consultation_message",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "social_notification_ibfk_1": {
+    "table": "social_notification",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "social_notification_ibfk_2": {
+    "table": "social_notification",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "social_notification_ibfk_3": {
+    "table": "social_notification",
+    "parent": "rental_property",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "social_notification_ibfk_4": {
+    "table": "social_notification",
+    "parent": "property_post_comment",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "message_post_share_ibfk_1": {
+    "table": "message_post_share",
+    "parent": "consultation_message",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "message_post_share_ibfk_2": {
+    "table": "message_post_share",
+    "parent": "community_post",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "post_share_request_ibfk_1": {
+    "table": "post_share_request",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "post_share_request_ibfk_2": {
+    "table": "post_share_request",
+    "parent": "community_post",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "post_share_recipient_ibfk_1": {
+    "table": "post_share_recipient",
+    "parent": "post_share_request",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "post_share_recipient_ibfk_2": {
+    "table": "post_share_recipient",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "post_share_recipient_ibfk_3": {
+    "table": "post_share_recipient",
+    "parent": "conversation",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "post_share_recipient_ibfk_4": {
+    "table": "post_share_recipient",
+    "parent": "consultation_message",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "post_share_recipient_ibfk_5": {
+    "table": "post_share_recipient",
+    "parent": "consultation_message",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "chat_read_cursor_ibfk_1": {
+    "table": "chat_read_cursor",
+    "parent": "conversation",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  },
+  "chat_read_cursor_ibfk_2": {
+    "table": "chat_read_cursor",
+    "parent": "app_user",
+    "local": [],
+    "remote": [
+      "message"
+    ]
+  },
+  "business_notice_entry_ibfk_1": {
+    "table": "business_notice_entry",
+    "parent": "notification",
+    "local": [
+      "message"
+    ],
+    "remote": []
+  }
+}

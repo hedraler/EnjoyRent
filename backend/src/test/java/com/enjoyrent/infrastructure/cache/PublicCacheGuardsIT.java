@@ -313,7 +313,7 @@ class PublicCacheGuardsIT {
         until(() -> b.cache.localVersion("property.public",42)==21);
         String lock = ROOT+"guards:load-lock:property.public:42";
         String address = "redis://" + System.getProperty("test.redis.host","127.0.0.1") + ":"
-                + Integer.getInteger("test.redis.port",16379);
+                + com.enjoyrent.fixture.LocalRedis.port();
         Path log = isolatedFiles.resolve("crashed-lock-owner.log");
         Path args = isolatedFiles.resolve("lock-owner.args");
         String classpath = System.getProperty("surefire.test.class.path",System.getProperty("java.class.path"))

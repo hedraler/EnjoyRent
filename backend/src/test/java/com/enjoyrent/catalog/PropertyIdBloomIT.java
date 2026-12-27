@@ -68,7 +68,7 @@ class PropertyIdBloomIT {
 
     private ControlledRedis connect() {
         var connection = new LettuceConnectionFactory(System.getProperty("test.redis.host", "127.0.0.1"),
-                Integer.getInteger("test.redis.port", 16379));
+                com.enjoyrent.fixture.LocalRedis.port());
         connection.afterPropertiesSet();
         connections.add(connection);
         return new ControlledRedis(connection);

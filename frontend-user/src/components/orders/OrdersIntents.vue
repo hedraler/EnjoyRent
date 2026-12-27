@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportButton from '../ReportButton.vue'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, post, request, user } from '../../api'
@@ -329,8 +330,7 @@ const monthLabel = (iso: string) =>
                 取消意向
               </button>
             </div>
-            <RouterLink v-if="!reasonAction" class="report-link"
-              :to="{ path: '/reports', query: { subjectType: 'INTENT', subjectId: selected.id } }">投诉成交意向</RouterLink>
+            <ReportButton v-if="!reasonAction" subject="INTENT" :id="selected.id" :summary="homeName(selected)">投诉成交意向</ReportButton>
             <form v-if="reasonAction" class="oi-reason" @submit.prevent="sendReason">
               <label
                 >{{ reasonAction === 'cancel' ? '取消原因' : '争议与核查依据'

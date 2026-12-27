@@ -15,7 +15,7 @@ class HomeRankStoreIT {
     @Test
     void leasesTombstonesAndRecoveryUseGenerationBoundaries() {
         String host = System.getProperty("test.redis.host", "127.0.0.1");
-        int port = Integer.parseInt(System.getProperty("test.redis.port", "16379"));
+        int port = com.enjoyrent.fixture.LocalRedis.port();
         if (!"127.0.0.1".equals(host) || port < 1 || port > 65535 || (port >= 17379 && port <= 17381)) {
             throw new IllegalArgumentException("首页排名测试只允许连接本机独立测试 Redis");
         }

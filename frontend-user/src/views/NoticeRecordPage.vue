@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../business-notices.css'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { post, user } from '../api'
@@ -78,11 +79,8 @@ const mayPayBill = computed(
     canPayBill(contract.value, bill.value, user.value?.id ?? 0, !!letter.value?.paymentsEnabled, now.value),
 )
 const credit = computed(() => (contract.value && bill.value ? billCredit(contract.value, bill.value) : 0))
-const {options,couponId,needsOptions,discount,couponsBusy,couponError,refreshOptions} =
-  useBillCoupons(bill,credit,computed(()=>allowed.value && kind.value==='bill' && mayPayBill.value))
-const net = computed(() =>
-  !bill.value ? 0 : bill.value.status === 'PAID' ? bill.value.paidFen : bill.value.amountFen - credit.value - discount.value,
-)
+const { picker, couponId, discount, couponsBusy, couponError, refreshOptions, payable: net } =
+  useBillCoupons(bill, credit, computed(() => allowed.value && kind.value === 'bill' && !!contract.value && contract.value.tenantUserId === user.value?.id))
 const first = computed(() => contract.value && firstBill(contract.value))
 const closedContract = computed(
   () =>
@@ -349,7 +347,7 @@ onMounted(() => {
           <template v-if="kind === 'booking'">
             <h2>
               <OutlineIcon :name="booking.status === 'PAID' ? 'calendar' : 'bill'" :size="18" />{{
-                mayPayBooking ? '付款确认' : booking.status === 'PAID' ? '到场核验' : '预约款记录'
+                mayPayBooking ? '付款确认' : booking.status === 'PAID' ? '到场核验' : '预约款明细'
               }}
             </h2>
             <template v-if="mayPayBooking"
@@ -483,8 +481,8 @@ onMounted(() => {
                 <dd>{{ timestamp(bill.paidAt ?? bill.dueAt) }}</dd>
               </div>
             </dl>
-            <BillCouponChoice v-if="needsOptions" :options="options" :coupon-id="couponId" :busy="busy" :loading="couponsBusy"
-              :error="couponError" @choose="couponId=$event" @reload="refreshOptions++" />
+            <BillCouponChoice :picker="picker" :busy="busy" />
+            <p v-if="bill.status === 'PAID' && bill.couponId">已用优惠券 #{{ bill.couponId }} · 已抵扣 {{ amount(discount) }}</p>
             <template v-if="mayPayBill"
               ><button class="bn-primary" :disabled="busy || couponsBusy || !!couponError" @click="act('bill')">
                 确认模拟支付 {{ amount(net) }}<OutlineIcon name="arrow" :size="16" />

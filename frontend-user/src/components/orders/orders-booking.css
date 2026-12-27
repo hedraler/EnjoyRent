@@ -336,6 +336,7 @@
   flex: 1;
 }
 .ob-home-name {
+  overflow-wrap: anywhere;
   display: flex;
   gap: 10px;
   flex-wrap: wrap;

@@ -1,0 +1,273 @@
+{
+  "admin.AdminOperations.ModeratedPost": [
+    "cooperationId",
+    "hiddenReason"
+  ],
+  "admin.AdminOperations.Partnership": [
+    "reason"
+  ],
+  "agent.AssistantCatalog.Check": ["unit", "publicPlaceId"],
+  "promotion.dto.CommuteContracts.Estimate": ["route"],
+  "promotion.dto.CommuteContracts.Route": ["meters"],
+  "promotion.dto.CommuteContracts.Leg": ["seconds", "meters", "line", "direction", "board", "alight", "stops"],
+  "promotion.dto.CommuteContracts.Request": ["limitSeconds", "checkAll"],
+  "agent.AssistantCatalog.Change": [
+    "unit"
+  ],
+  "agent.AssistantCatalog.IndexPage": [
+    "next"
+  ],
+  "agent.AssistantCatalog.Inventory": [
+    "next"
+  ],
+  "agent.AssistantCatalog.Unit": [
+    "bath",
+    "facing",
+    "photoFileId"
+  ],
+  "booking.creator.CreatorRewards.ManagedReward": [
+    "intentId",
+    "reason",
+    "settledAt",
+    "reversalReason",
+    "reversedAt"
+  ],
+  "booking.dto.BookingContracts.Booking": [
+    "acceptedAt",
+    "address",
+    "arrivalReservationId",
+    "arrivedAt",
+    "noShowReportedAt",
+    "paymentDeadline",
+    "reschedule",
+    "source",
+    "coverFileId",
+    "reviewReason",
+    "reviewBlocked",
+    "arrivalReleaseStatus"
+  ],
+  "booking.dto.BookingContracts.Intent": [
+    "contractId",
+    "contractStatus",
+    "firstBillId",
+    "ownerSignedAt",
+    "source",
+    "tenantSignedAt",
+    "reviewReason",
+    "reviewBlocked"
+  ],
+  "booking.dto.BookingContracts.Reward": [
+    "intentId",
+    "reason"
+  ],
+  "booking.dto.ContractContracts.Bill": [
+    "couponId",
+    "paidAt",
+    "paymentId"
+  ],
+  "booking.dto.ContractContracts.Contract": [
+    "tenantSignedAt",
+    "ownerSignedAt",
+    "tenantSignature"
+  ],
+  "booking.dto.OrderHome": [
+    "coverFileId"
+  ],
+  "booking.service.TradeLetters.Letter": [
+    "booking",
+    "billId",
+    "home",
+    "contract",
+    "intent"
+  ],
+  "booking.service.TradeLetters.Home": [
+    "photoId"
+  ],
+  "catalog.dto.CatalogContracts.UnitDetails": [
+    "description",
+    "orientation",
+    "photoFileIds",
+    "shower",
+    "toilet",
+    "washer",
+    "wifi"
+  ],
+  "catalog.dto.CatalogContracts.UnitView": [
+    "details"
+  ],
+  "catalog.dto.CatalogContracts.OtherRoom": [
+    "coverFileId"
+  ],
+  "catalog.dto.CatalogContracts.View": [
+    "housingApplicationId",
+    "reviewBlocked"
+  ],
+  "catalog.post.PropertyPostContracts.Comment": [
+    "replyToCommentId",
+    "replyToUsername"
+  ],
+  "coupon.Coupons.Activity": [
+    "remaining"
+  ],
+  "coupon.Coupons.Campaign": [
+    "stoppedAt",
+    "accepting",
+    "processing"
+  ],
+  "coupon.Coupons.Result": [
+    "couponId",
+    "reason"
+  ],
+  "coupon.Coupons.Ticket": [
+    "billId",
+    "contractId",
+    "usedAt"
+  ],
+  "coupon.Coupons.Offer": [
+    "claimId"
+  ],
+  "owner.dto.OwnerContracts.HousingView": [
+    "identityApplicationId",
+    "rentalPropertyId",
+    "reviewedAt",
+    "reviewReason",
+    "reviewBlocked"
+  ],
+  "owner.dto.OwnerContracts.View": [
+    "reviewedAt",
+    "reviewReason",
+    "verifiedOwnerId",
+    "firstHousing"
+  ],
+  "owner.workspace.OwnerIntentOptions.Option": [
+    "activityAt",
+    "bookingStatus",
+    "photoFileId",
+    "title"
+  ],
+  "owner.workspace.OwnerWorkspaceService.Overview": [
+    "firstRequest",
+    "firstOffer",
+    "nextVisit"
+  ],
+  "owner.workspace.OwnerWorkspaceService.Visit": [
+    "paymentDeadline"
+  ],
+  "promotion.dto.CreatorApplicationContracts.Application": [
+    "bio",
+    "postId",
+    "draftTitle",
+    "draftBody",
+    "reviewedAt",
+    "reviewReason"
+  ],
+  "promotion.dto.CreatorManagementContracts.PropertySummary": [
+    "area",
+    "monthlyRentFen",
+    "photoFileId",
+    "propertyId",
+    "unavailableReason"
+  ],
+  "promotion.dto.PostCommentContracts.Author": [
+    "avatarFileId",
+    "bio"
+  ],
+  "promotion.dto.PostCommentContracts.Comment": [
+    "replyToCommentId",
+    "replyToUsername"
+  ],
+  "promotion.dto.PromotionContracts.Post": [
+    "cooperationId",
+    "monthlyRentFen",
+    "propertyId",
+    "unitArea",
+    "unitId",
+    "rentalMode",
+    "unitName",
+    "community"
+  ],
+  "promotion.dto.PromotionContracts.UnitPostSummary": [
+    "coverFileId"
+  ],
+  "statement.StatementController.Line": [
+    "billId",
+    "bookingId",
+    "contractId",
+    "couponId",
+    "grossFen",
+    "original"
+  ],
+  "support.ProfileContracts.Profile": [
+    "avatarFileId",
+    "bio",
+    "contact",
+    "email"
+  ],
+  "support.SupportContracts.Case": [
+    "unitId",
+    "resolution",
+    "reviewBlocked"
+  ],
+  "support.SupportContracts.Notice": [
+    "readAt"
+  ],
+  "support.SupportContracts.Conversation": [
+    "lastMessage",
+    "lastMessageAt"
+  ],
+  "support.SupportContracts.Message": [
+    "sharedPost"
+  ],
+  "support.SupportContracts.SharedPost": [
+    "title",
+    "body",
+    "photoFileId",
+    "authorUserId",
+    "authorUsername"
+  ],
+  "support.notice.BusinessNoticeService.Notice": [
+    "readAt",
+    "workspace",
+    "caseId"
+  ],
+  "support.notice.BusinessNoticeService.OwnerNotice": [
+    "bookingId",
+    "contractId",
+    "readAt"
+  ],
+  "support.profile.UserHomeContracts.Home": [
+    "bio",
+    "avatarFileId"
+  ],
+  "support.share.PostShareContracts.Recipient": [
+    "lastMessageAt"
+  ],
+  "support.social.SocialContracts.Activity": [
+    "body",
+    "commentId",
+    "propertyId",
+    "propertyTitle",
+    "photoFileId",
+    "readAt",
+    "relationship"
+  ],
+  "transport.AuditTrail.Event": [
+    "actorUserId"
+  ],
+  "transport.Workspace.Summary": [
+    "accountId"
+  ],
+  "transport.Workspace.Home": [
+    "area",
+    "photoId",
+    "rentFen",
+    "unitId"
+  ],
+  "wallet.dto.WalletContracts.Summary": [
+    "accountId"
+  ],
+  "wallet.dto.WalletContracts.Reservation": [
+    "releaseTransactionId",
+    "releasedAt"
+  ]
+}

@@ -25,6 +25,11 @@ export interface Cooperation {
   version: number
   reason: string
 }
+/** 精确分页保留总数。快速检索未读完时只返回经复核的下一页标记。 */
+export type PostPage = Omit<Page<Post>, 'total'> & (
+  | { total: number; hasNext?: boolean }
+  | { total?: undefined; hasNext: boolean }
+)
 export interface Post {
   id: number
   authorUserId: number
@@ -71,6 +76,7 @@ export interface Booking {
   version: number
   source: Source | null
   arrivalReservationId: number | null
+  arrivalReleaseStatus?: 'PENDING' | 'REVIEW' | 'DONE'
   paymentDeadline: string | null
   paymentStatus: string
   arrivedAt: string | null

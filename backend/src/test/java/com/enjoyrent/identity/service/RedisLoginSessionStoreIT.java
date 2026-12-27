@@ -30,7 +30,7 @@ class RedisLoginSessionStoreIT {
     @BeforeEach
     void setup() {
         factory = new LettuceConnectionFactory("127.0.0.1",
-                Integer.getInteger("test.redis.port", 16379));
+                com.enjoyrent.fixture.LocalRedis.port());
         factory.afterPropertiesSet();
         redis = new StringRedisTemplate(factory);
         properties = new JwtProperties("test", "test", "test", Path.of("unused"),

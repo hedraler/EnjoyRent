@@ -579,3 +579,157 @@ test('工作台旧链接在桌面和窄屏只应用结构化条件', async ({ pa
   }
   expect(state.calls.every(x=>!x.query.has('q') && !x.query.has('keyword'))).toBe(true)
 })
+
+// 明确控制写入与列表刷新的先后，避免依赖网速决定 Esc 是否生效。
+function delayResponse() {
+  let release!: () => void
+  const pending = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return { pending, release }
+}
+
+async function openRewardDispute(page: Page) {
+  const state = await fixture(page)
+  await page.goto('/creator/rewards')
+  await page.getByRole('button', { name: '详情', exact: true }).first().click()
+  const drawer = page.getByRole('dialog', { name: '收益详情', exact: true })
+  await drawer.getByRole('button', { name: '提出异议' }).click()
+  const reason = drawer.getByLabel('异议依据')
+  await reason.fill('到场核实记录与实际情况不一致，请核查。')
+  const submit = drawer.getByRole('button', { name: '提交异议，暂停结算' })
+  const requests = () => state.calls.filter((x) => x.path.endsWith('/dispute'))
+  return { drawer, submit, requests, state, reason }
+}
+
+test('收益异议确认后无需等待列表即可退出，旧刷新不能覆盖冲正筛选', async ({ page }) => {
+  const { drawer, submit, requests, state } = await openRewardDispute(page)
+  const refresh = delayResponse()
+  const list = page.locator('.cm-rewards-table tbody tr')
+  let waiting = false
+  await page.route('**/api/creator/rewards?*', async (route) => {
+    if (new URL(route.request().url()).searchParams.get('status') === 'all') {
+      waiting = true
+      await refresh.pending
+    }
+    await route.fallback()
+  })
+  try {
+    await submit.click()
+    await expect(drawer).toContainText('争议核查中')
+    await expect.poll(() => waiting).toBe(true)
+    await page.keyboard.press('Escape')
+    await expect(drawer, '刷新未返回时 Esc 必须关闭已确认的详情').toBeHidden()
+    await page.getByRole('button', { name: /^已冲正/ }).click()
+    await expect(list).toHaveCount(1)
+    await expect(list.first()).toContainText('已冲正')
+    const oldResponse = page.waitForResponse((response) => {
+      const url = new URL(response.url())
+      return url.pathname === '/api/creator/rewards' && url.searchParams.get('status') === 'all'
+    })
+    refresh.release()
+    const response = await oldResponse
+    expect(response.ok()).toBe(true)
+    expect(await response.finished()).toBeNull()
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    )
+  } finally {
+    refresh.release()
+  }
+  await expect.poll(() => state.calls.filter((x) => x.path === '/api/creator/rewards').length).toBe(3)
+  await expect(page.getByRole('button', { name: /^已冲正/ })).toHaveAttribute('aria-pressed', 'true')
+  await expect(list).toHaveCount(1)
+  await list.getByRole('button', { name: '详情', exact: true }).click()
+  await expect(drawer).toContainText('原结算记录保留')
+  await expect(drawer.getByRole('button', { name: '提出异议' })).toHaveCount(0)
+  expect(requests()).toHaveLength(1)
+  expect(state.errors).toEqual([])
+})
+
+test('收益异议确认后刷新失败，重试只读列表且不能使用旧记录重复提交', async ({ page }) => {
+  const { drawer, submit, requests, state } = await openRewardDispute(page)
+  await page.route(
+    '**/api/creator/rewards?*',
+    (route) => route.fulfill({ status: 503, json: { code: 50301, message: '收益刷新失败', data: null } }),
+    { times: 1 },
+  )
+  await submit.click()
+  await expect(drawer).toContainText('争议核查中')
+  await drawer.getByRole('button', { name: '关闭抽屉' }).click()
+  await expect(page.getByRole('status')).toContainText('异议已提交')
+  await expect(page.getByRole('alert')).toContainText('收益刷新失败')
+  const rows = page.locator('.cm-rewards-table tbody tr')
+  await expect(rows, '刷新失败不能重新打开过期的异议期明细').toHaveCount(0)
+  await expect(page.locator('.cm-summary-value')).toHaveCount(0)
+  await page.getByRole('button', { name: '重新加载收益' }).click()
+  await expect(rows.first()).toContainText('争议中')
+  await expect(page.locator('.cm-summary-value')).toHaveText(['¥1,272.32', '¥19.88', '¥1,013.88'])
+  await rows.first().getByRole('button', { name: '详情', exact: true }).click()
+  await expect(drawer).toContainText('争议核查中')
+  await expect(drawer.getByRole('button', { name: '提出异议' })).toHaveCount(0)
+  expect(requests()).toHaveLength(1)
+  expect(state.errors).toEqual([])
+})
+
+test('收益异议写入未确认时阻止退出，写入失败保留依据并可重试', async ({ page }) => {
+  const { drawer, submit, requests, state, reason } = await openRewardDispute(page)
+  const pending = delayResponse()
+  const close = drawer.getByRole('button', { name: '关闭抽屉' })
+  const evidence = await reason.inputValue()
+  let attempts = 0
+  await page.route('**/api/rewards/*/dispute', async (route) => {
+    if (++attempts > 1) return route.fallback()
+    await pending.pending
+    await route.fulfill({ status: 503, json: { code: 50301, message: '异议提交失败', data: null } })
+  })
+  try {
+    await submit.click()
+    await expect.poll(() => attempts).toBe(1)
+    await expect(close).toBeDisabled()
+    await expect(drawer.getByRole('button', { name: '提交中…' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(drawer).toBeVisible()
+    await expect(reason).toBeDisabled()
+  } finally {
+    pending.release()
+  }
+  await expect(drawer.getByRole('alert')).toContainText('异议提交失败')
+  await expect(reason).toHaveValue(evidence)
+  await expect(close).toBeEnabled()
+  await submit.click()
+  await expect(drawer).toContainText('争议核查中')
+  await close.click()
+  await expect(drawer).toBeHidden()
+  await expect(page.locator('.cm-rewards-table tbody tr').first()).toContainText('争议中')
+  expect(attempts).toBe(2)
+  expect(requests()).toHaveLength(1)
+  expect(requests()[0]?.body.reason).toBe(evidence)
+  expect(state.errors).toEqual([])
+})
+
+test('收益异议保留超长原文，修改为 500 字后只发送一次', async ({ page }) => {
+  const { drawer, submit, requests, state, reason } = await openRewardDispute(page)
+  const evidence = '到场记录与事实不符。'.repeat(50)
+  expect(evidence).toHaveLength(500)
+  await reason.fill(evidence + '续')
+  await expect(reason).toHaveValue(evidence + '续')
+  await expect(submit, '501 字异议依据不应允许提交').toBeDisabled()
+  await expect(reason).toHaveAttribute('aria-invalid', 'true')
+  await expect(drawer.getByRole('alert')).toContainText('请删减 1 字')
+  await drawer.locator('#reward-dispute').dispatchEvent('submit')
+  await reason.fill('  依据太短  ')
+  await expect(submit).toBeDisabled()
+  await reason.fill('到场记录与事实不符。')
+  await expect(submit).toBeEnabled()
+  expect(requests()).toHaveLength(0)
+  await reason.fill(evidence)
+  await expect(drawer.getByRole('alert')).toHaveCount(0)
+  await expect(reason).toHaveAttribute('aria-invalid', 'false')
+  await submit.click()
+  await expect(drawer).toContainText('争议核查中')
+  expect(requests()).toHaveLength(1)
+  expect(requests()[0]?.body.reason).toBe(evidence)
+  expect(state.errors).toEqual([])
+})

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import '../property-post.css'
+import '../post-comments.css'
+import '../post-share.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { post, request, user } from '../api'

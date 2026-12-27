@@ -3,19 +3,17 @@ import { chromium, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { parseEnv } from 'node:util'
+import { backend, baseURL, agent, demoPassword, verifyEnvironment, register, issuer } from './lab-live.mjs'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 
 const root = fileURLToPath(new URL('../../', import.meta.url))
-const out = resolve(root, '.local/assistant-evidence', new Date().toISOString().replace(/[:.]/g, '-'))
+const mode = ['demo', 'review', 'inventory', 'restart'].find((x) => process.argv.includes('--'+x)) ?? 'journey'
+const out = resolve(root, '../EnjoyRent微服务改造/证据/06/agent-ui', mode, new Date().toISOString().replace(/[:.]/g, '-'))
 await mkdir(out, { recursive: true })
 console.log('Screenshots', out)
-const baseURL = 'http://127.0.0.1:5273'
-const backend = 'http://127.0.0.1:18088'
-const agent = 'http://127.0.0.1:18019/api/agent/v1'
-const evidence = { checks: [], errors: [] }
+const evidence = { mode, checks: [], errors: [], responses: [], bookings: [] }
 const accounts = []
 const check = (ok, name) => {
   assert.ok(ok, name)
@@ -26,14 +24,18 @@ const button = (area, name) => area.getByRole('button', { name, exact: true })
 const field = (page) => page.getByRole('textbox', { name: '找房条件' })
 const shots = async (page, name) => {
   await page.evaluate(() => document.fonts.ready)
-  await page.screenshot({ path: resolve(out, name + '.png'), animations: 'disabled' })
+  await page.screenshot({
+    path: resolve(out, name + '.png'), animations: 'disabled',
+    mask: [page.locator('input[autocomplete=username],input[type=password],input[type=email],.ra-bubble,.ra-history-row strong,.ra-history-row small,.profile-name,.user-name')],
+    maskColor: '#cad8df',
+  })
 }
 const browser = await chromium.launch({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   headless: true,
 })
 let current
-async function create(width = 1440, height = 1000) {
+async function create(width = 1440, height = 900) {
   const context = await browser.newContext({
     baseURL,
     viewport: { width, height },
@@ -43,14 +45,20 @@ async function create(width = 1440, height = 1000) {
     timezoneId: 'Asia/Shanghai',
   })
   const page = await context.newPage()
-  page.setDefaultTimeout(9000)
+  page.setDefaultTimeout(16000)
   current = page
   page.on('pageerror', (e) => {
-    evidence.errors.push(e.name + ': ' + e.message.slice(0, 135))
+    evidence.errors.push(e.name)
     console.log('pageerror', evidence.errors.at(-1))
   })
   page.on('response', (r) => {
-    if (r.status() >= 400) console.log('http', r.status(), new URL(r.url()).pathname)
+    const path = new URL(r.url()).pathname
+    if (!path.startsWith('/api/')) return
+    const route = path.replace(/[0-9a-f-]{24,}/gi, '{id}').replace(/\/\d+(?=\/|$)/g, '/{n}')
+    const row = { route, method: r.request().method(), status: r.status(), request: r.headers()['x-request-id'] }
+    if (r.headers()['x-run-id']) row.runId = r.headers()['x-run-id']
+    evidence.responses.push(row)
+    if (r.status() >= 400) console.log('http', r.status(), route)
   })
   return page
 }
@@ -60,7 +68,7 @@ async function signIn(page, existing) {
     password: 'Aa!7' + randomBytes(10).toString('hex'),
   }
   if (!existing) {
-    const created = await page.request.post(backend + '/api/auth/register', { data: auth })
+    const created = await register(page.request, auth)
     assert.equal(created.status(), 201)
   }
   await page.goto('/find')
@@ -83,7 +91,7 @@ async function signIn(page, existing) {
   const tokens = (await (await login).json()).data
   assert.equal(
     JSON.parse(Buffer.from(tokens.accessToken.split('.')[1], 'base64url')).iss,
-    'enjoy-rent-browser',
+    issuer,
   )
   await page.waitForURL('**/agent')
   await expect(page.locator('.ra-ideas button')).toHaveCount(3)
@@ -93,7 +101,7 @@ async function signIn(page, existing) {
   const account = { headers, auth, user: tokens.user.id }
   accounts.push(account)
   const test = await page.request.get(backend + '/api/me', { headers })
-  check((await test.json()).data?.id === account.user, '平台登录身份与 18088 隔离服务一致')
+  check((await test.json()).data?.id === account.user, '平台登录身份与 24200 微服务网关一致')
   return account
 }
 async function ask(page, text) {
@@ -101,7 +109,8 @@ async function ask(page, text) {
   await field(page).fill(text)
   await expect(button(page, '发送')).toBeEnabled()
   await field(page).press('Enter')
-  await expect(page.locator('.ra-answer[data-msg]')).toHaveCount(count + 1)
+  // First access can include the cold Milvus collection load. The HTTP deadline stays unchanged.
+  await expect(page.locator('.ra-answer[data-msg]')).toHaveCount(count + 1, { timeout: 18000 })
   await expect(page.locator('.ra-error')).toHaveCount(0)
   return page.locator('.ra-answer[data-msg]').last()
 }
@@ -157,7 +166,7 @@ async function first(page, device) {
   await page.getByLabel('区域', { exact: true }).fill('杭州')
   await button(page, '填入对话框').click()
   await expect(field(page)).toHaveValue(/杭州/)
-  const firstReply = await ask(page, '想在杭州找一套整租，月租 4500 元以内。')
+  const firstReply = await ask(page, '想在杭州找一套整租，月租 4500 元以内，按月租从低到高排。')
   await expect(cards(firstReply)).toHaveCount(3)
   await expect(firstReply.locator('.ra-thumb img')).toHaveCount(3)
   await page.waitForFunction(() =>
@@ -223,7 +232,7 @@ async function compareAndReturn(page, initial, label) {
     same(await oral.locator('thead button').allTextContents(), names.slice(0, 2)),
     '口头追问与比较对应第二套及原前两套',
   )
-  const cheaper = await ask(page, '把预算降到 3200')
+  const cheaper = await ask(page, '把预算降到 3000')
   await expect(cards(cheaper)).toHaveCount(2)
   const lower = await sequence(cheaper)
   const current = await read(page, headers, '/sessions/' + sid)
@@ -231,7 +240,7 @@ async function compareAndReturn(page, initial, label) {
     same(current.messages.slice(0, 2), before.messages) &&
       same(await sequence(firstReply), firstIds) &&
       same(lower, firstIds.slice(0, 2)) &&
-      current.filters.budget === 3200 &&
+      current.filters.budget === 3000 &&
       current.filters.mode === 'WHOLE' &&
       current.filters.city === '杭州',
     '降预算保留城市和整租，历史快照与 ID 未变',
@@ -283,7 +292,7 @@ async function compareAndReturn(page, initial, label) {
   const search = page.getByRole('searchbox')
   await search.fill('不会存在的会话正文')
   await expect(page.getByText('没有匹配的对话')).toBeVisible()
-  await search.fill('降到 3200')
+  await search.fill('降到 3000')
   await expect(side.locator('.ra-history-row')).toHaveCount(1)
   await expect(side.locator('.ra-history-row')).toContainText('4500')
   await shots(page, label + '-search')
@@ -346,6 +355,7 @@ async function booking(page, initial, context, label, dropResponse) {
   const result = await read(page, headers, '/sessions/' + sid)
   const rows = await orders(page, headers)
   const order = rows[0]
+  evidence.bookings.push({ label, tenantId: order.tenantUserId, id: order.id, requestId: draft.requestId, unitId: order.unitId })
   check(
     posts === 1 &&
       rows.length === 1 &&
@@ -495,7 +505,7 @@ async function networkAndHistory(page, initial, detail) {
     await input.press('Enter')
     await expect(page.locator('.ra-working')).toBeVisible()
     await responded
-    const side = await openHistory(page, '降到 3200')
+    const side = await openHistory(page, '降到 3000')
     await side.locator('.ra-history-row').click()
     await expect(page.getByLabel('看房申请回执').last()).toContainText('已取消')
   } finally {
@@ -527,22 +537,22 @@ async function networkAndHistory(page, initial, detail) {
   )
   const before = await answers(page).count()
   try {
-    await input.fill('把预算调到 3178 元')
+    await input.fill('把预算调到 2978 元')
     await input.press('Enter')
     await started
     await button(page, '新对话').click()
     await expect(page.locator('.ra-greeting')).toBeVisible()
-    await (await openHistory(page, '降到 3200')).locator('.ra-history-row').click()
-    await expect(page.locator('.ra-bubble').last()).toContainText('3178')
+    await (await openHistory(page, '降到 3000')).locator('.ra-history-row').click()
+    await expect(page.locator('.ra-bubble').last()).toContainText('2978')
     await expect(page.locator('.ra-working')).toBeVisible()
   } finally {
     unblock()
   }
   await expect(answers(page)).toHaveCount(before + 1)
-  await expect(page.locator('.ra-bubble').filter({ hasText: '3178' })).toHaveCount(1)
+  await expect(page.locator('.ra-bubble').filter({ hasText: '2978' })).toHaveCount(1)
   await expect(cards(lastAnswer(page))).toHaveCount(2)
   check(
-    (await read(page, headers, '/sessions/' + sid)).filters.budget === 3178,
+    (await read(page, headers, '/sessions/' + sid)).filters.budget === 2978,
     '请求尚未送达时切出再返回，自动接续原回复且不重复发送',
   )
   const side = await openHistory(page)
@@ -629,13 +639,8 @@ async function isolation(page, initial, detail, order, alt) {
 // A new certificate, property and unit are created by their respective HTTP workflows.
 // Cleanup is restricted to the property created by this run, with an ownership/name check.
 async function inventoryLifecycle(page, tenant) {
-  const cfg = parseEnv(await readFile(resolve(root, '.env'), 'utf8'))
-  assert.ok(
-    cfg.DEMO_PASSWORD &&
-      /^enjoy_rent_test[a-z0-9_]*$/.test(cfg.MYSQL_TEST_DATABASE) &&
-      cfg.MYSQL_TEST_DATABASE !== cfg.MYSQL_DATABASE &&
-      cfg.MYSQL_TEST_USER !== cfg.MYSQL_USER,
-  )
+  await verifyEnvironment(page.request)
+  const cfg = { DEMO_PASSWORD: demoPassword() }
   const sessions = new Map()
   const nonce = randomBytes(5).toString('hex')
   const community = '澄海小筑' + nonce
@@ -670,7 +675,14 @@ async function inventoryLifecycle(page, tenant) {
       reason: '隔离测试，核验本次新增的虚构房源及室内照片。',
       version: pending.version,
     })
-    return request('owner', 'PUT', route + '/publication', { version: approved.version, published: true })
+    const published = await request('owner', 'PUT', route + '/publication', { version: approved.version, published: true })
+    const start = performance.now()
+    await expect.poll(async () => {
+      const response = await request(null, 'GET', '/api/properties?city=' + encodeURIComponent('宁波'))
+      return response.items.some((h) => h.id === pid && h.version === published.version)
+    }, { timeout: 30000 }).toBe(true)
+    ;(evidence.indexDelays ??= []).push({ pid, version: published.version, ms: Math.round(performance.now()-start) })
+    return published
   }
   async function unpublish() {
     if (!pid) return
@@ -801,7 +813,7 @@ async function inventoryLifecycle(page, tenant) {
     }
   }
 }
-// Opt-in: only the tracked 18019 sidecar is stopped. Spring, Vite and all data stay in place.
+// Opt-in: only the tracked 24208 service is stopped. Spring, Vite and all data stay in place.
 async function restartAndResize(page, tenant) {
   assert.equal(process.platform, 'win32')
   const manage = (...args) =>
@@ -861,7 +873,7 @@ async function restartAndResize(page, tenant) {
     await page.keyboard.press('Escape')
     await expect(fieldBox).toBeEnabled()
   }
-  const text = '把预算降到 3200 元'
+  const text = '把预算降到 3000 元'
   try {
     manage('-Stop')
     await expect
@@ -891,7 +903,7 @@ async function restartAndResize(page, tenant) {
   await expect(page.locator('.ra-error')).toHaveCount(0)
   const after = await read(page, tenant.headers, '/sessions/' + original)
   check(
-    after.filters.budget === 3200 &&
+    after.filters.budget === 3000 &&
       same(after.messages.slice(0, 2), before.messages) &&
       after.messages.filter((m) => m.text === text).length === 1 &&
       !after.messages.some((m) => m.unitIds?.some((id) => id.startsWith('U'))),
@@ -902,12 +914,12 @@ async function restartAndResize(page, tenant) {
 // One account, two separate browser contexts. The second browser has no local conversation state.
 async function reviewHistory(desktop) {
   const account = await signIn(desktop)
-  const first = await ask(desktop, '想在杭州找一套整租，月租 4500 元以内。')
+  const first = await ask(desktop, '想在杭州找一套整租，月租 4500 元以内，按月租从低到高排。')
   await expect(cards(first)).toHaveCount(3)
   const initial = await sequence(first)
   const sid = (await history(desktop, account.headers))[0].sessionId
   const original = (await read(desktop, account.headers, '/sessions/' + sid)).messages
-  const cheaper = await ask(desktop, '把预算降到 3200 元')
+  const cheaper = await ask(desktop, '把预算降到 3000 元')
   await expect(cards(cheaper)).toHaveCount(2)
   const lower = await sequence(cheaper)
   check(same(lower, initial.slice(0, 2)), '调低预算后保留原顺序的前两项')
@@ -954,7 +966,7 @@ async function reviewHistory(desktop) {
   await verify(desktop, 'desktop')
   const mobile = await create(390, 844)
   const other = await signIn(mobile, account.auth)
-  const side = await openHistory(mobile, '3200')
+  const side = await openHistory(mobile, '3000')
   await expect(side.locator('.ra-history-row')).toHaveCount(1)
   await side.locator('.ra-history-row').click()
   await verify(mobile, 'mobile')
@@ -965,10 +977,19 @@ async function reviewHistory(desktop) {
   )
   const names = await answers(mobile).last().locator('.ra-name strong').allTextContents()
   await expect(await ask(mobile, '第二套呢？')).toContainText(names[1])
+  const inventory = (await (await mobile.request.get(backend + '/api/rent-assistant/inventory', {
+    headers: other.headers,
+  })).json()).data.items
+  for (const rent of [3200, 3178]) {
+    const expected = inventory.filter((u) => u.city.startsWith('杭州') && u.rentalMode === 'WHOLE' && u.monthlyRentFen <= rent * 100)
+      .sort((x,y) => x.monthlyRentFen - y.monthlyRentFen || x.unitId - y.unitId).slice(0,3).map((u) => String(u.unitId))
+    const reply = await ask(mobile, '预算调整到 ' + rent + ' 元，按月租从低到高排')
+    check(expected.length >= 2 && same(expected, await sequence(reply)), '原预算 ' + rent + ' 与平台最新库存和价格逐一匹配')
+  }
   check((await orders(mobile, other.headers)).length === 0, '手机端恢复后可继续引用第二套，全程没有创建订单')
 }
 async function standalone(page, device) {
-  const url = 'http://127.0.0.1:8018/'
+  const url = 'http://127.0.0.1:24209/'
   const health = await (await page.request.get(url + 'api/agent/v1/health')).json()
   check(
     health.mode === 'demo' &&
@@ -991,7 +1012,7 @@ async function standalone(page, device) {
     ids.every((id) => /^U[0-9]+$/.test(id)),
     '独立演示只展示模拟单元并明确标注',
   )
-  await fit(page, device + ' 8018')
+  await fit(page, device + ' 24209')
   await shots(page, device + '-demo')
   await page.reload()
   await expect(cards(page)).toHaveCount(3)
@@ -1004,8 +1025,9 @@ async function standalone(page, device) {
   check(same(ids, await sequence(page)), '独立演示刷新、新建和历史搜索后单元顺序稳定')
 }
 try {
-  const page = await create(1718, 1290)
+  const page = await create(1440, 900)
   if (!process.argv.includes('--demo')) {
+    await verifyEnvironment(page.request)
     const source = await (await page.request.get(agent + '/health')).json()
     check(source.mode === 'enjoyrent' && source.parser === 'local', '真实平台来源、本地解析')
   }
@@ -1033,12 +1055,14 @@ try {
 } catch (e) {
   if (current && !current.isClosed()) {
     await shots(current, 'failure')
-    const text = await current.locator('body').innerText()
-    console.log(text.slice(-600))
+    evidence.failed = true
   }
   process.exitCode = 1
-  console.error(e.message.slice(0, 1400))
+  const safe = e.message.replace(/(Bearer |token|password|<input)[^\n]*/gi, '[hidden]').replace(/[\w.-]+@[\w.-]+/g,'[email]')
+  console.error(safe.slice(0, 900), e.stack?.split('\n').filter((s) => s.includes('agent-live.mjs')).slice(-3))
 } finally {
+  evidence.passed = !process.exitCode && !evidence.errors.length
+  evidence.accounts = accounts.map((x) => x.user)
   await writeFile(resolve(out, 'report.json'), JSON.stringify(evidence, null, 2))
   await browser.close()
 }

@@ -1,5 +1,6 @@
 package com.enjoyrent.infrastructure.messaging;
 
+import com.enjoyrent.fixture.LocalBroker;
 import com.enjoyrent.booking.service.BookingService;
 import com.enjoyrent.booking.mq.BookingOutbox;
 import com.enjoyrent.booking.mq.BookingMq;
@@ -31,7 +32,7 @@ public final class BookingCrashWorker {
         String password = input.readLine();
         String topic = input.readLine();
         if (!Boolean.getBoolean("enjoyrent.phase1.crashWorker")
-                || !url.matches("jdbc:mysql://127[.]0[.]0[.]1:[1-9][0-9]{0,4}/enjoy_rent_wallet_test_[0-9a-f]{32}[?].+")
+                || !url.matches("jdbc:mysql://127[.]0[.]0[.]1:23306/enjoy_rent_wallet_test_[0-9a-f]{32}[?].+")
                 || !user.matches("enjoy_rent_test[a-z0-9_]{0,17}")
                 || password.isBlank()
                 || !topic.matches("enjoy-rent-accept-[0-9a-f]{16}")) {
@@ -55,7 +56,7 @@ public final class BookingCrashWorker {
                 event -> {}, new ObjectMapper());
         var mq = new BookingMq(mock(BookingService.class), sql, clients);
         var producer = new DefaultMQProducer(topic + "-fault-producer");
-        producer.setNamesrvAddr("127.0.0.1:9876");
+        producer.setNamesrvAddr(LocalBroker.NAMESERVER);
         producer.setRetryTimesWhenSendFailed(0);
         producer.start();
         try {

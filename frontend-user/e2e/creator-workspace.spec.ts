@@ -227,6 +227,21 @@ test('概览展示真实响应，支持类型筛选、分页、下架，侧栏�
   expect(state.calls.some((call) => call.path.endsWith('/hide') && call.method === 'POST')).toBe(true)
 })
 
+test('创作者离开未提交的推广稿前可选择继续编辑或放弃', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/creator/publish')
+  const title = page.getByLabel('帖子标题', { exact: true })
+  await title.fill('今日的房源介绍')
+  const link = page.getByRole('link', { name: '管理我的帖子' })
+  await link.click()
+  const dialog = page.getByRole('dialog', { name: '要放弃未保存的修改吗？' })
+  await dialog.getByRole('button', { name: '继续编辑' }).click()
+  await expect(title).toHaveValue('今日的房源介绍')
+  await link.click()
+  await dialog.getByRole('button', { name: '放弃修改' }).click()
+  await expect(page).toHaveURL('/creator/posts')
+})
+
 test('推广发布沿用设计图，可上传、预览，失败保留草稿并只提交本人有效合作', async ({ page }) => {
   const state = await fixture(page, { failPublish: true })
   await page.goto('/creator/publish')

@@ -1,0 +1,4 @@
+# Overlay used only with an isolated pilot. No extra ports in persistent deployments.
+services:
+  postgres:
+    ports: ["127.0.0.1:25535:5433", "127.0.0.1:25536:5434"]

@@ -19,6 +19,7 @@ interface Notice extends Subject {
   readAt: string | null
 }
 interface SupportCase extends Subject {
+  unitId?: number | null
   reviewBlocked?: boolean
   reporterUserId: number
   reason: string
@@ -28,6 +29,7 @@ interface SupportCase extends Subject {
   resolution: string
 }
 interface Operation extends Subject {
+  service: string
   actorUserId: number | null
   actorKind: string
   action: string
@@ -204,6 +206,7 @@ async function resolve(item: SupportCase) {
               >
               · {{ localTime(item.createdAt) }}
             </p>
+            <p class="hint">{{ subjectNames[item.subjectType] }} #{{ item.subjectId }}<span v-if="item.unitId"> · 出租单元 #{{ item.unitId }}</span></p>
             <p class="description">{{ item.reason }}</p>
             <div v-if="item.evidenceFileIds.length" class="file-tags">
               <MaterialPreview v-for="file in item.evidenceFileIds" :key="file" :id="file" />
@@ -250,14 +253,14 @@ async function resolve(item: SupportCase) {
         </article>
       </div>
       <div v-else-if="tab === 'events'" class="op-list">
-        <article class="record-row" v-for="event in events" :key="event.id">
+        <article class="record-row" v-for="event in events" :key="event.service + '-' + event.id">
           <div>
             <h2>
               {{ actions[event.action] || event.action }} ·
               {{ subjectNames[event.subjectType] || event.subjectType }} #{{ event.subjectId }}
             </h2>
             <p class="hint record-refs">
-              <span>记录 #{{ event.id }}</span>
+              <span>{{ event.service }} · 记录 #{{ event.id }}</span>
               <span>{{ event.actorUserId ? '账号 #' + event.actorUserId : '系统' }}</span>
               <time :datetime="event.createdAt">{{ localTime(event.createdAt) }}</time>
             </p>

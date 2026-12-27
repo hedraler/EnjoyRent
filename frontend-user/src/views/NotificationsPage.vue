@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../notifications.css'
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { post, request } from '../api'

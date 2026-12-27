@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { hasRole, loadMe, saveTokens, storedTokens } from './api'
+import { ApiError, hasRole, loadMe, syncLoginVersion, saveTokens, storedTokens } from './api'
+import { preparePageReads } from './page-reads'
 import LoginPage from './views/LoginPage.vue'
 
 export const router = createRouter({
@@ -27,20 +28,53 @@ export const router = createRouter({
     { path: '/:pathMatch(.*)*', redirect: '/overview' },
   ],
 })
+let verifiedSession: string | undefined
+function session() {
+  const tokens = storedTokens()
+  return tokens ? tokens.user.id + ':' + tokens.refreshToken.split('.', 1)[0] : undefined
+}
+let cancelReads: (() => void) | undefined
 router.beforeEach(async (to) => {
-  if (to.path === '/login') return
+  cancelReads?.()
+  cancelReads = undefined
+  if (to.path === '/login') {
+    verifiedSession = undefined
+    return
+  }
   const login = { path: '/login', query: { redirect: to.fullPath } }
-  if (!storedTokens()) return login
+  const current = session()
+  if (!current) return login
+  to.meta.loginVersion = syncLoginVersion()
+  const stop = current === verifiedSession && hasRole('ADMIN') ? preparePageReads(to) : undefined
+  cancelReads = stop
   try {
     await loadMe()
+    if (to.meta.loginVersion !== syncLoginVersion()) {
+      stop?.()
+      return
+    }
     if (!hasRole('ADMIN')) {
+      stop?.()
+      verifiedSession = undefined
       saveTokens(null)
       return { path: '/login', query: { denied: '1' } }
     }
-  } catch {
-    return login
+    verifiedSession = current
+  } catch (error) {
+    stop?.()
+    verifiedSession = undefined
+    if (to.meta.loginVersion !== syncLoginVersion()) return
+    if (!storedTokens() || (error instanceof ApiError && error.status === 401)) return login
+    to.meta.identityIssue = error instanceof ApiError && error.status === 403 ? 'denied' : 'unavailable'
   }
 })
-router.afterEach((route) => {
+router.afterEach((route, _, failure) => {
+  if (failure) return
   document.title = String(route.meta.title || '运营工作台') + ' · 享租客管理端'
+})
+
+// 初次进入时 App 尚无已匹配的路由。只让仍生效的导航在挂载前重新走身份核验。
+router.beforeResolve(to => {
+  if (to.meta.loginVersion !== undefined && to.meta.loginVersion !== syncLoginVersion())
+    return { path: to.path, query: to.query, hash: to.hash, force: true }
 })

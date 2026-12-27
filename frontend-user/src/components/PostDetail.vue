@@ -1,9 +1,12 @@
 <script setup lang="ts">
+import ReportButton from './ReportButton.vue'
 import ChatContactButton from "./ChatContactButton.vue"
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { workspaceOf, workspacePath } from '../chat-workspace'
 import { useRoute, useRouter } from 'vue-router'
-import { post, request, user } from '../api'
+import { observeFavorites } from '../favorites'
+import { request, user } from '../api'
+import { recordClick } from '../promotion-clicks'
 import type { Post } from '../journey'
 import { localTime } from '../types'
 import type { PublicAuthor } from '../property-post'
@@ -75,6 +78,7 @@ async function react(kind: 'like' | 'favorite') {
       if (alive) social.value = value
     } else {
       await request(`/api/favorites/${props.id}`, { method: social.value.favorited ? 'DELETE' : 'PUT' })
+      if (alive) changed('posts', props.id)
       await loadSocial()
     }
   } catch (e) {
@@ -90,7 +94,7 @@ async function card() {
   busy.value = true
   error.value = ''
   try {
-    await post(`/api/posts/${props.id}/touch`, {})
+    recordClick(props.id, item.value.unitId)
     if (!alive) return
     const target = unitPath(item.value.propertyId, item.value.unitId)
     if (route.fullPath === target) emit('returnToUnit')
@@ -105,6 +109,9 @@ function changePhoto(step: number) {
   const length = item.value?.photoFileIds.length ?? 0
   if (length) photo.value = (photo.value + step + length) % length
 }
+const changed = observeFavorites((kind,id) => {
+  if (kind === 'posts' && props.id === id) void loadSocial()
+})
 onMounted(load)
 onBeforeUnmount(() => {
   alive = false
@@ -181,9 +188,7 @@ onBeforeUnmount(() => {
                 [item.province, item.city, item.district].filter(Boolean).join(' · ')
               }}</span
               ><span v-if="item.cooperationId" class="feed-promotion">合作推广</span>
-              <RouterLink v-if="item.authorUserId !== user?.id"
-                :to="{ path: '/reports', query: { subjectType: 'POST', subjectId: item.id } }"
-                class="report-link">举报帖子</RouterLink>
+              <ReportButton v-if="item.authorUserId !== user?.id" subject="POST" :id="item.id" :summary="item.title" />
             </div>
           </article></template
         >

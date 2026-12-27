@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportButton from '../ReportButton.vue'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { request, user } from '../../api'
@@ -332,8 +333,13 @@ onBeforeUnmount(() => {
           </div>
           <div class="ob-detail-body">
             <div class="ob-home-name">
-              <h3>{{ title(record) }}</h3>
-              <span>{{ unitName(record) }}</span>
+              <h3>{{ record.title || title(record) }}</h3>
+              <span>
+                <template v-if="record.title && record.community && !record.title.includes(record.community)">
+                  {{ record.community }} ·
+                </template>
+                {{ unitName(record) }}
+              </span>
             </div>
             <div class="ob-when">
               <strong>{{ displayHour(record.startsAt) }}</strong>
@@ -402,7 +408,7 @@ onBeforeUnmount(() => {
               <summary>更多操作</summary>
               <button v-if="mayOpen('explain', record)" class="ob-link" @click="open('explain')">提交说明 / 到场争议</button
               ><RouterLink :to="unitPath(record.propertyId, record.unitId)">查看房源</RouterLink>
-              <RouterLink :to="{ path: '/reports', query: { subjectType: 'BOOKING', subjectId: record.id } }">投诉预约</RouterLink>
+              <ReportButton subject="BOOKING" :id="record.id" :summary="record.title">投诉预约</ReportButton>
             </details>
           </footer>
         </article>

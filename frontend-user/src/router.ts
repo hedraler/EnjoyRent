@@ -1,8 +1,8 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import { hasRole, loadMe, storedTokens } from './api'
-import FeedPage from './views/FeedPage.vue'
+import { ApiError, hasRole, loadMe, syncLoginVersion, storedTokens } from './api'
 
-// 次要页面按需加载，进入首页不提前下载订单、工作台和编辑器。
+// 页面按路由引入自己的组件和样式，登录入口无需预载社区、编辑器和工作台。
+const FeedPage = () => import('./views/FeedPage.vue')
 const PropertyPage = () => import('./views/PropertyPage.vue')
 const AuthPage = () => import('./views/AuthPage.vue')
 const OwnerPage = () => import('./views/OwnerPage.vue')
@@ -49,6 +49,7 @@ export const router = createRouter({
     { path: '/me', component: ProfilePage, meta: { login: true } },
     { path: '/me/profile', component: () => import('./views/PersonalProfilePage.vue'), meta: { login: true } },
     { path: '/me/settings', redirect: '/me/profile' },
+    { path: '/me/transactions', component: () => import('./views/TransactionsPage.vue'), meta: { login: true } },
     { path: '/favorites', component: FavoritesPage, meta: { login: true } },
     { path: '/orders', component: OrdersPage, meta: { login: true } },
     { path: '/me/coupons', component: () => import('./views/MyCouponsPage.vue'), meta: { login: true } },
@@ -97,7 +98,8 @@ export const router = createRouter({
     { path: '/login', component: AuthPage },
     { path: '/owner-application', component: OwnerPage, meta: { login: true } },
     { path: '/wallet', component: WalletPage, meta: { login: true } },
-    { path: '/reports', component: () => import('./views/ReportsPage.vue'), meta: { login: true } },
+    { path: '/reports', redirect: to => ({ path: '/me/cases', query: to.query }) },
+    { path: '/me/cases', component: () => import('./views/ReportsPage.vue'), meta: { login: true } },
     {
       path: '/community',
       redirect: (to) => (to.query.tab === 'cooperations' ? '/creator/cooperations' : '/'),
@@ -119,6 +121,23 @@ export const router = createRouter({
     { path: '/:pathMatch(.*)*', component: NotFoundPage },
   ],
 })
+// 标签页只用固定的页面名称，不包含用户输入、聊天内容或搜索参数。
+const titles: Record<string, string> = {
+  '/': '首页', '/login': '登录', '/find': '找房', '/agent': 'AI 找房', '/homes/:id': '房源详情',
+  '/posts/new': '发布帖子', '/posts/:id': '帖子详情', '/users/:id': '用户主页',
+  '/me': '个人中心', '/me/profile': '个人资料', '/me/transactions': '我的流水',
+  '/me/coupons': '我的优惠券', '/me/cases': '投诉回执', '/favorites': '我的收藏',
+  '/orders': '我的订单', '/messages': '消息', '/notifications': '通知', '/service': '服务中心',
+  '/owner': '房东工作台', '/owner/properties': '我的房源', '/owner/properties/new': '新增房源',
+  '/owner/properties/:id/edit': '编辑房源', '/creator': '创作者工作台', '/creator/posts': '我的帖子',
+  '/creator/publish': '发布推广帖', '/creator/discover': '发现房源',
+}
+router.afterEach((to, _, failure) => {
+  if (failure) return
+  const title = titles[to.matched.at(-1)?.path ?? ''] ||
+    (to.meta.ownerWorkspace ? '房东工作台' : to.meta.creatorWorkspace ? '创作者工作台' : '')
+  document.title = title ? title + ' · 享租客' : '享租客 · 好房，直接相遇'
+})
 router.beforeEach(async (to) => {
   if (to.path === '/bookings' && to.query.id && to.query.tab !== 'rewards')
     return { path:'/orders', query:{ ...to.query, kind:to.query.tab === 'intents' ? 'intents' : 'bookings' }, replace:true }
@@ -128,14 +147,37 @@ router.beforeEach(async (to) => {
     const { tab, ...query } = to.query
     return { path: '/messages', query, replace: true }
   }
+  if (to.path === '/service' && to.query.tab === 'deposits')
+    return { path: '/me/transactions', query: { origin: 'DEPOSIT', page: to.query.page }, replace: true }
+  if (to.path === '/service' && to.query.tab === 'favorites')
+    return { path: '/favorites', query: { tab: to.query.kind === 'properties' ? 'properties' : 'posts', page: to.query.page }, replace: true }
   if (to.path === '/service' && to.query.tab === 'profile') return { path: '/me/profile', replace: true }
-  if (to.path === '/service' && to.query.tab === 'cases') return { path: '/service', replace: true }
+  if (to.path === '/service' && to.query.tab === 'cases') return { path: '/me/cases', query: { id: to.query.id }, replace: true }
   if (to.meta.login || to.meta.role) {
     if (!storedTokens()) return { path: '/login', query: { redirect: to.fullPath } }
+    to.meta.loginVersion = syncLoginVersion()
     try {
       await loadMe()
-    } catch {
-      return { path: '/login', query: { redirect: to.fullPath } }
+      if (to.meta.loginVersion !== syncLoginVersion()) return
+    } catch (error) {
+      if (to.meta.loginVersion !== syncLoginVersion()) return
+      if (!storedTokens() || (error instanceof ApiError && error.status === 401))
+        return { path: '/login', query: { redirect: to.fullPath } }
+      to.meta.identityIssue = error instanceof ApiError && error.status === 403 ? 'denied' : 'unavailable'
+      return
+    }
+    if (to.path === '/me/cases' && !to.query.id && /^[1-9]\d*$/.test(String(to.query.subjectId || ''))) {
+      const id = String(to.query.subjectId)
+      const subject = to.query.subjectType
+      if (subject === 'POST') return { path: '/posts/' + id, replace: true }
+      if (subject === 'PROPERTY') return { path: '/homes/' + id, query: { unitId: to.query.unitId }, replace: true }
+      if (subject === 'BOOKING' || subject === 'INTENT') {
+        const kind = subject === 'INTENT' ? 'intents' : 'bookings'
+        if (hasRole('OWNER') && !hasRole('TENANT')) return { path: '/owner/bookings', query: { tab: kind, id }, replace: true }
+        return { path: '/orders', query: { kind, id }, replace: true }
+      }
+      if (subject === 'REWARD' && hasRole('CREATOR')) return { path: '/creator/rewards', query: { rewardId: id }, replace: true }
+      if (subject === 'REWARD' && hasRole('OWNER')) return { path: '/owner/bookings', query: { tab: 'rewards', id }, replace: true }
     }
     if (to.path === '/creator-application' && hasRole('CREATOR'))
       return { path: '/creator/cooperations', replace: true }
@@ -144,4 +186,10 @@ router.beforeEach(async (to) => {
     if (to.path === '/creator/cooperations' && to.query.unitId)
       return { path: '/creator/discover', query: { unitId: to.query.unitId }, replace: true }
   }
+})
+
+// 初次进入时 App 尚无已匹配的路由。只让仍生效的导航在挂载前重新走身份核验。
+router.beforeResolve(to => {
+  if (to.meta.loginVersion !== undefined && to.meta.loginVersion !== syncLoginVersion())
+    return { path: to.path, query: to.query, hash: to.hash, force: true }
 })

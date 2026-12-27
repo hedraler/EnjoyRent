@@ -50,6 +50,13 @@ async function fixture(page: Page, booking = initialBooking()) {
     if (q.method() !== 'GET') writes.push({ path, body })
     requests.push(path)
     if (path === '/api/me') return send(account)
+    if (path === '/api/posts/79') return send({
+      id: 79, title: '风和里的房源', body: '周末可看房', authorUserId: 93, status: 'PUBLIC',
+      photoFileIds: [], createdAt: report.createdAt,
+    })
+    if (path === '/api/posts/79/social') return send({ liked: false, favorited: false, likeCount: 0, favoriteCount: 0 })
+    if (path === '/api/posts/79/view') return send(null)
+    if (path === '/api/posts/79/comments') return send({ items: [], total: 0, page: 1, size: 10 })
     if (path === '/api/me/unread-counts') return send({ notifications: 1, messages: 0 })
     if (path === '/api/me/support-cases') return send({ items: records, total: records.length, page: 1, size: 8 })
     if (path === '/api/me/support-cases/13') return send({ ...report, status: 'CLOSED', resolution: '已核对两份报价并通知发布人。' })
@@ -65,10 +72,16 @@ async function fixture(page: Page, booking = initialBooking()) {
       total: 1, unreadTotal: 1, page: 1, size: 10,
     })
     if (path === '/api/notifications/676/read') return send(null)
-    if (path === '/api/me/deposit-transactions') return send({
-      items: [{ id: 25, bookingId: 111, kind: 'PAY', amountFen: 5000, reason: '预约款支付', createdAt: report.createdAt }],
-      total: 1, page: 1, size: 10,
-    })
+    if (path === '/api/me/transactions') {
+      expect(new URL(q.url()).searchParams.get('origin')).toBe('DEPOSIT')
+      return send({
+        items: [{
+          id: 25, bookingId: 111, kind: 'PAY', origin: 'DEPOSIT', perspective: 'TENANT',
+          amountFen: -5000, grossFen: 5000, name: '预约款支付', at: report.createdAt, reference: 'T25',
+        }],
+        walletReady: true, incomeFen: 0, expenseFen: 5000, netFen: -5000, total: 1, page: 1, size: 12,
+      })
+    }
     if (path === '/api/wallet/top-up-options') return send({ enabled: true, packages: [] })
     if (path === '/api/bookings/calendar') return send([booking])
     if (path === '/api/bookings/111') return send(booking)
@@ -92,21 +105,35 @@ async function fixture(page: Page, booking = initialBooking()) {
 test('投诉编号由帖子带入，去除空格后校验，快速双击只提交一次', async ({ page }) => {
   const api = await fixture(page)
   await page.goto('/reports?subjectType=POST&subjectId=79')
-  await expect(page.getByLabel('社区帖子编号')).toHaveValue('79')
-  const reason = page.getByLabel('问题说明')
-  const submit = page.getByRole('button', { name: '提交举报' })
+  await expect(page).toHaveURL('/posts/79')
+  await page.getByRole('button', { name: '投诉', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: '投诉社区帖子' })
+  await expect(dialog).toContainText('社区帖子 #79')
+  await expect(dialog).toContainText('风和里的房源')
+  await expect(dialog.getByLabel('社区帖子编号')).toHaveCount(0)
+  const reason = dialog.getByLabel('问题说明')
+  const submit = dialog.getByRole('button', { name: '提交投诉' })
   await reason.fill('        短文本      ')
   await expect(submit).toBeDisabled()
   await reason.fill('  ' + report.reason + '  ')
   await submit.evaluate((button: HTMLButtonElement) => { button.click(); button.click() })
-  await expect(page.locator('main form').getByRole('status')).toContainText('工单 #13')
-  await expect(page.getByRole('region', { name: '我的记录' }).getByRole('status')).toHaveCount(0)
-  expect(api.writes).toEqual([{
-    path: '/api/support-cases',
-    body: { subjectType: 'POST', subjectId: 79, reason: report.reason, evidenceFileIds: [] },
-  }])
+  const receipt = page.getByRole('dialog', { name: '投诉回执' })
+  await expect(receipt.getByRole('status')).toContainText('工单 #13')
+  await expect(page.getByText(/工单 #13/)).toHaveCount(1)
+  await expect(page.getByLabel('问题说明')).toHaveCount(0)
+  await expect(page).toHaveURL('/posts/79')
+  expect(api.writes).toEqual([
+    { path: '/api/posts/79/view', body: {} },
+    { path: '/api/support-cases', body: {
+      subjectType: 'POST', subjectId: 79, reason: report.reason, evidenceFileIds: [],
+      requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+    } },
+  ])
+  await receipt.getByRole('link', { name: '查看处理进度' }).click()
+  await expect(page).toHaveURL('/me/cases?id=13')
   await expect(page.locator('details[open]')).toContainText(report.reason)
-  await expect(reason).toBeEmpty()
+  await page.getByRole('link', { name: '全部回执' }).click()
+  await expect(page).toHaveURL('/me/cases')
   await page.reload()
   await page.locator('details summary').click()
   await expect(page.locator('details')).toContainText('待核查')
@@ -117,22 +144,25 @@ test('个人业务来信先标为已读，再跳转本人工单，越权工单�
   const api = await fixture(page)
   await page.goto('/service')
   await page.getByRole('button', { name: /投诉已有处理结论/ }).click()
-  await expect(page).toHaveURL('/reports?id=13')
+  await expect(page).toHaveURL('/me/cases?id=13')
   await expect(page.getByText('已核对两份报价并通知发布人。')).toBeVisible()
   expect(api.writes).toEqual([{ path: '/api/notifications/676/read', body: {} }])
   expect(api.requests).not.toContain('/api/me/business-notices/676')
   await page.goto('/reports?id=14')
   await expect(page.getByRole('alert')).toContainText('无权查看')
   await expect(page.getByText('已核对两份报价并通知发布人。')).toHaveCount(0)
-  await page.getByRole('link', { name: '返回全部记录' }).click()
-  await expect(page.getByText(/还没有举报或投诉/)).toBeVisible()
+  await page.getByRole('link', { name: '全部回执' }).click()
+  await expect(page.getByText(/暂无回执/)).toBeVisible()
 })
 
 test('多角色账号仅请求本人预约款记录，切换账号即时卸载私有页面', async ({ page }) => {
   const api = await fixture(page)
   await page.goto('/service?tab=deposits')
   await expect(page.getByText('预约款支付')).toBeVisible()
-  expect(api.requests).toContain('/api/me/deposit-transactions')
+  await expect(page).toHaveURL('/me/transactions?origin=DEPOSIT')
+  await expect(page.locator('.statement-item')).toContainText('−¥50.00')
+  expect(api.requests).toContain('/api/me/transactions')
+  expect(api.requests).not.toContain('/api/me/deposit-transactions')
   expect(api.requests).not.toContain('/api/deposit-transactions')
   await page.evaluate(() => {
     localStorage.removeItem('enjoy-rent.tokens')
@@ -218,7 +248,9 @@ test.describe('手机个人菜单与订单', () => {
     await fixture(page)
     await page.clock.setFixedTime(now)
     await page.goto('/reports')
-    await expect(page.getByLabel('社区帖子编号')).toBeVisible()
+    await expect(page).toHaveURL('/me/cases')
+    await expect(page.getByRole('heading', { name: '我的工单' })).toBeVisible()
+    await expect(page.getByLabel('社区帖子编号')).toHaveCount(0)
     const trigger = page.getByRole('button', { name: '我的', exact: true })
     const menu = page.getByRole('navigation', { name: '个人菜单' })
     await trigger.tap()

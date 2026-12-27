@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import '../business-notices.css'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { post, request, user } from '../api'
@@ -182,7 +183,7 @@ async function open(n: BusinessNotice) {
     if (reading.has(n.id)) return
     await markRead(n)
     if (alive && failedRead.value?.id !== n.id)
-      await router.push({ path: '/reports', query: n.caseId ? { id: n.caseId } : {} })
+      await router.push({ path: '/me/cases', query: n.caseId ? { id: n.caseId } : {} })
     return
   }
   lastIndex = Math.max(

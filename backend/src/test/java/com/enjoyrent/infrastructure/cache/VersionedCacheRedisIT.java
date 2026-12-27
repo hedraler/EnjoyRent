@@ -51,7 +51,7 @@ class VersionedCacheRedisIT {
     @BeforeEach
     void start() throws Exception {
         var server = new RedisStandaloneConfiguration(System.getProperty("test.redis.host", "127.0.0.1"),
-                Integer.getInteger("test.redis.port", 16379));
+                com.enjoyrent.fixture.LocalRedis.port());
         factoryA = new LettuceConnectionFactory(server);
         factoryA.afterPropertiesSet();
         resourcesB = DefaultClientResources.builder().nettyCustomizer(bSockets).build();

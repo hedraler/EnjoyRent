@@ -1,3 +1,42 @@
+/* 桌面全局框架：侧栏只挂载一次，页面内容在右下方滚动。 */
+body {
+  overflow: hidden;
+}
+.workspace-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  margin-left: var(--tenant-sidebar-width);
+  overflow: hidden;
+  background: var(--theme-canvas, #fff);
+}
+.workspace-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.workspace-main.is-feed {
+  overflow: hidden;
+}
+.workspace-shell .discovery-main {
+  margin-left: 0;
+  height: auto;
+}
+.workspace-main > .page {
+  min-height: 100%;
+}
+.discovery-nav-item.router-link-active {
+  background: var(--theme-accent-soft, #ededee);
+  font-weight: 700;
+}
+.discovery-nav-item[aria-label='首页'].router-link-active:not(.is-current),
+.discovery-nav-item[aria-label='消息']:not(.is-current),
+.discovery-nav-item[aria-label='我']:not(.is-current) {
+  background: transparent;
+}
+
 :where(.workspace-main > :is(.compose-page, .find-page, .owner-cert, .creator-apply, .orders-page)) {
   font-family: 'Noto Sans SC', 'Microsoft YaHei UI', sans-serif;
   color: var(--theme-text, #21332f);

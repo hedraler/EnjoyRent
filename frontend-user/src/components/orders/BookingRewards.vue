@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportButton from '../ReportButton.vue'
 import { computed, nextTick, onScopeDispose, ref } from 'vue'
 import { post, request, storedTokens, user } from '../../api'
 import { stateName, type Booking } from '../../journey'
@@ -194,13 +195,7 @@ async function submit() {
             </button>
           </template>
           <p v-else-if="item.status === 'DISPUTED'">结算已暂停，等待平台核查。</p>
-          <RouterLink
-            v-else
-            class="text-link"
-            :to="{ path: '/reports', query: { subjectType: 'REWARD', subjectId: item.id } }"
-          >
-            对{{ rewardName(item) }}提交投诉
-          </RouterLink>
+          <ReportButton v-else subject="REWARD" :id="item.id" :summary="rewardName(item)">对{{ rewardName(item) }}提交投诉</ReportButton>
         </article>
       </template>
     </dialog>

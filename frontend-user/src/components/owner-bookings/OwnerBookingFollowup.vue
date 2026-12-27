@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportButton from '../ReportButton.vue'
 import { computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ApiError, post, user } from '../../api'
@@ -531,9 +532,7 @@ async function submit() {
               {{ intent ? '提出争议' : '提出异议，冻结结算' }}
             </button>
             <RouterLink v-if="!isIntent" :to="bookingLink(selected.bookingId)">查看到场预约</RouterLink>
-            <RouterLink :to="{ path: '/reports', query: { subjectType: isIntent ? 'INTENT' : 'REWARD', subjectId: selected.id } }">
-              提交投诉
-            </RouterLink>
+            <ReportButton :subject="isIntent ? 'INTENT' : 'REWARD'" :id="selected.id" :summary="recordLabel">提交投诉</ReportButton>
             <RouterLink
               v-if="!linked && reward?.intentId"
               :to="{ path: '/owner/bookings', query: { tab: 'intents', id: reward.intentId } }"

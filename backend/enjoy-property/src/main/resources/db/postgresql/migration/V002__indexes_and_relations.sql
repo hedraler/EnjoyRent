@@ -1,0 +1,17 @@
+CREATE INDEX review_event_reviewer_user_id ON review_event(reviewer_user_id);
+CREATE INDEX rental_property_idx_property_owner ON rental_property(owner_user_id,id);
+CREATE INDEX rental_property_idx_property_public ON rental_property(published,status,id);
+CREATE INDEX operation_event_actor_user_id ON operation_event(actor_user_id);
+CREATE INDEX operation_event_idx_event_subject ON operation_event(subject_type,subject_id,id);
+CREATE INDEX domain_event_outbox_idx_domain_outbox_pending ON domain_event_outbox(event_type,status,id);
+CREATE INDEX domain_event_outbox_idx_domain_due ON domain_event_outbox(status,delivery_channel,deliver_at,id);
+CREATE INDEX event_receipt_idx_processed ON event_receipt(processed_at);
+CREATE INDEX fact_trace_idx_fact_request ON fact_trace(request_id);
+CREATE INDEX unit_decision_ix_visible ON unit_decision(unit_id,purpose,phase);
+CREATE INDEX unit_decision_ix_guard ON unit_decision(property_id,phase,expires_at);
+ALTER TABLE rental_unit ADD CONSTRAINT rental_unit_ibfk_1 FOREIGN KEY (property_id) REFERENCES rental_property (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE property_revision ADD CONSTRAINT property_revision_ibfk_1 FOREIGN KEY (property_id) REFERENCES rental_property (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE housing_link ADD FOREIGN KEY (property_id) REFERENCES rental_property(id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE unit_decision ADD FOREIGN KEY (property_id) REFERENCES rental_property(id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE unit_decision ADD FOREIGN KEY (unit_id) REFERENCES rental_unit(id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE unit_confirmation ADD FOREIGN KEY (operation_id) REFERENCES unit_decision(operation_id) DEFERRABLE INITIALLY IMMEDIATE;

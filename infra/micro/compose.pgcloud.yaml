@@ -1,0 +1,166 @@
+# Separate project. Never merge the local pilot with the managed er-ms-261218 stack.
+name: er-pgcloud
+x-local: &local
+  restart: "no"
+  labels:
+    enjoy.scope: ${ER_PG_SCOPE:?select a dedicated local project}
+  logging: {driver: local, options: {max-size: 5m, max-file: "2"}}
+
+services:
+  postgres:
+    <<: *local
+    image: &pgimage pgvector/pgvector:1.0.0-pg18-trixie@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+    ports: ["127.0.0.1:${ER_PG_PORT:-25432}:5432"]
+    mem_limit: 850m
+    cpus: 2
+    shm_size: 128m
+    environment:
+      POSTGRES_PASSWORD: ${ER_PG_BOOTSTRAP_PASSWORD:?missing PostgreSQL administrator password}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --encoding=UTF8"
+      TZ: UTC
+    command: ["-c","max_connections=110","-c","shared_buffers=96MB","-c","max_wal_size=384MB"]
+    volumes: ["pgdata:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres"]
+      timeout: 5s
+      interval: 4s
+      retries: 30
+
+  # Exclusive synthetic load fixture. No user volumes, no external database, no model inputs.
+  vector-load:
+    <<: *local
+    image: *pgimage
+    profiles: ["vector-load"]
+    ports: ["127.0.0.1:25534:5432"]
+    mem_limit: 3600m
+    cpus: 3
+    shm_size: 128m
+    tmpfs: ["/var/lib/postgresql:rw,size=2700m"]
+    environment:
+      POSTGRES_PASSWORD: ${ER_PG_BOOTSTRAP_PASSWORD:?missing benchmark password}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256 --encoding=UTF8"
+      TZ: UTC
+    command: ["-c","max_connections=32","-c","shared_buffers=160MB","-c","max_wal_size=192MB",
+              "-c","maintenance_work_mem=560MB","-c","max_parallel_maintenance_workers=0"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d postgres -h 127.0.0.1"]
+      timeout: 4s
+      interval: 3s
+      retries: 28
+
+  nacos:
+    <<: *local
+    image: nacos/nacos-server:v3.2.0@sha256:b49dd396fef871fcc4fc16ee805303d0a3ed1dc05df9cf919c84909402dc2a31
+    mem_limit: 1050m
+    cpus: 2
+    ports:
+      - "127.0.0.1:${ER_NACOS_PORT:-28848}:8848"
+      - "127.0.0.1:${ER_NACOS_GRPC_PORT:-29848}:9848"
+      - "127.0.0.1:${ER_NACOS_CONSOLE:-28081}:8080"
+    environment:
+      MODE: standalone
+      NACOS_AUTH_ENABLE: "true"
+      NACOS_AUTH_ADMIN_ENABLE: "true"
+      NACOS_AUTH_CONSOLE_ENABLE: "true"
+      NACOS_AUTH_TOKEN: ${ER_NACOS_TOKEN:?missing signing key}
+      NACOS_AUTH_IDENTITY_KEY: ${ER_NACOS_KEY:?missing server identity}
+      NACOS_AUTH_IDENTITY_VALUE: ${ER_NACOS_VALUE:?missing server identity}
+      JVM_XMS: 192m
+      JVM_XMX: 320m
+      JVM_XMN: 96m
+      TOMCAT_ACCESSLOG_ENABLED: "false"
+    volumes: ["nacosdata:/home/nacos/data"]
+
+  # Only for an isolated functional test. Three Sentinel processes share one disposable host.
+  pilot-mysql:
+    <<: *local
+    profiles: ["source"]
+    image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    mem_limit: 580m
+    cpus: 2
+    ports: ["127.0.0.1:25533:3306"]
+    tmpfs: ["/var/lib/mysql:rw,size=768m"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${ER_PILOT_MYSQL:-}
+      MYSQL_ROOT_HOST: "%"
+      TZ: UTC
+    command: ["--innodb-buffer-pool-size=72M","--innodb-redo-log-capacity=64M",
+              "--performance-schema=OFF","--max-connections=32","--log-bin-trust-function-creators=1"]
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping --protocol=tcp -h127.0.0.1 --silent"]
+      timeout: 5s
+      interval: 4s
+      retries: 35
+
+  pilot-cache:
+    <<: *local
+    profiles: [pilot]
+    image: redis:7.4@sha256:2e3eb11462c4e3759e6972678dd051d150ff54b1e60714b3c33b701260172a90
+    ports: ["127.0.0.1:28683-28686:28683-28686"]
+    mem_limit: 180m
+    environment:
+      CACHE_AUTH: ${ER_PILOT_CACHE:-}
+    command:
+      - sh
+      - -ec
+      - |
+        test -n "$$CACHE_AUTH"
+        umask 077
+        printf 'port 28683\nbind 0.0.0.0\nsave ""\nrequirepass %s\n' "$$CACHE_AUTH" > /tmp/master.conf
+        redis-server /tmp/master.conf &
+        for port in 28684 28685 28686; do
+          printf 'port %s\nbind 0.0.0.0\nrequirepass %s\nsentinel monitor er-ms-primary 127.0.0.1 28683 2\nsentinel auth-pass er-ms-primary %s\nsentinel announce-ip 127.0.0.1\n' "$$port" "$$CACHE_AUTH" "$$CACHE_AUTH" > /tmp/$$port.conf
+          redis-server /tmp/$$port.conf --sentinel &
+        done
+        wait
+
+  pilot-elastic:
+    <<: *local
+    profiles: [pilot]
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0@sha256:af6b869f3145a0f58406a780a6a212e50f54ab52f7eee94b402790d45858cb17
+    ports: ["127.0.0.1:29588:9200"]
+    mem_limit: 1150m
+    cpus: 2
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      ELASTIC_PASSWORD: ${ER_PILOT_ES:-}
+      ES_JAVA_OPTS: "-Xms384m -Xmx384m -XX:ActiveProcessorCount=2"
+
+  pilot-namesrv:
+    <<: *local
+    profiles: [messaging]
+    image: &mq apache/rocketmq:5.3.4@sha256:d57ee4ebbd9d7bb6e185775bde41c128e98f185b25bf0b05c77d4e6c010572b8
+    mem_limit: 384m
+    command: ["sh","mqnamesrv"]
+    environment:
+      JAVA_OPT_EXT: "-Xms64m -Xmx144m -Xmn32m -XX:ActiveProcessorCount=2"
+    ports: ["127.0.0.1:29766:9876"]
+    healthcheck:
+      test: ["CMD","bash","-c","exec 3<>/dev/tcp/127.0.0.1/9876"]
+      interval: 4s
+      retries: 20
+
+  pilot-broker:
+    <<: *local
+    profiles: [messaging]
+    image: *mq
+    mem_limit: 850m
+    depends_on:
+      pilot-namesrv: {condition: service_healthy}
+    command: ["sh","mqbroker","-n","pilot-namesrv:9876","-c","/home/rocketmq/broker.conf"]
+    environment:
+      JAVA_OPT_EXT: "-Xms160m -Xmx320m -Xmn64m -XX:ActiveProcessorCount=2"
+    ports: ["127.0.0.1:21911:21911","127.0.0.1:21909:21909"]
+    volumes: ["./broker.pilot.conf:/home/rocketmq/broker.conf:ro"]
+    healthcheck:
+      test: ["CMD","bash","-c","exec 3<>/dev/tcp/127.0.0.1/21911"]
+      interval: 4s
+      retries: 30
+
+volumes:
+  pgdata:
+    labels: {enjoy.scope: "${ER_PG_SCOPE}"}
+  nacosdata:
+    labels: {enjoy.scope: "${ER_PG_SCOPE}"}

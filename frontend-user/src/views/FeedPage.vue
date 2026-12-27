@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { request, user } from '../api'
-import { type Page } from '../types'
-import { emptyPage, type Post } from '../journey'
+import { emptyPage, type Post, type PostPage } from '../journey'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import PostDetailDialog from '../components/PostDetailDialog.vue'
+import FlashCoupons from '../components/FlashCoupons.vue'
 import PostCard from '../components/PostCard.vue'
-const posts = ref(emptyPage<Post>()),
+const posts = ref<PostPage>(emptyPage<Post>()),
   q = ref(''),
   applied = ref(''),
   busy = ref(true),
@@ -15,17 +15,20 @@ const posts = ref(emptyPage<Post>()),
 const selected = ref<number | null>(null)
 const requestedPage = ref(1)
 let sequence = 0
+let pending: AbortController | undefined
 /** 首页只查询社区内容，搜索和翻页使用已提交条件。 */
 async function load(page = requestedPage.value, keyword = applied.value) {
   const current = ++sequence
+  pending?.abort()
+  pending = new AbortController()
   requestedPage.value = page
   applied.value = keyword
   busy.value = true
   error.value = ''
   try {
-    const data = await request<Page<Post>>(
-      `/api/posts?q=${encodeURIComponent(keyword)}&page=${page}&size=12`,
-      {},
+    const data = await request<PostPage>(
+      `/api/posts?q=${encodeURIComponent(keyword)}&page=${page}&size=12${keyword ? '&exactTotal=false' : ''}`,
+      { signal: pending.signal },
       true,
     )
     if (current === sequence) {
@@ -53,6 +56,7 @@ onMounted(() => {
   void load()
 })
 onBeforeUnmount(() => {
+  pending?.abort()
   sequence++
 })
 </script>
@@ -82,6 +86,7 @@ onBeforeUnmount(() => {
       </form>
     </header>
     <div class="discovery-content" role="region" :aria-label="applied ? '帖子搜索结果' : '推荐帖子'" tabindex="0">
+      <FlashCoupons />
       <div class="discovery-category-row">
         <nav class="discovery-categories" aria-label="推荐导航">
           <button :aria-pressed="!applied" @click="recommend">推荐</button>
@@ -93,7 +98,9 @@ onBeforeUnmount(() => {
           <h1>{{ applied ? '“' + applied + '”的搜索结果' : '发现生活里的好去处' }}</h1>
           <span v-if="!applied">分享租住日常，也发现理想的家</span>
         </div>
-        <p v-if="!error" class="browse-count" role="status">{{ busy ? '正在读取帖子…' : `共 ${posts.total} 篇分享` }}</p>
+        <p v-if="!error" class="browse-count" role="status">
+          {{ busy ? '正在读取帖子…' : posts.total == null ? '本页 ' + posts.items.length + ' 篇分享' : '共 ' + posts.total + ' 篇分享' }}
+        </p>
       </div>
       <div v-if="error" class="browse-state" role="alert">
         <p>{{ error }}</p>
@@ -116,7 +123,7 @@ onBeforeUnmount(() => {
       <div v-else-if="!busy" class="discovery-masonry feed-grid" :class="{ 'feed-search-results': applied }">
         <PostCard v-for="post in posts.items" :key="post.id" :post="post" @open="selected = $event" />
       </div>
-      <PaginationBar v-if="!busy && !error" :page="posts.page" :size="posts.size" :total="posts.total" @change="load" />
+      <PaginationBar v-if="!busy && !error" :page="posts.page" :size="posts.size" :total="posts.total" :has-next="posts.hasNext" @change="load" />
     </div>
     <PostDetailDialog v-if="selected !== null" :id="selected" @close="selected = null" />
   </section>

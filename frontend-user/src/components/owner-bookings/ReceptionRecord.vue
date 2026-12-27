@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ReportButton from '../ReportButton.vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { post, request, user } from '../../api'
 import type { Booking } from '../../journey'
@@ -288,7 +289,7 @@ async function submit() {
               <span class="ob-booking-tag" :data-state="record.status">{{ state }}</span>
             </div>
             <small>预约 #{{ record.id }}</small>
-            <RouterLink class="report-link" :to="{ path: '/reports', query: { subjectType: 'BOOKING', subjectId: record.id } }">投诉预约</RouterLink>
+            <ReportButton subject="BOOKING" :id="record.id" :summary="record.title">投诉预约</ReportButton>
           </div>
           <time :datetime="record.startsAt"
             ><small
@@ -433,7 +434,10 @@ async function submit() {
             v-if="record.arrivalReservationId && ['EXPIRED', 'CANCELLED'].includes(record.status)"
             class="ob-help"
           >
-            本次到场奖励预留已释放。
+            <template v-if="record.arrivalReleaseStatus === 'DONE'">本次到场奖励预留已释放。</template>
+            <template v-else-if="record.arrivalReleaseStatus === 'PENDING'">正在释放到场奖励预留，请稍后刷新或查看推广钱包。</template>
+            <template v-else-if="record.arrivalReleaseStatus === 'REVIEW'">到场奖励预留还需人工核实，请联系平台。</template>
+            <template v-else>请在推广钱包核对本次到场奖励预留。</template>
           </p>
           <p v-if="record.status === 'PAID'" class="ob-help">
             核验时段 {{ dateTime(new Date(windowStart).toISOString()) }} 至 {{ displayHour(windowEnd) }}。{{

@@ -211,3 +211,8 @@ body:has(.unit-shell):has(.feed-post-modal[open]) { overflow: hidden; }
   .unit-sibling-name small { gap: 5px; }
   .unit-sibling-open { justify-content: flex-end; border: 0; padding: 0; }
 }
+
+.unit-kinds { flex-wrap:wrap; gap:10px; }
+button.unit-star { margin-left:auto; min-height:44px; padding:4px 8px; gap:6px; background:transparent; color:var(--unit-ink); border-color:transparent; }
+button.unit-star:hover { background:var(--cream); }
+button.unit-star[aria-pressed="true"] path { fill:var(--theme-warning,#f1bc54); }

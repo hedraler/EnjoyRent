@@ -20,7 +20,7 @@ class BusinessCacheRedisIT {
     @Test
     void storesRegionFormatsWithExpiryAndRestoresTypedObjectsInAFreshContext() {
         var factory = new LettuceConnectionFactory(System.getProperty("test.redis.host", "127.0.0.1"),
-                Integer.getInteger("test.redis.port", 16379));
+                com.enjoyrent.fixture.LocalRedis.port());
         factory.afterPropertiesSet();
         var redis = new StringRedisTemplate(factory);
         String namespace = "enjoy-rent:test:business-cache:" + UUID.randomUUID();

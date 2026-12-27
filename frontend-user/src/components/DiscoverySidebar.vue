@@ -17,8 +17,8 @@ const position = ref({ left: '220px', top: '200px' })
 let timer: ReturnType<typeof setTimeout> | undefined
 const personal = computed(
   () =>
-    ['/me', '/me/coupons', '/favorites', '/orders', '/wallet', '/reports'].includes(route.path)
-    || (route.path === '/service' && route.query.tab === 'deposits'),
+    ['/me', '/me/coupons', '/favorites', '/orders', '/wallet', '/me/transactions'].includes(route.path)
+,
 )
 /** 指针跨越触发项和浮层时保留菜单。 */
 function leave() {
@@ -223,9 +223,8 @@ onBeforeUnmount(() => {
           ><RouterLink to="/favorites"><OutlineIcon name="star" :size="19" />我的收藏</RouterLink
           ><RouterLink to="/orders"><OutlineIcon name="calendar" :size="19" />我的订单</RouterLink
           ><RouterLink to="/me/coupons"><OutlineIcon name="ticket" :size="19" />我的优惠券</RouterLink>
-          <RouterLink to="/service?tab=deposits"><OutlineIcon name="bill" :size="19" />预约款记录</RouterLink>
+          <RouterLink to="/me/transactions"><OutlineIcon name="bill" :size="19" />我的流水</RouterLink>
           <RouterLink v-if="hasRole('OWNER') || hasRole('CREATOR')" to="/wallet"><OutlineIcon name="wallet" :size="19" />推广钱包</RouterLink>
-          <RouterLink to="/reports"><OutlineIcon name="shield" :size="19" />举报与投诉</RouterLink>
         </template
         >
         <template v-else

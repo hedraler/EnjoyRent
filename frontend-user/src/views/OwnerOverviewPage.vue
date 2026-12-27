@@ -44,6 +44,7 @@ function selectDay(value: number) {
         ><OutlineIcon name="calendar" :size="17" /> {{ businessDate(data.today, { dateStyle: 'long' })
         }}<span />{{ businessDate(data.today, { weekday: 'long' }) }}</span
       >
+      <RouterLink to="/owner/coupons" class="ow-coupon-link"><OutlineIcon name="ticket" :size="19" />优惠券活动</RouterLink>
     </header>
     <p v-if="error" class="ow-feedback" role="alert">
       {{ error }} <button @click="reload">重新加载工作台</button>
@@ -209,3 +210,10 @@ function selectDay(value: number) {
     </template>
   </section>
 </template>
+
+<style scoped>
+.ow-view .ow-page-heading { flex-wrap:wrap; }
+.ow-coupon-link { display:inline-flex; align-items:center; gap:8px; padding:0 16px; min-height:44px; border-radius:12px; background:var(--theme-action,#126c5e); color:white; font-size:15px; font-weight:600; margin-left:auto; }
+.ow-coupon-link:hover { background:var(--theme-action-hover,#0d574b); }
+@media(max-width:600px) { .ow-coupon-link { margin-left:0; } }
+</style>

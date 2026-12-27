@@ -1,5 +1,6 @@
 package com.enjoyrent.wallet;
 
+import com.enjoyrent.fixture.LocalBroker;
 import com.enjoyrent.booking.mq.BookingMq;
 import com.enjoyrent.booking.mq.BookingOutbox;
 import com.enjoyrent.booking.service.RewardService;
@@ -55,11 +56,11 @@ class WorkflowLiveIT {
         registry.add("app.booking.jobs-enabled",()->"false");registry.add("app.booking.mq-enabled",()->"true");registry.add("app.booking.topic",()->topic);registry.add("app.booking.group-prefix",()->topic);
         registry.add("app.booking.notice-topic", () -> topic + "-notice");
         registry.add("app.booking.notice-group", () -> topic + "-inbox");
-        registry.add("app.booking.namesrv", () -> System.getProperty("test.mq.namesrv","127.0.0.1:9876"));
+        registry.add("app.booking.namesrv", () -> LocalBroker.NAMESERVER);
         registry.add("app.booking.notice-consumer-enabled", () -> "true");
         registry.add("app.booking.async-accept-notice-enabled", () -> "true");
         registry.add("spring.data.redis.host", () -> System.getProperty("test.redis.host","127.0.0.1"));
-        registry.add("spring.data.redis.port", () -> Integer.getInteger("test.redis.port",16379));
+        registry.add("spring.data.redis.port", () -> com.enjoyrent.fixture.LocalRedis.port());
     }
 
     /** 使用真实请求完成独立奖励闭环，并验证Broker关单、已付款保护和重复消息幂等。 */

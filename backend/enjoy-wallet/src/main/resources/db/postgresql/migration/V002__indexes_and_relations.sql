@@ -1,0 +1,16 @@
+CREATE INDEX wallet_transaction_idx_wallet_transaction_account ON wallet_transaction(account_id,id);
+CREATE INDEX wallet_entry_idx_wallet_entry_account ON wallet_entry(account_id,bucket,id);
+CREATE INDEX wallet_reservation_idx_wallet_reservation_account ON wallet_reservation(account_id,id);
+CREATE INDEX operation_event_actor_user_id ON operation_event(actor_user_id);
+CREATE INDEX operation_event_idx_event_subject ON operation_event(subject_type,subject_id,id);
+CREATE INDEX domain_event_outbox_idx_domain_outbox_pending ON domain_event_outbox(event_type,status,id);
+CREATE INDEX domain_event_outbox_idx_domain_due ON domain_event_outbox(status,delivery_channel,deliver_at,id);
+CREATE INDEX event_receipt_idx_processed ON event_receipt(processed_at);
+CREATE INDEX fact_trace_idx_fact_request ON fact_trace(request_id);
+ALTER TABLE wallet_transaction ADD CONSTRAINT fk_wallet_transaction_account FOREIGN KEY (account_id) REFERENCES wallet_account (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE wallet_entry ADD CONSTRAINT fk_wallet_entry_account FOREIGN KEY (account_id) REFERENCES wallet_account (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE wallet_entry ADD CONSTRAINT fk_wallet_entry_transaction FOREIGN KEY (transaction_id) REFERENCES wallet_transaction (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE wallet_reservation ADD CONSTRAINT fk_wallet_release_transaction FOREIGN KEY (release_transaction_id) REFERENCES wallet_transaction (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE wallet_reservation ADD CONSTRAINT fk_wallet_reservation_account FOREIGN KEY (account_id) REFERENCES wallet_account (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE wallet_reservation ADD CONSTRAINT fk_wallet_reserve_transaction FOREIGN KEY (reserve_transaction_id) REFERENCES wallet_transaction (id) DEFERRABLE INITIALLY IMMEDIATE;
+ALTER TABLE wallet_command ADD FOREIGN KEY(reservation_id) REFERENCES wallet_reservation(id) DEFERRABLE INITIALLY IMMEDIATE;

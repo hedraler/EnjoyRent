@@ -1,0 +1,333 @@
+syntax = "proto3";
+// Windows joint release. Wire package v1 is stable. Unknown fields are preserved.
+package enjoy.v1;
+option java_package = "com.enjoyrent.rpc.v1";
+option java_multiple_files = true;
+
+// All reads derive the owner from the signed delegation. No caller supplied owner ID.
+message OwnerRead {
+  string delegation = 1;
+  reserved 2;
+}
+message Home {
+  int64 property_id = 1;
+  optional int64 unit_id = 2;
+  optional string title = 3;
+  optional string unit = 4;
+  optional string city = 5;
+  optional string district = 6;
+  optional string address = 7;
+  optional string mode = 8;
+  optional string area = 9; // decimal square metres without rounding
+  optional int64 rent_fen = 10;
+  int32 units = 11;
+  optional int64 photo_id = 12;
+}
+message Homes { repeated Home items = 1; }
+message Budget {
+  optional int64 account_id = 1;
+  string currency = 2;
+  int64 available_fen = 3;
+  int64 frozen_fen = 4;
+  int64 version = 5;
+}
+message Quote {
+  int64 id = 1;
+  int64 unit_id = 2;
+  int64 owner_user_id = 3;
+  int64 creator_user_id = 4;
+  int64 arrival_fen = 5;
+  int64 arrival_fee_fen = 6;
+  int64 arrival_net_fen = 7;
+  int64 deal_fen = 8;
+  int64 deal_fee_fen = 9;
+  int64 deal_net_fen = 10;
+  int32 fee_per_mille = 11;
+  string rules_version = 12;
+  string expires_at = 13; // ISO 8601 UTC, preserving nanoseconds
+  string status = 14;
+  int64 version = 15;
+  optional string reason = 16;
+}
+message Offer {
+  Quote quote = 1;
+  Home home = 2;
+  string creator = 3;
+  string created_at = 4; // ISO 8601 UTC
+}
+message Offers { int64 total = 1; Offer first = 2; }
+service OwnerWallet { rpc ReadBudget(OwnerRead) returns (Budget); }
+service OwnerProperty { rpc ReadHomes(OwnerRead) returns (Homes); }
+service OwnerPromotion { rpc ReadOffers(OwnerRead) returns (Offers); }
+
+// Permission is verified at the original gateway for every callback, including cache hits.
+// Day and departure use Asia/Shanghai. Timestamps are ISO 8601 with explicit offset.
+message CandidateQuery {
+  string text = 1; optional string province = 2; optional string city = 3;
+  optional string district = 4; optional string rental_mode = 5;
+  optional int64 min_rent_fen = 6; optional int64 max_rent_fen = 7;
+  optional string sort = 8; int32 limit = 9;
+}
+message Candidate {
+  int64 unit_id = 1; int64 property_id = 2; int64 version = 3;
+  double score = 4; int64 monthly_rent_fen = 5;
+}
+message CandidateList { repeated Candidate items = 1; }
+message Region { string city = 1; string district = 2; }
+message Context {
+  int64 generation = 1; int64 region_version = 2; string model = 3; string template = 4;
+  int32 dimensions = 5; bool ready = 6; repeated Region regions = 7; bool joint_read = 8;
+}
+message Keyword { string text = 1; string sort = 2; }
+message Recall {
+  int64 generation = 1; string model = 2; string template = 3; repeated float vector = 4;
+  optional string city = 5; optional string district = 6; optional string rental_mode = 7;
+  optional int64 min_rent_fen = 8; optional int64 max_rent_fen = 9; optional int64 target = 10;
+  repeated int64 exclude = 11; repeated int64 keyword_ids = 12; int32 limit = 13;
+  Keyword keyword = 14;
+}
+message Hit { int64 unit_id = 1; int64 revision = 2; string doc_key = 3; double distance = 4; }
+message Recalled { int64 generation = 1; repeated Hit hits = 2; map<int64,string> keys = 3;
+                   repeated Candidate keywords = 4; optional bool includes_keywords = 5; }
+message Unit {
+  int64 property_id = 1; int64 unit_id = 2; int64 revision = 3; string title = 4;
+  string unit_name = 5; string city = 6; string district = 7; optional string community = 8;
+  string rental_mode = 9; int64 monthly_rent_fen = 10; optional double area = 11;
+  optional string facing = 12; optional bool bath = 13; optional string description = 14;
+  optional int64 photo_file_id = 15;
+}
+message UnitIds { repeated int64 items = 1; }
+message Check { int64 unit_id = 1; string availability = 2; Unit unit = 3; optional string public_place_id = 4; }
+message Checks { repeated Check items = 1; }
+message Place { string name = 1; string district = 2; }
+message Choice { string id = 1; string name = 2; string district = 3; }
+message Places { string status = 1; repeated Choice choices = 2; }
+message Origin { int64 unit_id = 1; int64 revision = 2; string public_place_id = 3; }
+message Commute {
+  Place destination = 1; string selected = 2; string day = 3; string departure = 4;
+  string strategy = 5; bool metro = 6; repeated Origin origins = 7;
+  optional int32 limit_seconds = 8; optional bool check_all = 9; optional int32 max_transfers = 10;
+  optional int32 max_walk_meters = 11; optional int32 max_walk_seconds = 12; optional int32 metro_line = 13;
+}
+message Leg {
+  string mode = 1; optional int32 seconds = 2; optional int32 meters = 3; optional string line = 4;
+  optional string direction = 5; optional string board = 6; optional string alight = 7; optional int32 stops = 8;
+}
+message Route { int32 seconds = 1; optional int32 meters = 2; int32 transfers = 3; repeated Leg legs = 4; }
+message Estimate { int64 unit_id = 1; int64 revision = 2; string status = 3; Route route = 4; }
+message Estimates { string checked_at = 1; repeated Estimate items = 2; }
+message Selection {
+  int64 property_id = 1; int64 unit_id = 2; int64 revision = 3; int64 monthly_rent_fen = 4; string starts_at = 5;
+}
+message Window { string earliest = 1; string latest = 2; int64 fee_fen = 3; string fee_note = 4; }
+message Confirm { Selection selection = 1; string request_id = 2; int64 fee_fen = 3; bool confirmed = 4; }
+message Lookup { string request_id = 1; }
+message Receipt {
+  int64 id = 1; string request_id = 2; int64 property_id = 3; int64 unit_id = 4; string starts_at = 5; string status = 6;
+}
+message Empty {}
+// Independent of the user callback. Nonces are single-use, sent_at_ms is Unix UTC.
+message ServiceProof {
+  string issuer = 1; string audience = 2; string nonce = 3;
+  int64 sent_at_ms = 4; bytes mac = 5;
+}
+message Challenge { string nonce = 1; }
+message Readiness { ServiceProof proof = 1; }
+message ToolCall {
+  string callback = 1;
+  string trace = 2;
+  reserved 3 to 9;
+  oneof input {
+    CandidateQuery candidates = 10; Empty context = 11; Recall recall = 12; UnitIds check = 13;
+    Place resolve = 14; Commute estimate = 15; Empty window = 16; Selection preview = 17;
+    Confirm confirm = 18; Lookup lookup = 19;
+  }
+  ServiceProof proof = 20;
+}
+message ToolReply {
+  int32 status = 1;
+  string trace = 2;
+  optional string message = 3;
+  oneof output {
+    CandidateList candidates = 10; Context context = 11; Recalled recall = 12; Checks check = 13;
+    Places resolve = 14; Estimates estimate = 15; Window window = 16; Window preview = 17;
+    Receipt confirm = 18; Receipt lookup = 19;
+  }
+  ServiceProof proof = 20;
+  bool absent = 21; // Successful exact lookup with no receipt.
+}
+service AgentTools {
+  rpc Ready(Challenge) returns (Readiness);
+  rpc Read(ToolCall) returns (ToolReply);
+  rpc Submit(ToolCall) returns (ToolReply);
+}
+
+// Internal reads. One case selects one server-side allowlisted POST mapping.
+// There are no arbitrary method names, class names or caller-controlled URLs.
+message Id { int64 value = 1; }
+message Ids { repeated int64 ids = 1; }
+message Page { int64 after = 1; int32 limit = 2; }
+message FollowPage { int64 from = 1; int64 to = 2; int32 limit = 3; }
+message Attachment { repeated int64 ids = 1; int64 owner = 2; string purpose = 3; }
+message Identity {
+  int64 user_id = 1; string username = 2; optional string display_name = 3; optional string bio = 4;
+  optional int64 avatar_file_id = 5; bool enabled = 6; repeated string roles = 7; string joined_at = 8; int64 revision = 9;
+}
+message Identities { repeated Identity items = 1; }
+message VerifiedOwner { int64 user_id = 1; optional int64 verified_id = 2; }
+message Owners { repeated VerifiedOwner items = 1; }
+message HousingRequest { int64 owner = 1; int64 proof = 2; string address = 3; }
+message Permit { int64 application_id = 1; int64 verified_owner = 2; optional int64 existing = 3; }
+message Cursor { optional string before = 1; int64 id = 2; int32 size = 3; }
+message AuditEvent {
+  string service = 1; int64 id = 2; optional int64 actor_user_id = 3; optional string actor_kind = 4;
+  optional string subject_type = 5; int64 subject_id = 6; string action = 7; optional string detail = 8; string created_at = 9;
+}
+message AuditBatch { repeated AuditEvent items = 1; int64 total = 2; }
+message Option { int64 id = 1; optional string name = 2; optional string title = 3; optional string address = 4; optional int64 photo = 5; }
+message Options { repeated Option items = 1; }
+message Contact { int64 tenant = 1; int64 message = 2; string at = 3; }
+message Contacts { repeated Contact items = 1; }
+message Revenue { int64 reward = 1; int64 creator = 2; int64 net = 3; int64 revision = 4; }
+message Revenues { repeated Revenue items = 1; }
+message Listing {
+  int64 id = 1; int64 owner = 2; optional int64 owner_ref = 3; int64 version = 4; int32 revision = 5;
+  bool visible = 6; optional string rental_mode = 7;
+  // The pre-existing immutable, versioned listing snapshot is opaque only in this field.
+  optional string snapshot = 8; repeated int64 units = 9; repeated int64 occupied = 10; optional string updated = 11;
+}
+message Listings { repeated Listing items = 1; }
+message InventoryPage { repeated int64 ids = 1; repeated Listing homes = 2; }
+message Operation { string operation = 1; }
+message InventoryState { string operation = 1; string phase = 2; int64 unit = 3; int64 actor = 4; optional string purpose = 5; int64 version = 6; }
+message Address { optional string address = 1; }
+message Flag { bool value = 1; }
+message RowValues { repeated int64 items = 1; }
+message Visibility { repeated RowValues items = 1; }
+message DisplayHome { int64 id = 1; int64 version = 2; bool visible = 3; optional string title = 4; optional int64 photo = 5; }
+message DisplayHomes { repeated DisplayHome items = 1; }
+message DisplayPost { int64 id = 1; optional string title = 2; optional string body = 3; optional int64 photo = 4; int64 author = 5; optional string name = 6; }
+message DisplayPosts { repeated DisplayPost items = 1; }
+message DisplayComment { int64 id = 1; int64 property_id = 2; int64 version = 3; optional int64 reply_to = 4; bool deleted = 5; optional string body = 6; }
+message Comments { repeated DisplayComment items = 1; }
+message Follow { int64 from = 1; int64 to = 2; bool active = 3; int64 version = 4; }
+message Follows { repeated Follow items = 1; }
+message Interest { int64 id = 1; int64 author = 2; optional int64 owner = 3; optional int64 owner_ref = 4; }
+message Interests { repeated Interest items = 1; }
+message Parties { int64 owner = 1; int64 creator = 2; }
+message Revisions { int64 count = 1; string digest = 2; }
+message IndexBoundary { int64 event_position = 1; Revisions revisions = 2; }
+message Versioned { int64 id = 1; int64 version = 2; }
+message PostWindow { repeated Versioned candidates = 1; int32 skip = 2; int32 take = 3; }
+message Post {
+  int64 id = 1; int64 author_user_id = 2; string title = 3; string body = 4; repeated int64 photo_file_ids = 5;
+  optional int64 cooperation_id = 6; optional int64 unit_id = 7; optional int64 property_id = 8; bool card_active = 9;
+  string status = 10; int64 version = 11; string created_at = 12; optional string province = 13;
+  optional string city = 14; optional string district = 15; optional string rental_mode = 16;
+  optional string community = 17; optional string unit_name = 18; optional string unit_area = 19;
+  optional int64 monthly_rent_fen = 20; bool post_viewed = 21; bool property_viewed = 22; optional string author_username = 23;
+}
+message Cards { int32 total = 1; repeated Post cards = 2; }
+message PostVersion { int64 id = 1; int64 version = 2; Post card = 3; }
+message PostVersions { repeated PostVersion items = 1; }
+message PortfolioQuery { optional string search = 1; optional int64 id = 2; int32 page = 3; int32 size = 4; }
+message Sample { int64 id = 1; string title = 2; string body = 3; optional string photo_ids_json = 4; string created_at = 5; }
+message Portfolio { repeated Sample items = 1; int64 total = 2; }
+message Source {
+  int64 touch_id = 1; int64 post_id = 2; int64 cooperation_id = 3; int64 creator_user_id = 4;
+  int64 arrival_fen = 5; int64 deal_fen = 6; int32 fee_per_mille = 7; string rules_version = 8;
+}
+message Attribution { int64 tenant = 1; int64 unit = 2; Source original = 3; }
+message Decision { Source source = 1; bool valid = 2; }
+message WalletQuery {
+  string key = 1; string action = 2; int64 owner = 3; int64 creator = 4;
+  int64 reservation = 5; optional string purpose = 6; int64 amount = 7; int64 fee = 8;
+}
+message FundsReceipt { string key = 1; string state = 2; optional int64 reservation = 3; }
+message Posting {
+  int64 id = 1; int64 user = 2; string kind = 3; string business_type = 4;
+  string business_key = 5; int64 available_delta = 6; int64 frozen_delta = 7; string at = 8;
+}
+message Postings { repeated Posting items = 1; }
+message BusinessQuery {
+  string delegation = 1;
+  reserved 2 to 9;
+  oneof input {
+    Cursor admin_events = 10;
+    Attribution attribution = 11;
+    Page comments_page = 12;
+    Ids comments_visibility = 13;
+    Id cooperation_parties = 14;
+    Attachment files_check = 15;
+    FollowPage follows_page = 16;
+    Id homes_host = 17;
+    Page homes_page = 18;
+    Ids homes_visibility = 19;
+    HousingRequest housing_permit = 20;
+    Operation inventory_address = 21;
+    Ids inventory_homes = 22;
+    Page inventory_page = 23;
+    Operation inventory_status = 24;
+    Page inventory_unit_page = 25;
+    Ids inventory_units = 26;
+    Ids moderation_posts = 27;
+    Empty overview = 28;
+    PortfolioQuery portfolio = 29;
+    Ids posts_cards = 30;
+    Empty search_boundary = 31;
+    Ids search_current = 32;
+    Page search_posts = 33;
+    PostWindow search_window = 34;
+    Id users_owner = 35;
+    Ids users_owners = 36;
+    Page users_page = 37;
+    Page wallet_postings = 38;
+    WalletQuery wallet_status = 39;
+    Ids workspace_contacts = 40;
+    Page workspace_options = 41;
+    Id workspace_owned = 42;
+    Page workspace_revenue = 43;
+  }
+}
+message BusinessReply {
+  int32 status = 1;
+  optional string message = 2;
+  reserved 3 to 9;
+  oneof output {
+    AuditBatch admin_events = 10;
+    Decision attribution = 11;
+    Comments comments_page = 12;
+    Visibility comments_visibility = 13;
+    Parties cooperation_parties = 14;
+    Empty files_check = 15;
+    Follows follows_page = 16;
+    Id homes_host = 17;
+    DisplayHomes homes_page = 18;
+    Visibility homes_visibility = 19;
+    Permit housing_permit = 20;
+    Address inventory_address = 21;
+    Listings inventory_homes = 22;
+    Listings inventory_page = 23;
+    InventoryState inventory_status = 24;
+    InventoryPage inventory_unit_page = 25;
+    Listings inventory_units = 26;
+    Interests moderation_posts = 27;
+    RowValues overview = 28;
+    Portfolio portfolio = 29;
+    DisplayPosts posts_cards = 30;
+    IndexBoundary search_boundary = 31;
+    PostVersions search_current = 32;
+    PostVersions search_posts = 33;
+    Cards search_window = 34;
+    VerifiedOwner users_owner = 35;
+    Owners users_owners = 36;
+    Identities users_page = 37;
+    Postings wallet_postings = 38;
+    FundsReceipt wallet_status = 39;
+    Contacts workspace_contacts = 40;
+    Options workspace_options = 41;
+    Flag workspace_owned = 42;
+    Revenues workspace_revenue = 43;
+  }
+}
+service BusinessReads { rpc Query(BusinessQuery) returns (BusinessReply); }

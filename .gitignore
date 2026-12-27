@@ -66,6 +66,10 @@
 !/infra/sql/migrate_user_conversation_context.sql
 !/infra/sql/prepare_chat_scope_evidence.sql
 
+# Independent service deployment code. Runtime state stays under .local/.
+!/infra/micro/
+!/docs/micro/
+
 # Keep local instructions, working notes and generated reports out of commits.
 /AGENTS.md
 /reports/

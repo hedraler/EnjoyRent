@@ -10,6 +10,7 @@ import RegionPicker from '../components/RegionPicker.vue'
 import type { Region } from '../location'
 import { matchRegion } from '../region-options'
 import { useOwnerWorkspace } from '../owner-workspace'
+import UnsavedChanges from '../components/UnsavedChanges.vue'
 const workspace = useOwnerWorkspace()
 const route = useRoute(),
   router = useRouter(),
@@ -58,6 +59,11 @@ const version = ref(0),
   photosUploading = ref(false),
   loading = ref(false),
   loaded = ref(false)
+// 快照只在编辑器内存中存在，包含房间、图片顺序和认证住房的选择。
+const snapshot = computed(() => JSON.stringify([content, region.value, useOriginalRegion.value, housingId.value]))
+const saved = ref('')
+const dirty = computed(() => loaded.value && (saved.value !== snapshot.value ||
+  photosUploading.value || legacyProofBusy.value || uploadingRooms.size > 0))
 function chooseHousing() {
   const chosen = available.value.find((item) => item.id === housingId.value)
   content.address = chosen?.propertyLocation ?? ''
@@ -91,6 +97,7 @@ onMounted(async () => {
   try {
     if (!editing.value) {
       await loadAvailable()
+      saved.value = snapshot.value
       loaded.value = true
       return
     }
@@ -110,6 +117,7 @@ onMounted(async () => {
       photoFileIds: [...item.photoFileIds],
       units: item.units.map(editableUnit),
     })
+    saved.value = snapshot.value
     loaded.value = true
   } catch (e) {
     error.value = (e as Error).message
@@ -145,6 +153,7 @@ async function save() {
     if (editing.value)
       await put(`/api/owner/properties/${route.params.id}`, { version: version.value, content: payload })
     else await post('/api/owner/properties', payload)
+    saved.value = snapshot.value
     await router.push('/owner/properties')
   } catch (e) {
     error.value = (e as Error).message
@@ -155,6 +164,7 @@ async function save() {
 </script>
 <template>
   <section class="container page property-editor">
+    <UnsavedChanges :dirty="dirty" :saving="busy" />
     <RouterLink to="/owner/properties" class="back-link">返回我的房源</RouterLink>
     <div class="section-title">
       <div>
@@ -170,7 +180,7 @@ async function save() {
       <button type="button" class="button" aria-haspopup="dialog" @click="workspace.open({ kind: 'housingCertification' })">新增住房认证</button>
     </div>
     <div v-else-if="loaded" class="editor-layout">
-      <form class="editor-form" @submit.prevent="save">
+      <form class="editor-form" :inert="busy" @submit.prevent="save">
         <section id="property-basic" class="panel form-panel">
           <h2>基本信息</h2>
           <template v-if="!editing">

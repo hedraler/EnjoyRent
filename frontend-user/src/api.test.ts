@@ -1,12 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 const oldTokens = {
   accessToken: 'test-access-old',
-  refreshToken: 'test-refresh-old',
+  refreshToken: 'first.test-refresh-old',
   tokenType: 'Bearer',
   expiresIn: 900,
   user: { id: 42, username: 'fictional', roles: ['TENANT'] },
 }
-const newTokens = { ...oldTokens, accessToken: 'test-access-new', refreshToken: 'test-refresh-new' }
+const newTokens = { ...oldTokens, accessToken: 'test-access-new', refreshToken: 'first.test-refresh-new' }
 const ok = (data: unknown) =>
   new Response(JSON.stringify({ code: 0, message: '成功', data }), {
     status: 200,
@@ -31,6 +31,72 @@ afterEach(() => {
 })
 
 describe('认证请求边界', () => {
+  it.each([200, 401])('同一账号重新登录后丢弃旧请求的 %i 回执，禁止用新登录重发', async (status) => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const signedIn = { ...newTokens, refreshToken: 'second.original' }
+    const send = vi.fn(async () => {
+      api.saveTokens(signedIn)
+      return status === 200 ? ok('old') : denied()
+    })
+    vi.stubGlobal('fetch', send)
+    await expect(api.post('/api/support-cases', {})).rejects.toThrow('登录状态已变化')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.storedTokens()).toEqual(signedIn)
+  })
+
+  it('刷新回执不允许替换登录标识，不能继续发送旧请求', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const send = vi.fn(async (path: string) =>
+      path.endsWith('/refresh') ? ok({ ...newTokens, refreshToken: 'second.original' }) : denied(),
+    )
+    vi.stubGlobal('fetch', send)
+    await expect(api.request('/api/me')).rejects.toThrow('登录状态已变化')
+    expect(api.storedTokens()).toBeNull()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('旧请求等待刷新锁期间同账号重新登录，不得使用新登录重发', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const signedIn = { ...newTokens, refreshToken: 'second.original' }
+    vi.stubGlobal('navigator', {
+      locks: { request: async (_: string, work: () => Promise<void>) => {
+        api.saveTokens(signedIn)
+        return work()
+      } },
+    })
+    const send = vi.fn(async () => denied())
+    vi.stubGlobal('fetch', send)
+    await expect(api.post('/api/support-cases', {})).rejects.toThrow('登录状态已变化')
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(api.storedTokens()).toEqual(signedIn)
+  })
+
+  it('重叠的身份查询只发送一次，不缓存下一次核验', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const send = vi.fn(async () => ok(oldTokens.user))
+    vi.stubGlobal('fetch', send)
+    await Promise.all([api.loadMe(), api.loadMe()])
+    expect(send).toHaveBeenCalledTimes(1)
+    await api.loadMe()
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('同一用户退出后重新登录，丢弃上一次登录的身份结果', async () => {
+    const api = await import('./api')
+    api.saveTokens(oldTokens)
+    const signedIn = { ...newTokens, refreshToken: 'second.original' }
+    vi.stubGlobal('fetch', async () => {
+      api.saveTokens(signedIn)
+      return ok({ ...oldTokens.user, username: 'stale' })
+    })
+    await expect(api.loadMe()).rejects.toThrow('登录状态已变化')
+    expect(api.storedTokens()).toEqual(signedIn)
+  })
+
   it('跨标签切换身份尚未通知旧页面时，不向新账号提交旧页面的写操作', async () => {
     const api = await import('./api')
     api.saveTokens(oldTokens)

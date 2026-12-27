@@ -1,5 +1,6 @@
 package com.enjoyrent.infrastructure.cache;
 
+import com.enjoyrent.fixture.LocalBroker;
 import org.apache.rocketmq.client.ClientConfig;
 import org.apache.rocketmq.client.exception.MQBrokerException;
 import org.apache.rocketmq.client.exception.MQClientException;
@@ -15,9 +16,9 @@ import java.util.UUID;
 final class IsolatedPropertyTopic implements AutoCloseable {
     final String topic = "enjoy-rent-property-it-" + UUID.randomUUID();
     final String group = topic + "-bloom";
-    final String namesrv = System.getProperty("property.it.namesrv", "127.0.0.1:9876");
-    final String broker = System.getProperty("property.it.broker", "127.0.0.1:10911");
-    private final String cluster = System.getProperty("property.it.cluster", "EnjoyRentCluster");
+    final String namesrv = LocalBroker.NAMESERVER;
+    final String broker = LocalBroker.ADDRESS;
+    private final String cluster = LocalBroker.CLUSTER;
     private final List<String> routes;
     private final List<String> groups;
     private final MQClientAPIImpl api;

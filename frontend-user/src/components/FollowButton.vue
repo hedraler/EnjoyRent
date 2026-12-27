@@ -81,3 +81,44 @@ onBeforeUnmount(() => {
     <span v-if="error" class="follow-error" role="alert">{{ error }}</span>
   </div>
 </template>
+
+<style>
+.follow-control {
+  flex-shrink: 0;
+  position: relative;
+  align-self: flex-start;
+  padding-top: 4px;
+}
+.follow-button {
+  min-width: 104px;
+  min-height: 38px;
+  padding: 5px 21px;
+  border: 1px solid var(--theme-border, #e5e8e6);
+  border-radius: 22px;
+  color: var(--theme-accent, #147d73);
+  background: var(--theme-surface, #fff);
+  font-size: 14px;
+  font-weight: 600;
+}
+.follow-button:hover {
+  border-color: var(--theme-accent, #b6d3c9);
+  background: var(--theme-accent-soft, #edf7f4);
+}
+.follow-button.is-following {
+  color: var(--theme-muted, #888);
+  background: var(--theme-raised, #fafafa);
+  font-weight: 400;
+}
+.follow-error {
+  display: block;
+  max-width: 180px;
+  padding-top: 5px;
+  color: var(--theme-danger, #a24435);
+  font-size: 11px;
+}
+.post-owner .follow-button {
+  min-width: 72px;
+  padding-inline: 13px;
+  font-size: 12px;
+}
+</style>

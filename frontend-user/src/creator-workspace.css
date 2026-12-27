@@ -21,7 +21,7 @@
     14px/1.6 'Microsoft YaHei',
     'PingFang SC',
     sans-serif;
-  min-width: 1180px;
+  min-width: 0;
 }
 /* 作者主页与帖子详情使用共享组件，保留其字号、图片控件和操作按钮。 */
 .creator-app :is(button, input, textarea, select):not(:where(.user-home-page *, .single-post-page *)) {

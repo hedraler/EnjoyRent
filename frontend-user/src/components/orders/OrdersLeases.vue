@@ -53,10 +53,8 @@ const bill = computed(() => {
   return rows.find((row) => row.status === 'PENDING') || rows.at(-1) || null
 })
 const credit = computed(() => (selected.value && bill.value ? billCredit(selected.value, bill.value) : 0))
-const {options,couponId,couponsBusy,couponError,refreshOptions,needsOptions,discount} = useBillCoupons(bill,credit,
-  computed(() => mode.value==='bill' && selected.value?.status==='SIGNED' && selected.value.tenantUserId===user.value?.id))
-const payable = computed(() =>
-  bill.value?.status === 'PAID' ? bill.value.paidFen : (bill.value?.amountFen ?? 0) - credit.value - discount.value,
+const { picker, couponId, couponsBusy, couponError, discount, payable } = useBillCoupons(
+  bill, credit, computed(() => !!selected.value && selected.value.tenantUserId === user.value?.id),
 )
 const canSign = computed(
   () =>
@@ -216,6 +214,7 @@ async function confirm(action: 'sign' | 'pay') {
         :can-sign="canSign"
         :can-pay="canPay"
         :payment-note="paymentNote"
+        :picker="picker"
         @inspect="changeView('sign')"
         @open-bill="changeView('bill')"
         @select="navigate(selected.id, 'schedule', $event.id)"
@@ -232,15 +231,11 @@ async function confirm(action: 'sign' | 'pay') {
         :can-sign="canSign"
         :can-pay="canPay"
         :payment-note="paymentNote"
+        :picker="picker"
         :busy="busy"
-        :options="options"
-        :coupon-id="couponId"
         :discount="discount"
-        :needs-options="needsOptions"
         :coupons-busy="couponsBusy"
         :coupon-error="couponError"
-        @choose="couponId=$event"
-        @reload-coupons="refreshOptions++"
         @back="changeView('schedule')"
         @sign="confirm('sign')"
         @pay="confirm('pay')"

@@ -1,52 +1,23 @@
 // 真实同源标签复现退出回执迟到和跨标签锁等待，不替换请求、响应内容或登录凭证。
 import { chromium, expect } from '@playwright/test'
-import { readFile } from 'node:fs/promises'
+import { writeFile, mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
-import { parseEnv } from 'node:util'
-import { createLogger, createServer } from 'vite'
+import { baseURL, adminURL, backend, demoPassword, checkIsolation, issuer, evidenceRoot, uniqueRun } from './lab-live.mjs'
 import { observeConversationAuth } from './windows-conversation-live.mjs'
 
-const root = fileURLToPath(new URL('../../', import.meta.url))
-const config = parseEnv(await readFile(resolve(root, '.env'), 'utf8'))
-const backend = 'http://127.0.0.1:18088'
-const health = await fetch(backend + '/actuator/health/infra', {
-  redirect: 'error',
-  signal: AbortSignal.timeout(5000),
-})
-const { components } = await health.json()
-if (
-  !health.ok ||
-  !['db', 'redis', 'cachePermit'].every((name) => components?.[name]?.status === 'UP') ||
-  !config.DEMO_PASSWORD ||
-  !config.MYSQL_TEST_DATABASE?.startsWith('enjoy_rent_test')
-)
-  throw new Error('隔离后端或演示配置未就绪')
-process.env.ENJOY_BACKEND_PORT = '18088'
+await checkIsolation(baseURL, adminURL)
+const proof = resolve(evidenceRoot, 'sessions', uniqueRun())
+await mkdir(proof, { recursive: true })
+const results = []
 const button = (page, name) => page.getByRole('button', { name, exact: true })
 
 async function exercise(browser, admin) {
   const client = admin ? 'admin' : 'user'
-  const directory = resolve(root, 'frontend-' + client)
-  const port = admin ? 5274 : 5273
   const path = admin ? '/accounts' : '/wallet'
   const key = admin ? 'enjoy-rent.admin.tokens' : 'enjoy-rent.tokens'
   const errors = []
-  const logger = createLogger()
-  const logError = logger.error.bind(logger)
-  logger.error = (message, options) => {
-    errors.push('Vite')
-    logError(message, options)
-  }
-  const server = await createServer({
-    customLogger: logger,
-    root: directory,
-    configFile: resolve(directory, 'vite.config.ts'),
-    cacheDir: resolve(root, '.local/session-vite-' + client),
-    server: { host: '127.0.0.1', port, strictPort: true, hmr: false },
-  })
   const context = await browser.newContext({
-    baseURL: 'http://127.0.0.1:' + port,
+    baseURL: admin ? adminURL : baseURL,
     viewport: { width: 1440, height: 960 },
     locale: 'zh-CN',
     timezoneId: 'Asia/Shanghai',
@@ -96,14 +67,14 @@ async function exercise(browser, admin) {
   async function signIn(page, username) {
     const connected = nextConnection(page)
     await page.getByLabel('用户名', { exact: true }).fill(username)
-    await page.getByLabel('密码', { exact: true }).fill(config.DEMO_PASSWORD)
+    await page.getByLabel('密码', { exact: true }).fill(demoPassword())
     const [reply] = await Promise.all([
       page.waitForResponse((r) => new URL(r.url()).pathname === '/api/auth/login'),
       button(page, admin ? '登录管理端' : '登录').click(),
     ])
     const session = (await reply.json()).data
     if (reply.status() !== 200 || session?.user?.username !== username) throw new Error()
-    if (JSON.parse(Buffer.from(session.accessToken.split('.')[1], 'base64url')).iss !== 'enjoy-rent-browser')
+    if (JSON.parse(Buffer.from(session.accessToken.split('.')[1], 'base64url')).iss !== issuer)
       throw new Error()
     issued.push(session)
     await page.waitForURL((url) => url.pathname === (admin ? '/overview' : '/'))
@@ -209,7 +180,6 @@ async function exercise(browser, admin) {
     if (sent !== 0 || sockets.size !== (admin ? 0 : 6) || authenticated !== sockets.size) throw new Error()
   }
   try {
-    await server.listen()
     phase = '同源双标签登录'
     const first = await tab()
     const second = await tab()
@@ -253,13 +223,15 @@ async function exercise(browser, admin) {
     await checkQueuedLogout(first, second, active)
     phase = '检查非预期响应和页面错误'
     if (errors.length) throw new Error()
-  } catch {
+  } catch (error) {
+    const line = error.stack?.match(/windows-session-live\.mjs:(\d+)/)?.[1]
+    console.log('SESSION_CHECK', client, line, 'sockets', sockets.size, 'authenticated', authenticated, 'closed', closed)
+    results.push({client, failedAt: phase, line, opened: sockets.size, authenticated, closed})
     // 不输出 Playwright 的表单值、请求头、凭证和账号信息。
     console.error('SESSION_ERROR', client, phase, ...errors.slice(0, 3))
     return false
   } finally {
     await context.close()
-    await server.close()
     for (const session of issued) {
       const reply = await fetch(backend + '/api/auth/logout', {
         method: 'POST',
@@ -288,6 +260,9 @@ async function exercise(browser, admin) {
       closed,
       'issues 0',
     )
+  results.push({client, opened: sockets.size, authenticated, closed, issues: errors.length,
+    delayedReceipt: { revoked: 401, replacement: 200 }, queued: { sent: 0, previous: 200, next: 200 },
+    loggedOut: 401, cleanup: issued.length, tabs: 2})
   console.log('SESSION_CLOSE', client, 'logout 200 previous 200 current 401 tabs 2 issues 0')
   console.log('SESSION_LIVE', client, 'logout 200 previous 401 current 200 preserved cleaned 401 issues 0')
   console.log('SESSION_QUEUE', client, 'requests 0 previous 200 current 200 preserved cleaned 401 issues 0')
@@ -301,4 +276,6 @@ try {
   }
 } finally {
   await browser.close()
+  await writeFile(resolve(proof, 'summary.json'), JSON.stringify({results,passed: results.length === 2 && results.every(r => !r.failedAt) && !process.exitCode}, null, 2))
+  console.log('SESSION_REPORT', proof)
 }

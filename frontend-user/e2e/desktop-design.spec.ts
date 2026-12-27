@@ -168,6 +168,7 @@ async function fixture(
             { unitId: 101, status: 'AVAILABLE' },
             { unitId: 102, status: 'RENTED' },
           ])
+    if (path === '/api/properties/7/coupons') return send([])
     if (path === '/api/properties/7') return send(property)
     if (path === '/api/properties/7/social') return send({
       owner: { userId: 42, displayName: '西湖小筑', username: 'xihu_owner', bio: '' },
@@ -223,6 +224,7 @@ async function fixture(
       ])
     if (path === '/api/posts' || path === '/api/favorites') return list([post])
     if (path === '/api/posts/5') return send(post)
+    if (path === '/api/posts/5/touch') return send({ recorded: true })
     if (path === '/api/cooperations') return list([coop])
     if (path === '/api/owner/workspace/offers' || path === '/api/owner/workspace/offers/3') {
       const row = {quote:{...coop, feePerMille:6, expiresAt:new Date(Date.now()+86400000).toISOString()},createdAt:time,creator:'阳光看房记',
@@ -506,6 +508,17 @@ test.describe('批次一：详情与登录', () => {
     await ask.click()
     await expect(page).toHaveURL('/messages?conversation=2')
     expect(calls).toContainEqual({ path: '/api/conversations', method: 'POST', body: { contextType: 'PROPERTY', contextId: 7 } })
+  })
+  test('房源券接口返回异常结构时保留房源，刷新可恢复', async ({ page }) => {
+    await fixture(page)
+    await page.route('**/api/properties/7/coupons', r => r.fulfill({ json: { code: 0, data: {} }}), { times: 1 })
+    await page.goto('/homes/7')
+    const area = page.getByRole('region', {name:'房东优惠券'})
+    await expect(area.getByRole('alert')).toContainText('暂时无法读取房东优惠券')
+    await expect(page.locator('.unit-photo-open img')).toBeVisible()
+    await area.getByRole('button', { name:'刷新状态' }).click()
+    await expect(area).toHaveCount(0)
+    await expect(page.getByRole('heading', {name:'朝南主卧'})).toBeVisible()
   })
   test('咨询失败保留详情与房源照片', async ({ page }) => {
     await fixture(page, { contactFailure: true })
@@ -865,7 +878,7 @@ test.describe('批次四：预约社区资金与服务', () => {
   })
 })
 
-test('房源详情优先展示出租状态和房东名片，受限并发下关联帖子与优惠券分批读取', async ({ page }) => {
+test('房源详情优先读取出租状态和房东名片，状态返回后查券不等待历史写入', async ({ page }) => {
   await fixture(page)
   function gate() {
     let release!: () => void
@@ -900,13 +913,12 @@ test('房源详情优先展示出租状态和房东名片，受限并发下关�
     expect(calls).not.toContain('units/101/posts')
     availability.release()
     await expect(page.getByRole('link', { name: '预约这间房' })).toBeVisible()
-    await expect.poll(() => calls).toContain('view')
-    expect(calls).not.toContain('coupons')
+    // 状态读完后仍只有名片和查券两条读取，写入历史不占用读取的名额。
+    await expect.poll(() => calls).toEqual(expect.arrayContaining(['view', 'coupons']))
     expect(calls).not.toContain('units/101/posts')
     owner.release()
     await expect.poll(() => calls).toContain('units/101/posts')
     history.release()
-    await expect.poll(() => calls).toContain('coupons')
     for (const request of ['view', 'availability', 'social', 'units/101/posts', 'coupons'])
       expect(calls.filter(path => path === request)).toHaveLength(1)
   } finally {

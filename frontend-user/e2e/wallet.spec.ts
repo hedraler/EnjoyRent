@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 const owner = { id: 42, username: 'wallet_fixture', roles: ['TENANT', 'OWNER'] }
+const nextOwner = { ...owner, id: 100, username: 'new_owner' }
 const tenant = { id: 99, username: 'another_fixture', roles: ['TENANT'] }
 const administrator = { id: 7, username: 'audit_fixture', roles: ['ADMIN'] }
 const tokens = (person = owner) => ({
@@ -59,7 +60,9 @@ async function fixture(
   await page.route('**/api/**', async (route) => {
     const req = route.request(),
       path = new URL(req.url()).pathname
-    const other = req.headers().authorization === 'Bearer wallet-access-99'
+    const auth = req.headers().authorization
+    const isNextOwner = auth === 'Bearer wallet-access-100'
+    const other = isNextOwner || auth === 'Bearer wallet-access-99'
     const send = (data: unknown, status = 200) =>
       route.fulfill({
         status,
@@ -71,7 +74,7 @@ async function fixture(
         }),
       })
     const list = (items: unknown[]) => send({ items, page: 1, size: 10, total: items.length })
-    if (path === '/api/me') return send(other ? tenant : person)
+    if (path === '/api/me') return send(isNextOwner ? nextOwner : other ? tenant : person)
     if (path === '/api/wallet')
       return send(
         other
@@ -279,7 +282,7 @@ test('获取充值锁前切换到另一房东，旧页面不得用新账号充�
       localStorage.setItem('enjoy-rent.tokens', JSON.stringify(value))
       window.dispatchEvent(new StorageEvent('storage', { key: 'enjoy-rent.tokens' }))
     },
-    tokens({ ...owner, id: 99, username: 'new_owner' }),
+    tokens(nextOwner),
   )
   await expect(page.getByText('暂无流水。资金发生变化后，会在这里留下记录。')).toBeVisible()
   await page.evaluate(async (key) => {

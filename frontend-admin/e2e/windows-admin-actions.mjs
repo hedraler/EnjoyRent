@@ -1,21 +1,18 @@
-/** Exercise real administrative decisions against the isolated 18088 application only. */
+/** Exercise real administrative decisions against the isolated test gateway only. */
 import { chromium } from 'playwright'
 import { expect } from '@playwright/test'
-import { createServer } from 'vite'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { randomBytes, randomUUID } from 'node:crypto'
-import { parseEnv } from 'node:util'
 import { resolve } from 'node:path'
+import { adminURL, baseURL, backend as api, checkIsolation, demoPassword, issuer, register, shield, evidenceRoot } from '../../frontend-user/e2e/lab-live.mjs'
 
-const config = parseEnv(readFileSync('../.env', 'utf8'))
-const api = 'http://127.0.0.1:18088'
 const stamp = randomBytes(6).toString('hex')
-const dir = '../.local/admin-actions/' + stamp + '/'
+const dir = resolve(evidenceRoot, 'admin-actions', stamp) + '/'
 const checks = [],
   errors = [],
   sessions = [],
-  servers = []
-const summary = { checks, errors }
+  network = []
+const summary = { checks, errors, network }
 let browser,
   phase = 'start',
   administrator,
@@ -43,9 +40,10 @@ async function call(session, path, data, method, expected) {
   if (data) headers['Content-Type'] = 'application/json'
   const response = await fetch(api + path, {
     method: method || (data ? 'POST' : 'GET'),
-    headers,
+    headers, redirect: 'error', signal: AbortSignal.timeout(15000),
     body: data ? JSON.stringify(data) : undefined,
   })
+  network.push({phase, path: path.split('?')[0], status: response.status, request: response.headers.get('x-request-id')})
   if (expected !== undefined) {
     check([expected].flat().includes(response.status), path + ' 返回 ' + response.status)
     return
@@ -128,28 +126,13 @@ async function checkRoomBookings(page, tenant) {
     await page.locator('.booking-list').evaluate((list) => {
       window.scrollTo(0, window.scrollY + list.getBoundingClientRect().top - 76)
     })
-    await page.screenshot({ path: dir + 'rooms-' + width + '.png', animations: 'disabled' })
+    await page.screenshot({ path: dir + 'rooms-' + width + '.png', ...shield(page) })
   }
   console.log('ADMIN_ROOMS bookings 2 cancelled 2 unpaid 2 widths 320 390')
 }
-async function frontend(root, port) {
-  const server = await createServer({
-    root: resolve(root),
-    cacheDir: resolve('../.local/admin-actions/vite-' + port),
-    configFile: resolve(root, 'vite.config.ts'),
-    server: {
-      host: '127.0.0.1',
-      port,
-      strictPort: true,
-      hmr: false,
-    },
-  })
-  servers.push(server)
-  await server.listen()
-}
-async function open(port, credentials, isAdmin = false) {
+async function open(origin, credentials, isAdmin = false) {
   const page = await browser.newPage({
-    baseURL: 'http://127.0.0.1:' + port,
+    baseURL: origin,
     viewport: { width: isAdmin ? 1440 : 390, height: 900 },
   })
   page.setDefaultTimeout(12000)
@@ -158,6 +141,8 @@ async function open(port, credentials, isAdmin = false) {
     if (['error', 'warning'].includes(m.type())) errors.push([phase, 'console', m.type()])
   })
   page.on('response', (r) => {
+    const path = new URL(r.url()).pathname
+    if (path.startsWith('/api/')) network.push({phase, path, status: r.status(), browser: true, request: r.headers()['x-request-id']})
     if (r.status() >= 400) errors.push([phase, new URL(r.url()).pathname, r.status()])
   })
   page.on('requestfailed', (r) => {
@@ -178,7 +163,7 @@ async function open(port, credentials, isAdmin = false) {
   await button(page, isAdmin ? '登录管理端' : '登录').click()
   const session = (await (await signed).json()).data
   sessions.push(session)
-  await page.waitForURL(isAdmin ? '**/overview' : 'http://127.0.0.1:' + port + '/')
+  await page.waitForURL(isAdmin ? '**/overview' : origin + '/')
   return { page, session }
 }
 const button = (root, name) => root.getByRole('button', { name, exact: true })
@@ -192,24 +177,24 @@ async function status(page, word) {
   await expect(page.locator('.op-row')).toContainText('已' + word)
 }
 try {
-  process.env.ENJOY_BACKEND_PORT = '18088'
-  if (!config.DEMO_PASSWORD || !config.MYSQL_TEST_DATABASE?.startsWith('enjoy_rent_test'))
-    throw new Error('缺少隔离测试配置')
-  const adminLogin = { username: 'demo_admin', password: config.DEMO_PASSWORD }
+  await checkIsolation(adminURL,baseURL)
+  const adminLogin = { username: 'demo_admin', password: demoPassword() }
   const first = await login(adminLogin)
   const claims = JSON.parse(Buffer.from(first.accessToken.split('.')[1], 'base64url').toString())
-  check(claims.iss === 'enjoy-rent-browser', '独立浏览器 JWT 签发者已核实')
-  await frontend('.', 5374)
-  await frontend('../frontend-user', 5373)
+  check(claims.iss === issuer, '独立浏览器 JWT 签发者已核实')
   browser = await chromium.launch({ channel: 'msedge', headless: true })
   phase = '创建独立演示参与者'
-  await call(null, '/api/auth/register', authorLogin)
-  await call(null, '/api/auth/register', reporterLogin)
+  const signup = await browser.newContext()
+  try {
+    await register(signup.request, authorLogin)
+    await register(signup.request, reporterLogin)
+  } finally { await signup.close() }
   author = await login(authorLogin)
   const duplicate = await login(authorLogin)
   reporter = await login(reporterLogin)
   const userId = author.user.id
   summary.userId = userId
+  summary.reporterId = reporter.user.id
   check(userId !== reporter.user.id, '两名独立参与者')
   await call(reporter, '/api/admin/accounts', undefined, 'GET', 403)
   await call(reporter, '/api/admin/wallet/' + userId + '/transactions', undefined, 'GET', 403)
@@ -225,7 +210,7 @@ try {
   summary.postId = postId = published.id
   check(published.status === 'PUBLIC' && published.authorUserId === userId, '自建公开帖子')
   const ticket = await call(reporter, '/api/support-cases', {
-    subjectType: 'POST',
+    subjectType: 'POST', requestId: randomUUID(),
     subjectId: postId,
     reason,
     evidenceFileIds: [],
@@ -233,10 +218,10 @@ try {
   summary.caseId = caseId = ticket.id
   check(ticket.status === 'OPEN' && ticket.reporterUserId === reporter.user.id, '提交人自建待核查工单')
   await call(author, '/api/me/support-cases/' + caseId, undefined, 'GET', 404)
-  const reader = (await open(5373, reporterLogin)).page
+  const reader = (await open(baseURL, reporterLogin)).page
   await reader.goto('/users/' + userId)
   await expect(reader.locator('main')).toContainText(title)
-  const { page, session } = await open(5374, adminLogin, true)
+  const { page, session } = await open(adminURL, adminLogin, true)
   administrator = session
   phase = '管理员从工单定位帖子并隐藏'
   await page.goto('/service?tab=cases&status=OPEN&id=' + caseId)
@@ -255,7 +240,7 @@ try {
     (await call(administrator, '/api/admin/posts?id=' + postId)).items[0].hiddenReason === reason,
     '隐藏决定已持久化，用户主页同步',
   )
-  await page.screenshot({ path: dir + 'hidden.png' })
+  await page.screenshot({ path: dir + 'hidden.png', ...shield(page) })
   phase = '管理员手机结案与本人收件箱'
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/service?tab=cases&id=' + caseId)
@@ -264,7 +249,7 @@ try {
   await button(page, '结案并通知').click()
   await expect(page.locator('.record-row')).toContainText(resolution)
   await expect(button(page, '结案并通知')).toHaveCount(0)
-  await page.screenshot({ path: dir + 'closed.png' })
+  await page.screenshot({ path: dir + 'closed.png', ...shield(page) })
   const persisted = await call(reporter, '/api/me/support-cases/' + caseId)
   check(persisted.status === 'CLOSED' && persisted.resolution === resolution, '提交人收到本人结案意见')
   await call(
@@ -274,14 +259,19 @@ try {
     'POST',
     409,
   )
+  await expect.poll(async () => (await call(reporter, '/api/me/business-notices')).items
+    .filter(n => n.caseId === caseId).length, {timeout:15000}).toBe(1)
   await reader.goto('/service')
-  const notice = reader.locator('.bn-row').filter({ hasText: '举报与申诉已有处理结论' })
+  const letter = (await call(reporter, '/api/me/business-notices')).items.find(n => n.caseId === caseId)
+  check(letter.kind === 'CASE' && !letter.readAt && letter.title === '举报与申诉已有处理结论', '工单、原收件箱标题与未读状态相符')
+  summary.noticeId = letter.id
+  const notice = reader.locator('.bn-row[data-notice="' + letter.id + '"]').filter({ hasText: letter.title })
   await expect(notice).toHaveCount(1)
   await expect(notice).toHaveClass(/is-unread/)
   await notice.click()
-  await reader.waitForURL('**/reports?id=' + caseId)
-  await expect(reader.locator('.reports-resolution')).toContainText(resolution)
-  await reader.screenshot({ path: dir + 'case-receipt.png' })
+  await reader.waitForURL('**/me/cases?id=' + caseId)
+  await expect(reader.locator('.case-receipts details[open]')).toContainText(resolution)
+  await reader.screenshot({ path: dir + 'case-receipt.png', ...shield(reader) })
   await reader.goto('/service')
   await expect(notice).toHaveCount(1)
   await expect(notice).not.toHaveClass(/is-unread/)
@@ -349,13 +339,14 @@ try {
   await expect(reader.locator('.user-home-header')).toBeVisible()
   await button(reader, '更多').click()
   await button(reader, '退出登录').click()
-  await reader.waitForURL('http://127.0.0.1:5373/')
+  await reader.waitForURL(baseURL + '/')
   check(!errors.length, '浏览器无意外网络或控制台错误')
   summary.complete = true
 } catch (e) {
   summary.failed = phase
   // Avoid serializing browser call logs or credentials.
-  console.error('Failed', phase, e.name, String(e.message).split('\n')[0].slice(0, 100))
+  summary.line = e.stack?.match(/windows-admin-actions\.mjs:(\d+)/)?.[1]
+  console.error('Failed', phase, e.name, 'line', summary.line)
   process.exitCode = 1
 } finally {
   await browser?.close()
@@ -373,7 +364,6 @@ try {
   for (const s of sessions)
     if (s?.refreshToken)
       await call(null, '/api/auth/logout', { refreshToken: s.refreshToken }).catch(() => {})
-  for (const server of servers) await server.close()
   writeFileSync(dir + 'summary.json', JSON.stringify(summary, null, 2))
   console.log(dir, checks.length, 'checks', errors.length, 'errors', summary.complete ? 'PASS' : 'FAILED')
 }

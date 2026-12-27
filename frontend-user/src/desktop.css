@@ -1162,58 +1162,6 @@ h3 {
   margin-top: 24px;
 }
 
-.service-layout {
-  display: grid;
-  grid-template-columns: 188px minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-.service-nav {
-  display: grid;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--theme-surface, #fff);
-  position: sticky;
-  top: 24px;
-}
-.service-nav button {
-  justify-content: flex-start;
-  padding: 12px 14px;
-  border: 0;
-  border-radius: 4px;
-  color: var(--theme-muted, #53695b);
-  background: var(--theme-surface, #fff);
-  font-size: 15px;
-}
-.service-nav button:hover {
-  background: var(--theme-hover, #f3f7f3);
-}
-.service-nav button[aria-pressed='true'] {
-  background: var(--theme-accent-soft, #eaf3ed);
-  color: var(--green);
-  font-weight: 600;
-}
-.service-content {
-  min-width: 0;
-}
-.service-content .notification-row {
-  padding: 22px 24px;
-  margin: 0;
-  border-radius: 0;
-  border-bottom: 0;
-}
-.service-content .notification-row:first-of-type {
-  border-radius: 6px 6px 0 0;
-}
-.service-content .notification-row:last-of-type {
-  border-bottom: 1px solid var(--line);
-  border-radius: 0 0 6px 6px;
-}
-.service-content .notification-row + .notification-row {
-  margin-top: 0;
-  border-top: 1px solid var(--theme-border, #e6ebe8);
-}
 .notification-row h2 {
   margin: 0 0 8px;
   font-size: 18px;
@@ -1227,9 +1175,6 @@ h3 {
 }
 .notification-row a + button {
   margin-left: 20px;
-}
-.service-content .panel.form-stack {
-  max-width: none;
 }
 .wallet-amount {
   color: var(--theme-text, #344b3b);

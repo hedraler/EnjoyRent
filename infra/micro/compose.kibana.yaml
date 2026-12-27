@@ -1,0 +1,37 @@
+# Optional local UI. Elasticsearch stays in the main EnjoyRent project.
+name: er-ms-261218-kibana
+services:
+  kibana:
+    image: docker.elastic.co/kibana/kibana:9.6.0
+    container_name: enjoyrent-kibana
+    restart: "no"
+    cpus: 2.0
+    mem_limit: 1800m
+    logging: {driver: local, options: {max-size: 5m, max-file: "3"}}
+    networks: [elastic_private]
+    ports: ["127.0.0.1:5601:5601"]
+    environment:
+      SERVER_NAME: enjoyrent-kibana
+      SERVER_HOST: "0.0.0.0"
+      SERVER_PUBLICBASEURL: "http://127.0.0.1:5601"
+      ELASTICSEARCH_HOSTS: '["http://elastic:9200"]'
+      I18N_LOCALE: zh-CN
+      TELEMETRY_ENABLED: "false"
+      NEWSFEED_ENABLED: "false"
+      XPACK_FLEET_ISAIRGAPPED: "true"
+    volumes:
+      - config:/usr/share/kibana/config
+      - data:/usr/share/kibana/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS --max-time 6 http://127.0.0.1:5601/api/status >/dev/null"]
+      start_period: 150s
+      interval: 15s
+      timeout: 8s
+      retries: 8
+volumes:
+  config: {}
+  data: {}
+networks:
+  elastic_private:
+    external: true
+    name: er-ms-261218_elastic_private

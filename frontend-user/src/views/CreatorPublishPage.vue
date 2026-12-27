@@ -6,6 +6,7 @@ import type { Cooperation, Post } from '../journey'
 import type { Page } from '../types'
 import OutlineIcon from '../components/OutlineIcon.vue'
 import FileUploader from '../components/FileUploader.vue'
+import UnsavedChanges from '../components/UnsavedChanges.vue'
 const router = useRouter(),
   mode = ref<'image' | 'text'>('image'),
   title = ref(''),
@@ -21,6 +22,9 @@ const choices = ref<Cooperation[]>([]),
   sending = ref(false),
   error = ref('')
 const preview = ref<HTMLDialogElement | null>(null)
+const published = ref(false)
+const dirty = computed(() => !published.value && !!(title.value || body.value || photos.value.length ||
+  uploading.value || (cooperationId.value && cooperationId.value !== requestedCooperation)))
 let alive = true
 const eligible = computed(() =>
   choices.value.filter(
@@ -74,6 +78,7 @@ async function publish() {
       city: '',
       district: '',
     })
+    published.value = true
     if (alive) await router.push({ path: '/creator/posts', query: { published: String(value.id) } })
   } catch (e) {
     if (alive) error.value = (e as Error).message
@@ -103,6 +108,7 @@ onBeforeUnmount(() => {
 </script>
 <template>
   <section aria-label="创作者发布推广帖">
+    <UnsavedChanges :dirty="dirty" :saving="sending" />
     <header class="cw-page-heading">
       <div>
         <h1>发布推广帖</h1>

@@ -1,4 +1,4 @@
-// 仅由 CrossRoleBrowserLiveIT 启动。浏览器只操作页面，Java 对随机隔离库执行分阶段断言。
+// Isolated gateway mode is supervised by verify_roles.py. Preserve the original Java harness entry.
 import { chromium, expect } from '@playwright/test'
 import { preview } from 'vite'
 import { randomBytes, randomUUID } from 'node:crypto'
@@ -10,12 +10,15 @@ import { createInterface } from 'node:readline'
 const port = Number(process.argv[2])
 const base = 'http://127.0.0.1:'
 const target = base + port
+const isolated = port === 24200 && process.env.ENJOY_CROSS_ROLE_MODE === 'micro'
+const lab = isolated ? await import('./lab-live.mjs') : null
 const run = randomUUID()
-const out = resolve('.local/it-browser/cross-role-' + run)
+const out = isolated ? resolve('../EnjoyRent微服务改造/证据/06/roles', run) : resolve('.local/it-browser/cross-role-' + run)
+const facts = {}, responses = [], unique = run.replaceAll('-', '').slice(0,12)
 const servers = []
 const input = createInterface({ input: process.stdin })
 const commands = input[Symbol.asyncIterator]()
-const evidence = { steps: [], checkpoints: [], screenshots: [], failures: [], apiResponses: 0, cancelledReads: [] }
+const evidence = { facts, responses, isolated, steps: [], checkpoints: [], screenshots: [], failures: [], apiResponses: 0, cancelledReads: [] }
 const button = (p, name) => p.getByRole('button', { name, exact: typeof name === 'string' })
 const link = (p, name) => p.getByRole('link', { name, exact: true })
 const label = (p, name) => p.getByLabel(name, { exact: true })
@@ -29,11 +32,13 @@ function phase(name) {
 }
 async function checkpoint(name) {
   expect(evidence.failures).toEqual([])
+  if (isolated) console.log('CROSS_ROLE IDS', JSON.stringify(facts))
   console.log('CROSS_ROLE CHECK', name)
   expect((await commands.next()).value).toBe(name)
   evidence.checkpoints.push(name)
 }
 async function start(project) {
+  if (isolated) return project === 'frontend-user' ? lab.baseURL : lab.adminURL
   const build = process.env.ENJOY_CROSS_ROLE_BUILD_DIR
   const server = await preview({
     root: resolve(project),
@@ -50,7 +55,7 @@ async function start(project) {
 }
 async function openPage(baseURL, role, width = 1440) {
   const page = await browser.newPage({
-    baseURL, viewport: { width, height: width === 390 ? 844 : 960 },
+    baseURL, viewport: { width, height: width === 390 ? 844 : 900 },
     hasTouch: width === 390, locale: 'zh-CN', timezoneId: 'Asia/Shanghai',
   })
   page.setDefaultTimeout(10000)
@@ -62,7 +67,11 @@ async function openPage(baseURL, role, width = 1440) {
   page.on('console', event => { if (event.type() === 'error') failure('console.error') })
   page.on('response', response => {
     const path = new URL(response.url()).pathname
-    if (path.startsWith('/api/')) evidence.apiResponses++
+    if (path.startsWith('/api/')) {
+      evidence.apiResponses++
+      responses.push({ step, role, path: path.replace(/[\da-f-]{24,}/gi, '{id}'),
+        method: response.request().method(), status: response.status(), request: response.headers()['x-request-id'] })
+    }
     if (response.status() >= 400) failure('HTTP ' + response.status() + ' ' + path)
   })
   page.on('requestfailed', request => {
@@ -76,7 +85,8 @@ async function openPage(baseURL, role, width = 1440) {
 async function photo(page, name) {
   await page.screenshot({
     path: resolve(out, name + '.png'), animations: 'disabled',
-    mask: [page.locator('input[type=password], .ob-code, .ob-address')],
+    mask: [page.locator('input[type=password], input[autocomplete=username], input[type=email], .ob-code, .ob-address, .user-name, .account-name, .review-materials img, [autocomplete=one-time-code], .identity-number, .profile-name')],
+    maskColor: '#c8dbde',
   })
   evidence.screenshots.push(name + '.png')
 }
@@ -121,7 +131,7 @@ async function previewProof(id) {
   await expect(dialog).toBeHidden()
 }
 async function createAccount(page, role, loginUrl = '/login') {
-  const username = role + '_' + randomBytes(6).toString('hex')
+  const username = role + '_' + (isolated ? unique : randomBytes(6).toString('hex'))
   const password = 'Test!9' + randomBytes(14).toString('hex')
   const fillCredentials = async () => {
     await label(page, '用户名').fill(username)
@@ -130,7 +140,15 @@ async function createAccount(page, role, loginUrl = '/login') {
   await navigate(page, loginUrl)
   await button(page, '注册账号').click()
   await fillCredentials()
+  if (isolated) {
+    const email = username + '@example.invalid'
+    await label(page, '邮箱').fill(email)
+    const issued = await submit(page, '/api/auth/register/email-code', '发送验证码')
+    expect(issued.expiresIn).toBe(300)
+    await label(page, '邮箱验证码').fill(await lab.takeMail(page.request, email))
+  }
   const saved = await submit(page, '/api/auth/register', '创建账号')
+  facts[role] = saved.id
   await expect(page.getByRole('status')).toContainText('注册成功')
   return { id: saved.id, username, password }
 }
@@ -151,17 +169,18 @@ async function review(path, name, reason) {
 }
 async function certifyAndPublish() {
   phase('owner_application')
-  const address = '虚构验收小区十二幢一单元二〇一室'
+  const address = '虚构验收小区十二幢一单元二〇一室' + (isolated ? unique : '')
   await navigate(owner, '/owner-application')
   await owner.locator('#legal-name').fill('虚构房东')
   const portrait = await upload(owner, owner.locator('#portrait'), 'portrait')
   const emblem = await upload(owner, owner.locator('#emblem'), 'emblem')
   const deed = await upload(owner, owner.locator('#evidence'), 'deed')
-  await owner.locator('#cert-no').fill('虚构验收产权证号')
+  await owner.locator('#cert-no').fill('虚构验收产权证号' + (isolated ? unique : ''))
   await owner.locator('#cert-address').fill(address)
   const application = await submit(owner, '/api/owner-applications', '提交认证申请')
   expect(application.status).toBe('PENDING')
   expect(application.firstHousing.status).toBe('PENDING')
+  Object.assign(facts, { identity: application.id, housing: application.firstHousing.id })
   await expect(owner.getByText('材料已收到，请等待审核')).toBeVisible()
 
   phase('independent_identity_review')
@@ -169,7 +188,7 @@ async function certifyAndPublish() {
   await expect(admin.locator('.review-detail')).toContainText('虚构房东')
   await previewProof(portrait)
   await previewProof(emblem)
-  await label(admin, '已核实的身份证号码').fill('000000000000000001')
+  await label(admin, '已核实的身份证号码').fill(isolated ? '000000' + String(facts.owner).padStart(12, '0') : '000000000000000001')
   await review('owner-applications/' + application.id, '通过身份审核', '已核对两份独立的虚构身份材料')
   const identity = await api(owner, '/api/me', () => button(owner, '刷新状态').click(), 'GET')
   expect(identity.roles).not.toContain('OWNER')
@@ -186,7 +205,7 @@ async function certifyAndPublish() {
   await link(owner, '发布已认证住房').click()
 
   phase('listing_submission')
-  const title = '西湖区近地铁朝南两居整租'
+  const title = '西湖区近地铁朝南两居整租' + (isolated ? ' ' + unique : '')
   await expect(owner.getByLabel('详细地址')).toHaveValue(address)
   await owner.getByLabel('房源标题').fill(title)
   for (const [field, text] of [['省份', '浙江省'], ['城市', '杭州市'], ['区县', '西湖区']])
@@ -198,6 +217,7 @@ async function certifyAndPublish() {
   const cover = await upload(owner, owner.getByLabel('上传房源照片（公开）'), 'home')
   const property = await submit(owner, '/api/owner/properties', '保存草稿')
   expect(property).toMatchObject({ status: 'DRAFT', published: false, ownershipFileId: deed, photoFileIds: [cover] })
+  Object.assign(facts, { property: property.id, unit: property.units[0].id })
   const homePath = '/api/owner/properties/' + property.id
   await submit(owner, homePath + '/submit', '提交审核')
   await expect(owner.locator('.badge').filter({ hasText: '审核中' })).toBeVisible()
@@ -289,14 +309,16 @@ async function promote(property, ownerId, creatorId) {
   const published = await submit(creator, '/api/creator/posts', '发布推广帖')
   expect(published).toMatchObject({ authorUserId: creatorId, status: 'PUBLIC', cooperationId: quote.id })
   await creator.waitForURL(url => url.pathname === '/creator/posts' && url.searchParams.get('published') === String(published.id))
+  Object.assign(facts, { cooperation: quote.id, post: published.id })
   return published
 }
 
 async function bookAndArrive(property, post, ownerId, creatorId, tenantId) {
   phase('tenant_discovery_and_attribution')
   const discovery = await visit(tenant, '/find', '/api/discovery/posts')
-  expect(discovery.items).toHaveLength(1)
-  const card = discovery.items[0]
+  const matches = isolated ? discovery.items.filter(row => row.id === post.id) : discovery.items
+  expect(matches).toHaveLength(1)
+  const card = matches[0]
   expect(card).toMatchObject({
     id: post.id, cooperationId: post.cooperationId, cardActive: true,
     propertyId: property.id, unitId: property.units[0].id, monthlyRentFen: 300000,
@@ -336,6 +358,7 @@ async function bookAndArrive(property, post, ownerId, creatorId, tenantId) {
     status: 'REQUESTED', paymentStatus: 'NONE', depositFen: 5000,
     source: { creatorUserId: creatorId, postId: post.id, cooperationId: post.cooperationId, arrivalFen: 2000, dealFen: 100000 },
   })
+  facts.booking = request.id
   const path = '/api/bookings/' + request.id
   const reception = '/owner/bookings?id=' + request.id
   const order = '/orders?kind=bookings&id=' + request.id
@@ -391,6 +414,7 @@ async function confirmOffline(arrived) {
   })
   await owner.waitForURL(url => url.pathname === '/owner/bookings' &&
     url.searchParams.get('tab') === 'intents' && url.searchParams.get('id') === String(intent.id))
+  facts.intent = intent.id
   await checkpoint('draft')
   const path = '/api/intents/' + intent.id + '/confirm'
   phase('owner_proof')
@@ -423,7 +447,10 @@ async function confirmOffline(arrived) {
   await checkpoint('review')
 
   phase('admin_reviews_both_proofs')
-  const queue = await visit(admin, '/bookings?tab=intents&status=REVIEW', '/api/admin/intents')
+  // Reused environments can contain other pending decisions. Filter through the real admin deep link.
+  const scope = isolated ? '&id=' + intent.id : ''
+  const queue = await visit(admin, '/bookings?tab=intents&status=REVIEW' + scope, '/api/admin/intents')
+  expect(queue.total).toBe(1)
   expect(queue.items).toHaveLength(1)
   expect(queue.items[0]).toMatchObject({
     id: intent.id, bookingId: arrived.id, ownerEvidence: [ownerFile], tenantEvidence: [tenantFile],
@@ -483,7 +510,13 @@ async function tenantRewards(bookingId, creatorRows, settled) {
     const dispute = button(article, '对' + title + '提出异议')
     if (settled) {
       await expect(dispute).toHaveCount(0)
-      await expect(link(article, '对' + title + '提交投诉')).toHaveAttribute(
+      if (isolated) {
+        await button(article, '对' + title + '提交投诉').tap()
+        const complaint = tenant.getByRole('dialog', { name: '投诉推荐奖励', exact: true })
+        await expect(complaint.locator('.case-target')).toContainText('推荐奖励 #' + id)
+        await button(complaint, '关闭').click()
+        await expect(complaint).toHaveCount(0)
+      } else await expect(link(article, '对' + title + '提交投诉')).toHaveAttribute(
         'href', '/reports?subjectType=REWARD&subjectId=' + id,
       )
     } else {
@@ -499,7 +532,7 @@ async function adminRewards(bookingId, creatorRows, settled) {
   phase(settled ? 'admin_settled_rewards' : 'admin_waiting_rewards')
   const state = settled ? 'SETTLED' : 'WAITING'
   const queue = await visit(admin, '/bookings?tab=rewards&status=' + state, '/api/admin/rewards')
-  expect(queue.items).toHaveLength(2)
+  expect(isolated ? queue.items.filter(r => r.bookingId === bookingId) : queue.items).toHaveLength(2)
   for (const { id, kind, version, grossFen, feeFen, netFen } of creatorRows) {
     expect(queue.items.find(row => row.id === id)).toMatchObject({
       id, bookingId, kind, version, grossFen, feeFen, netFen, status: state, reversed: false,
@@ -537,8 +570,9 @@ async function disputeArrival(bookingId, pending) {
 
   phase('admin_reviews_single_dispute')
   const queue = await visit(admin, '/bookings?tab=rewards&status=DISPUTED', '/api/admin/rewards')
-  expect(queue.items).toHaveLength(1)
-  expect(queue.items[0]).toMatchObject({
+  const disputed = isolated ? queue.items.filter(r => r.bookingId === bookingId) : queue.items
+  expect(disputed).toHaveLength(1)
+  expect(disputed[0]).toMatchObject({
     id: arrival.id, bookingId, reason, status: 'DISPUTED', version: frozen.version, reviewBlocked: false,
   })
   const row = admin.locator('article.case-body').filter({ hasText: '到场奖励 #' + arrival.id })
@@ -549,7 +583,7 @@ async function disputeArrival(bookingId, pending) {
     responseData(admin, '/api/admin/rewards'),
     submit(admin, '/api/admin/rewards/' + arrival.id + '/review', '核查通过，重开异议期'),
   ])
-  expect(after.items).toHaveLength(0)
+  expect(isolated ? after.items.filter(r => r.bookingId === bookingId) : after.items).toHaveLength(0)
   await expect(admin.getByRole('status')).toContainText('核查通过，重开异议期')
   phase('tenant_rechecks_new_window')
   const current = await submit(tenant, path, '查看推荐奖励', 'GET')
@@ -564,12 +598,16 @@ async function disputeArrival(bookingId, pending) {
 }
 async function reconcile(arrived, ownerId, creatorId) {
   phase('rent_credit')
-  const deposits = await visit(tenant, '/service?tab=deposits', '/api/me/deposit-transactions')
-  expect(deposits.items.map(row => [row.bookingId, row.kind, row.amountFen])).toEqual([
+  const deposits = await visit(tenant, '/service?tab=deposits', isolated ? '/api/me/transactions' : '/api/me/deposit-transactions')
+  if (isolated) {
+    expect(deposits.items.map(row => [row.origin, row.amountFen])).toEqual([['DEPOSIT',0],['DEPOSIT',-5000]])
+    expect(deposits.netFen).toBe(-5000)
+  }
+  expect(deposits.items.map(row => [row.bookingId, row.kind, isolated ? row.grossFen : row.amountFen])).toEqual([
     [arrived.id, 'RENT_CREDIT', 5000], [arrived.id, 'PAY', 5000],
   ])
-  await expect(tenant.locator('main')).toContainText('抵首笔租金')
-  await expect(tenant.locator('main')).toContainText('模拟付款')
+  await expect(tenant.locator('main')).toContainText(isolated ? '预约款抵租' : '抵首笔租金')
+  await expect(tenant.locator('main')).toContainText(isolated ? '支付预约款' : '模拟付款')
   await photo(tenant, '06-rent-credit')
   phase('before_settlement')
   const pending = await rewardRows(arrived.id, false)
@@ -632,6 +670,89 @@ async function reconcile(arrived, ownerId, creatorId) {
   await Promise.all([owner, creator, tenant, admin].map(page => page.waitForLoadState('networkidle')))
   expect(evidence.cancelledReads).toEqual([])
   await checkpoint('complete')
+  if (isolated) await reverseDeal(arrived.id, settled)
+}
+
+async function reverseDeal(bookingId, settled) {
+  phase('tenant_cases_deal')
+  const deal = settled.find(row => row.kind === 'DEAL_REWARD')
+  const arrival = settled.find(row => row.kind === 'ARRIVAL_REWARD')
+  const path = '/api/bookings/' + bookingId + '/rewards'
+  const modal = tenant.getByRole('dialog', { name: '本次预约的推荐奖励' })
+  await submit(tenant, path, '查看推荐奖励', 'GET')
+  await button(modal, '对成交奖励提交投诉').tap()
+  const form = tenant.locator('.case-form')
+  await expect(form.locator('.case-target')).toContainText('推荐奖励 #' + deal.id)
+  await form.locator('textarea').fill('隔离样本核查。请重新确认成交奖励归属，保留独立的到场奖励。')
+  const request = await api(tenant, '/api/support-cases', () => button(form, '提交投诉').tap())
+  expect(request).toMatchObject({ subjectType: 'REWARD', subjectId: deal.id, reporterUserId: facts.tenant, status: 'OPEN' })
+  facts.reward = deal.id
+  facts.appeal = request.id
+  await tenant.getByText('查看处理进度').tap()
+  await expect(tenant.locator('.case-receipts details[open]')).toContainText('待核查')
+  await photo(tenant, '10-appeal')
+
+  phase('admin_resolves_deal_case')
+  await navigate(admin, '/service?tab=cases&id=' + request.id)
+  const ticket = admin.locator('article.record-row').filter({ hasText: '工单 #' + request.id })
+  const decision = '隔离样本已核实成交资格有误，整笔冲正成交奖励。到场奖励保持有效。'
+  await ticket.locator('textarea').fill(decision)
+  await api(admin, '/api/admin/support-cases/' + request.id + '/resolve', () => button(ticket, '结案并通知').click())
+  await expect(admin.getByText('已向提交人发送通知', { exact: false })).toBeVisible()
+  await navigate(tenant, '/reports?id=' + request.id)
+  await expect(tenant.locator('.case-receipts details[open]')).toContainText(decision)
+
+  phase('admin_reverses_deal_only')
+  const queue = await visit(admin, '/bookings?tab=rewards&id=' + deal.id + '&status=SETTLED', '/api/admin/rewards')
+  expect(queue.items.find(r => r.id === deal.id)).toMatchObject({ bookingId, status: 'SETTLED', reversed: false, reviewBlocked: false })
+  const row = admin.locator('article.case-body').filter({ hasText: '成交奖励 #' + deal.id })
+  await row.getByText('办理奖励 #' + deal.id, { exact: true }).click()
+  await row.getByLabel('核查依据', { exact: false }).fill(decision)
+  await api(admin, '/api/admin/rewards/' + deal.id + '/reverse', () => button(row, '结案后整笔冲正').click())
+  await expect(row.locator('.badge')).toHaveText('已冲正')
+  await expect(row).toContainText('原结算记录保留')
+  await expect(button(row, '结案后整笔冲正')).toHaveCount(0)
+  await photo(admin, '11-admin-reversal')
+  phase('tenant_confirms_reversal')
+  await navigate(tenant, '/orders?kind=bookings&id=' + bookingId)
+  const now = await submit(tenant, path, '查看推荐奖励', 'GET')
+  expect(now).toHaveLength(2)
+  expect(now.find(x => x.id === arrival.id)).toMatchObject({ reversed: false, version: arrival.version, status: 'SETTLED' })
+  const updated = now.find(x => x.id === deal.id)
+  expect(updated).toMatchObject({ reversed: true, status: 'SETTLED' })
+  expect(updated).not.toHaveProperty('grossFen')
+  await expect(modal.getByRole('article', { name: '成交奖励 #' + deal.id })).toContainText('已冲正')
+  await expect(modal.getByRole('article', { name: '到场奖励 #' + arrival.id })).toContainText('已模拟结算')
+  await photo(tenant, '12-tenant-reversal')
+
+  phase('reversal_statement_both_sides')
+  evidence.reversal = {}
+  for (const [role, page, amount, count] of [['owner', owner, 148000, 2], ['creator', creator, 1988, 1]]) {
+    let data = await visit(page, '/me/transactions?origin=WALLET', '/api/me/transactions')
+    const reverse = () => data.items.filter(r => r.kind === 'REVERSAL')
+    await expect.poll(async () => {
+      if (reverse().length !== count)
+        data = await api(page, '/api/me/transactions', () => page.locator('.statement-refresh').click(), 'GET')
+      return reverse().length
+    }, {timeout: 15000}).toBe(count)
+    expect(data.netFen).toBe(amount)
+    for (const entry of reverse()) {
+      expect(entry.original).toBe(entry.reference.replace('REVERSE_', 'REWARD_'))
+      expect(['REWARD_' + deal.id + '_NET', 'REWARD_' + deal.id + '_FEE']).toContain(entry.original)
+      expect(data.items.find(r => r.reference === entry.original)?.amountFen).toBe(-entry.amountFen)
+    }
+    const reversedRows = page.locator('.statement-item').filter({ hasText: '推广奖励冲正' })
+    await expect(reversedRows).toHaveCount(count)
+    await reversedRows.first().click()
+    const detail = page.locator('.statement-detail')
+    await expect(detail).toContainText(reverse()[0].reference)
+    await expect(detail).toContainText(reverse()[0].original)
+    await photo(page, '13-reversed-' + role)
+    evidence.reversal[role] = { netFen: data.netFen, reversals: count, originalAvailable: true }
+  }
+  await Promise.all([owner, creator, tenant, admin].map(page => page.waitForLoadState('networkidle')))
+  expect(evidence.cancelledReads).toEqual([])
+  await checkpoint('reversed')
 }
 
 try {
@@ -649,6 +770,7 @@ try {
   creator = await openPage(userBase, 'creator')
   tenant = await openPage(userBase, 'tenant', 390)
   admin.on('dialog', dialog => dialog.type() === 'confirm' ? dialog.accept() : dialog.dismiss())
+  if (isolated) await lab.verifyEnvironment(admin.request)
   phase('admin_registration')
   const staff = await createAccount(admin, 'admin', userBase + '/login')
   await checkpoint('admin')
@@ -677,6 +799,11 @@ try {
   expect(evidence.failures).toEqual([])
   evidence.passed = true
 } catch (error) {
+  if (isolated && browser) {
+    const role = step.includes('admin') || step.includes('review') ? admin : step.includes('creator') || step === 'publish_promoted_post' ? creator : step.includes('tenant') ? tenant : owner
+    if (role && !step.includes('registration') && !step.includes('proof') && !step.includes('identity') && !step.includes('application'))
+      await photo(role, 'failed').catch(() => {})
+  }
   evidence.failedAt = step
   evidence.kind = error.name
   evidence.line = error.stack?.match(/cross-role-browser-live\.mjs:(\d+)/g)?.map(item => item.split(':').at(-1))

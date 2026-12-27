@@ -1,5 +1,6 @@
 package com.enjoyrent.wallet;
 
+import com.enjoyrent.fixture.LocalBroker;
 import static org.assertj.core.api.Assertions.*;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
@@ -71,7 +72,7 @@ class BookingBrokerRecoveryIT {
     @DynamicPropertySource
     static void settings(DynamicPropertyRegistry properties) {
         String topic = isolatedTopic();
-        properties.add("app.booking.namesrv", () -> "127.0.0.1:9876");
+        properties.add("app.booking.namesrv", () -> LocalBroker.NAMESERVER);
         properties.add("app.booking.topic", () -> topic);
         properties.add("app.booking.group-prefix", () -> topic);
         properties.add("app.booking.notice-topic", () -> topic + "-notice");
@@ -94,10 +95,15 @@ class BookingBrokerRecoveryIT {
         var tenant = actor("TENANT");
         long unit = property(owner);
         try (var offline = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            assertThat(offline.getLocalPort()).isBetween(30000, 65535);
             offline.setSoTimeout(10000);
             ReflectionTestUtils.setField(clients, "namesrv", "127.0.0.1:" + offline.getLocalPort());
             clients.start();
             try (var peer = offline.accept()) {
+                assertThat(peer.getInetAddress().isLoopbackAddress()).isTrue();
+                assertThat(peer.getLocalPort()).isEqualTo(offline.getLocalPort());
+                System.out.printf("BOOKING_OFFLINE_LISTENER bound=%d accepted=%d loopback=true%n",
+                        offline.getLocalPort(), peer.getLocalPort());
                 // 断开实际客户端的首次握手，模拟本实例到 MQ 的网络中断。
             }
         }
@@ -115,7 +121,7 @@ class BookingBrokerRecoveryIT {
         crashAfterSend(notice);
         assertThat(outbox.load(notice).sent()).isFalse();
         // 状态库与 Topic 保留，下一次连接成功时触发正式启动恢复监听器。
-        ReflectionTestUtils.setField(clients, "namesrv", "127.0.0.1:9876");
+        ReflectionTestUtils.setField(clients, "namesrv", LocalBroker.NAMESERVER);
         await().atMost(Duration.ofSeconds(100)).until(() -> outbox.load(notice).sent()
                 && noticeCount(notice) == 1 && checked(paid));
         verify(inbox, timeout(30000).atLeast(2)).receive(eq(notice.key()), any());
@@ -201,7 +207,7 @@ class BookingBrokerRecoveryIT {
         verify(mq, times(2)).send(eq(pending), any());
         verify(inbox, times(2)).receive(eq(pending.key()), any());
         var api = noticeConsumer().getDefaultMQPushConsumerImpl().getmQClientFactory().getMQClientAPIImpl();
-        long retries = api.getTopicStatsInfo("127.0.0.1:10911", "%RETRY%" + noticeRoute.group(), 5000)
+        long retries = api.getTopicStatsInfo(LocalBroker.ADDRESS, "%RETRY%" + noticeRoute.group(), 5000)
                 .getOffsetTable().values().stream().mapToLong(offset -> offset.getMaxOffset()).sum();
         assertThat(retries).isPositive();
         System.out.printf("BOOKING_MANUAL_REPLAY=%s BROKER_RETRIES=%d NOTICES=1%n", pending.key(), retries);
@@ -237,21 +243,21 @@ class BookingBrokerRecoveryIT {
         await().atMost(Duration.ofSeconds(40)).until(() -> outbox.load(pending).sent()
                 && outbox.load(new BookingOutbox.Task(id, null)).sent() && checked(id));
         assertThat(noticeCount(pending)).isZero();
-        long backlog = api.getConsumeStats("127.0.0.1:10911", noticeRoute.group(), noticeRoute.topic(), 5000).computeTotalDiff();
+        long backlog = api.getConsumeStats(LocalBroker.ADDRESS, noticeRoute.group(), noticeRoute.topic(), 5000).computeTotalDiff();
         assertThat(backlog).isPositive();
         var beans = new org.springframework.beans.factory.support.DefaultListableBeanFactory();
         beans.registerSingleton("notice", noticeRoute);
         var resumed = new RocketMqClients(beans.getBeanProvider(RocketSubscription.class), event -> {},
                 new tools.jackson.databind.ObjectMapper());
         ReflectionTestUtils.setField(resumed, "group", isolatedTopic() + "-rejoin");
-        ReflectionTestUtils.setField(resumed, "namesrv", "127.0.0.1:9876");
+        ReflectionTestUtils.setField(resumed, "namesrv", LocalBroker.NAMESERVER);
         try {
             long start = System.nanoTime();
             resumed.start();
             await().atMost(Duration.ofSeconds(45)).until(() -> noticeCount(pending) == 1);
             long recoveredMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
             await().atMost(Duration.ofSeconds(20)).until(() -> api.getConsumeStats(
-                    "127.0.0.1:10911", noticeRoute.group(), noticeRoute.topic(), 5000).computeTotalDiff() == 0);
+                    LocalBroker.ADDRESS, noticeRoute.group(), noticeRoute.topic(), 5000).computeTotalDiff() == 0);
             System.out.printf("BOOKING_NOTICE_BACKLOG=%d AFTER_RECOVERY=0 INBOX_RECOVERY_MS=%d BOOKING_ID=%d EVENT=%s%n",
                     backlog, recoveredMs, id, pending.key());
         } finally {
@@ -309,14 +315,14 @@ class BookingBrokerRecoveryIT {
             child = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", executable).toString(),
                     "-Denjoyrent.phase1.crashWorker=true", "-cp", classpath.toString(),
                     "com.enjoyrent.infrastructure.messaging.BookingCrashWorker").redirectErrorStream(true)
-                    .redirectOutput(Path.of("target", "booking-crash-worker.log").toFile()).start();
+                    .redirectOutput(Path.of("legacy", "target", "booking-crash-worker.log").toFile()).start();
             try (var stdin = new OutputStreamWriter(child.getOutputStream(), StandardCharsets.UTF_8)) {
                 stdin.write(String.join("\n", database.source().getJdbcUrl(), database.source().getUsername(),
                         database.source().getPassword(),
                         isolatedTopic(), Long.toString(task.bookingId()), Long.toString(task.noticeEventId())) + "\n");
             }
             assertThat(child.waitFor(45, TimeUnit.SECONDS)).isTrue();
-            assertThat(child.exitValue()).as("确认后崩溃的专用退出码，见 target/booking-crash-worker.log").isEqualTo(73);
+            assertThat(child.exitValue()).as("确认后崩溃的专用退出码，见 legacy/target/booking-crash-worker.log").isEqualTo(73);
         } finally {
             if (child != null && child.isAlive()) {
                 child.destroyForcibly().waitFor(10, TimeUnit.SECONDS);

@@ -599,69 +599,124 @@ html[data-theme='dark'] .share-avatar:not(.share-more) {
 .share-picker-dialog:has(.share-qr) {
   height: auto;
 }
-.shared-post-card {
-  width: 270px;
-  max-width: 100%;
-  overflow: hidden;
-  border-radius: 16px;
-  background: var(--theme-raised, #f3f4f1);
-  color: var(--theme-text, #384139);
-  text-align: left;
+
+#app .cw-main:has(.single-post-page) .cw-canvas-footer { display: none; }
+@media (min-width: 901px) {
+  .ow-canvas:has(.single-post-page) { height: calc(100dvh - var(--bar)); }
+  .cw-main > div:has(> .single-post-page) { height: 100%; }
+  :is(.ow-canvas, .cw-main) .single-post-page {
+    width: 100%;
+    height: min(100%, 860px);
+    min-height: 420px;
+    padding: 0;
+  }
+  :is(.ow-canvas, .cw-main) .single-post-page .post-detail-v2 {
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr) minmax(368px, 48%);
+  }
 }
-.shared-post-content {
-  display: block;
-  color: inherit;
+
+@media (max-width: 900px) {
+  #app :is(.owner-app .ow-canvas, .creator-app .cw-main):has(.single-post-page) { padding: 0; }
+  #app :is(.ow-canvas, .cw-main) .single-post-page {
+    width: 100%;
+    height: calc(100dvh - 56px);
+    min-height: 0;
+    padding: 0;
+  }
+  .workspace-main .single-post-page {
+    width: 100%;
+    height: var(--tenant-space);
+    min-height: 0;
+    padding: 0;
+  }
+  .workspace-main .single-post-page .post-detail-v2, :is(.ow-canvas, .cw-main) .single-post-page .post-detail-v2,
+  .feed-post-modal .post-detail-v2 {
+    height: 100%;
+    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    /* 短竖屏给作者、正文、两行回复和互动按钮预留空间。 */
+    grid-template-rows: min(31dvh, 285px, max(104px, 100% - 330px)) minmax(0, 1fr);
+    border-radius: 0;
+  }
+  .feed-post-modal {
+    width: calc(100vw - 24px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 16px;
+  }
+  .feed-post-modal > .post-close { top: 8px; right: 8px; }
+  .post-detail-v2 .user-post-media { border-radius: 0; }
+  .post-detail-v2 .user-post-copy { padding: 12px 15px 0; border-radius: 0; }
+  .feed-post-modal .post-detail-v2:has(.feed-text-cover) .user-post-copy > header { padding-right: 40px; }
+  .post-detail-v2 .user-post-copy > header { gap: 8px; flex-wrap: wrap; }
+  .post-detail-v2 .user-post-copy .post-author-name { font-size: 14px; min-width: 64px; }
+  .user-post-detail.post-detail-v2 .follow-button { min-width: 60px; min-height: 34px; font-size: 14px; padding: 5px 12px; }
+  .user-post-detail .post-discussion-reading { padding: 0; scrollbar-gutter: auto; }
+  .user-post-detail.post-detail-v2 .community-post-article { padding: 12px 0 18px; }
+  .user-post-detail.post-detail-v2 .community-post-article h1 { font-size: 19px; }
+  .user-post-detail.post-detail-v2 .feed-text-cover { padding: 20px; min-height: 0; overflow: hidden; }
+  .user-post-detail.post-detail-v2 .feed-text-cover h2 { font-size: 20px; overflow-wrap: anywhere; }
+  .user-post-detail.post-detail-v2 .feed-text-cover p { -webkit-line-clamp: 4; }
+  .user-post-detail.post-detail-v2:has(.user-post-media > .feed-text-cover) { grid-template-rows: minmax(0, 1fr); }
+  .user-post-detail.post-detail-v2 .user-post-media:has(> .feed-text-cover) { display: none; }
 }
-.shared-post-content > img {
-  display: block;
-  width: 100%;
-  aspect-ratio: 4 / 3;
-  object-fit: cover;
+@media (min-width: 500px) and (max-width: 900px) and (max-height: 540px) {
+  :is(.single-post-page, .feed-post-modal) .post-detail-v2:has(.user-post-media > img),
+  .property-post-dialog[open]:has(.post-media > img) {
+    grid-template-columns: minmax(0, 1fr) minmax(368px, 62%);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  :is(.feed-post-modal, .property-post-dialog):has(:is(.post-media, .user-post-media) > img) > .post-close {
+    inset: 8px auto auto 8px;
+  }
+  :is(.single-post-page, .feed-post-modal) .post-detail-v2:has(.user-post-media > img) {
+    grid-template-rows: max-content minmax(72px, 1fr) auto;
+    overflow-y: auto;
+  }
+  .post-detail-v2:has(.user-post-media > img) .user-post-media { grid-row: 1 / 3; }
+  .post-detail-v2:has(.user-post-media > img) :is(.user-post-copy, .post-discussion) { display: contents; }
+  .post-detail-v2:has(.user-post-media > img) :is(.user-post-copy > header, .post-discussion-reading) {
+    margin-inline: 12px;
+  }
+  .post-detail-v2:has(.user-post-media > img) :is(.discussion-compose-area, .user-post-copy > p) {
+    grid-column: 1 / -1;
+    padding-inline: 12px;
+  }
+  .post-detail-v2 .user-post-copy > header { padding-block: 4px; }
+  .post-detail-v2 .discussion-compose-area { padding-block: 4px; }
+  .post-detail-v2 .discussion-compose-row { row-gap: 0; }
+  .post-detail-v2 .discussion-footer-actions { flex-grow: 0; gap: 6px; }
+  .post-detail-v2 .discussion-footer-actions button { min-height: 34px; }
+  .post-detail-v2 .discussion-replying { margin-bottom: 4px; }
+  .property-post-dialog[open]:has(.post-photo-placeholder) { grid-template-rows: 48px minmax(0, 1fr); }
+  .property-post-dialog .post-owner { gap: 6px; padding: 6px 10px; }
+  .post-owner > div:not(.follow-control) { flex-basis: 106px; }
+  .post-detail .discussion-compose-area { padding-block: 4px; }
 }
-.shared-post-content > h3 {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  margin: 14px 16px 8px;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.6;
+/* 320px 高的横屏扣除租客导航后只有 204px，给两行回复和至少 72px 正文留足空间。 */
+@media (min-width: 500px) and (max-width: 900px) and (max-height: 360px) {
+  .workspace-main .single-post-page .post-detail-v2:has(.user-post-media > img) .user-post-copy > header {
+    padding-block: 2px;
+  }
+  .workspace-main .single-post-page .post-detail-v2:has(.user-post-media > img) .discussion-replying {
+    margin-bottom: 0;
+  }
+  .workspace-main .single-post-page .post-detail-v2:has(.user-post-media > img) .discussion-composer textarea {
+    padding-block: 8px;
+  }
 }
-.shared-post-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 6;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  min-height: 180px;
-  margin: 0;
-  padding: 22px 18px 0;
-  background: var(--theme-raised, #f2f4e7);
-  color: var(--theme-text, #414c3d);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.8;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
+@media (max-width: 900px) and (max-height: 540px) {
+  .property-post-dialog .post-discussion { grid-template-rows: minmax(72px, 1fr) auto; }
 }
-.shared-post-author {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 16px 14px;
-  color: var(--theme-muted, #939a92);
-  font-size: 12px;
-}
-.shared-post-author > a {
-  color: inherit;
-}
-.shared-post-author .public-avatar {
-  width: 24px;
-  height: 24px;
-  font-size: 10px;
-}
-.shared-post-card.is-unavailable {
-  padding: 20px;
-  color: var(--theme-muted, #969d96);
-  font-size: 13px;
+@media (max-width: 900px) and (max-height: 650px) {
+  .post-media .post-image-count, .user-post-media .post-image-count {
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .post-media .post-image-dots, .user-post-media .post-image-dots { bottom: 10px; }
 }

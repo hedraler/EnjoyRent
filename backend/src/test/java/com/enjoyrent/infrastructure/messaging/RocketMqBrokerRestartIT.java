@@ -1,5 +1,6 @@
 package com.enjoyrent.infrastructure.messaging;
 
+import com.enjoyrent.fixture.LocalBroker;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -19,7 +20,7 @@ import org.junit.jupiter.api.Test;
 
 /** 由 Test-RocketMqRestart.ps1 分两次启动。第二个 JVM 无发送端，不保存或重置本地消费进度。 */
 class RocketMqBrokerRestartIT {
-    private static final String NAMESRV = "127.0.0.1:9876";
+    private static final String NAMESRV = LocalBroker.NAMESERVER;
     private static final String TAG = "PERSISTENCE_CHECK";
     private final String prefix = isolatedPrefix();
     private final String topic = prefix + "-notice";
@@ -42,7 +43,7 @@ class RocketMqBrokerRestartIT {
         producer.start();
         try {
             var queues = producer.fetchPublishMessageQueues(topic);
-            assertThat(queues).containsExactly(new MessageQueue(topic, "enjoy-rent-broker", 0));
+            assertThat(queues).containsExactly(new MessageQueue(topic, LocalBroker.BROKER_NAME, 0));
             var queue = queues.getFirst();
             assertThat(producer.maxOffset(queue)).isZero();
             String first = send(producer, queue, 0);
@@ -82,7 +83,7 @@ class RocketMqBrokerRestartIT {
         consumer.setPullBatchSize(1);
         consumer.start();
         try {
-            var queue = new MessageQueue(topic, "enjoy-rent-broker", 0);
+            var queue = new MessageQueue(topic, LocalBroker.BROKER_NAME, 0);
             assertThat(consumer.fetchMessageQueues(topic)).containsExactly(queue);
             if (expectedOffset > 0) {
                 // 新进程必须从 Broker 找到已提交进度，不能通过 seek 跳过第一条来伪造恢复。

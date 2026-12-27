@@ -67,6 +67,7 @@ export interface UnitDetails {
   washer?: FacilityUse | null
 }
 export interface Unit {
+  available?: boolean
   id?: number
   code: string
   name: string

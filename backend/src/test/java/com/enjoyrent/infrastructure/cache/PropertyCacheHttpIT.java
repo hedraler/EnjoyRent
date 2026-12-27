@@ -67,6 +67,11 @@ class PropertyCacheHttpIT {
         @DynamicPropertySource
         static void resources(DynamicPropertyRegistry env) {
             env.add("phase1.root", () -> ROOT);
+            // Sentinel fixtures supply their own group, addressed with a separately verified permit.
+            if (System.getProperty("spring.data.redis.sentinel.master") == null
+                    && System.getenv("REDIS_SIM_PASSWORD") == null) {
+                env.add("spring.data.redis.port", com.enjoyrent.fixture.LocalRedis::port);
+            }
             env.add("app.auth.redis-namespace", () -> ROOT + "auth");
             env.add("app.auth.key-directory", files::toString);
             env.add("app.files.storage-root", () -> files.resolve("uploads").toString());

@@ -49,6 +49,9 @@ for (const width of [1440, 390]) {
     let fail = true
     await page.route('**/api/**', route => {
       const u = new URL(route.request().url())
+      if (u.pathname === '/api/coupon-campaigns') return route.fulfill({
+        json: envelope({ ...paged([], 1, 3, 0), serverTime: new Date().toISOString(), claims: {} }),
+      })
       if (u.pathname !== '/api/posts') return route.fulfill({json:envelope({enabled:false,items:[],total:0})})
       const q = u.searchParams.get('q'), n = Number(u.searchParams.get('page'))
       expect(u.searchParams.get('size')).toBe('12')
@@ -63,6 +66,7 @@ for (const width of [1440, 390]) {
     await page.goto('/')
     const input = page.getByRole('searchbox', {name:'帖子关键词'})
     await expect(page.getByRole('heading',{name:'还没有公开分享'})).toBeVisible()
+    await expect(page.getByRole('alert')).toHaveCount(0)
     await input.fill('地铁 通勤')
     await input.press('Enter')
     await expect(page.getByRole('heading',{name:'“地铁 通勤”的搜索结果'})).toBeVisible()

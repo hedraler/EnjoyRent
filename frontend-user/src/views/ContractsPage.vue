@@ -242,7 +242,7 @@ onMounted(async () => {
           <h2>租金账单</h2>
           <p class="muted">账单按合同自动生成，可按顺序提前支付。平台不会自动扣款。</p>
           <p v-if="!demo" class="hint">当前环境未开放模拟租金支付。</p>
-          <div class="bill-scroll">
+          <div class="bill-scroll" role="region" aria-label="租金账单明细" tabindex="0">
             <table class="rent-bills">
               <thead>
                 <tr>
@@ -317,7 +317,12 @@ onMounted(async () => {
 .contract-detail {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
+}
+.contract-detail > .panel, .contract-layout > aside {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .term-fields {
   display: grid;

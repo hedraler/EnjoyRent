@@ -38,7 +38,7 @@ class CouponIssuanceIT {
         @Bean DataSourceTransactionManager tx(WalletTestDatabase db){return new DataSourceTransactionManager(db.source());}
         /** 按测试主机和端口配置 Lettuce，连接独立的 Redis 测试实例。 */
         @Bean LettuceConnectionFactory factory(){return new LettuceConnectionFactory(System.getProperty("test.redis.host","127.0.0.1"),
-                Integer.getInteger("test.redis.port",16379));}
+                com.enjoyrent.fixture.LocalRedis.port());}
         /** 提供读写租金券库存和消息流的字符串操作模板。 */
         @Bean StringRedisTemplate redis(LettuceConnectionFactory f){return new StringRedisTemplate(f);}
         /** 用本轮随机前缀隔离活动库存、领取标记和待处理的发券请求。 */

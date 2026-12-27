@@ -1,14 +1,16 @@
 ﻿#Requires -Version 5.1
 # Extra POSIX coverage when Windows cannot create symbolic links.
 [CmdletBinding()]
-param()
+param([switch]$LegacyModule)
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/Common.ps1"
 Use-DevJava
-$report = Join-Path $DevRoot 'backend/target/surefire-reports/TEST-com.enjoyrent.infrastructure.file.LocalFileStorageTest.xml'
+$target = if ($LegacyModule) { 'backend/legacy/target' } else { 'backend/enjoy-user/target' }
+$report = Join-Path (Join-Path $DevRoot $target) 'surefire-reports/TEST-com.enjoyrent.infrastructure.file.LocalFileStorageTest.xml'
 if (!(Test-Path -LiteralPath $report)) { throw 'Run Maven test first, including LocalFileStorageTest.' }
 Assert-DevDockerTarget
-$source = Join-Path $DevRoot 'backend/target'
+$source = Join-Path $DevRoot $target
+$DevState = Join-Path $DevRoot '.local/ms-261218'
 $testRoot = 'com/enjoyrent/infrastructure/file'
 $staging = Join-Path $DevState ('posix-storage-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $lib = Join-Path $staging 'lib'
@@ -59,6 +61,6 @@ public class StorageCheck {
 [IO.File]::WriteAllText("$staging/StorageCheck.java", $java, [Text.UTF8Encoding]::new($false))
 & javac.exe '-J-Dstdout.encoding=UTF-8' '-J-Dstderr.encoding=UTF-8' --release 21 -encoding UTF-8 -proc:none -classpath "$lib/*" -d $staging "$staging/StorageCheck.java"
 if ($LASTEXITCODE -ne 0) { throw 'JUnit launcher compilation failed.' }
-& docker.exe --context desktop-linux run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 256m --cpus 2 --tmpfs '/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777' --mount "type=bind,source=$staging,target=/suite,readonly" --entrypoint java eclipse-temurin:21-jre-jammy -cp '/suite:/suite/lib/*' StorageCheck
+& docker.exe --context desktop-linux run --rm --pull never --network none --read-only --cap-drop ALL --security-opt no-new-privileges --user 65534:65534 --memory 256m --cpus 2 --tmpfs '/tmp:rw,noexec,nosuid,nodev,size=32m,mode=1777' --mount "type=bind,source=$staging,target=/suite,readonly" --entrypoint java eclipse-temurin:21-jre-jammy -cp '/suite:/suite/lib/*' StorageCheck
 if ($LASTEXITCODE -ne 0) { throw 'POSIX file storage tests failed or a test was skipped.' }
 Write-Host 'Original JUnit tests passed, including the symbolic link case.'

@@ -1,0 +1,3 @@
+# Local validation only. No external schema references or uploads.
+jsonschema==4.26.0
+openapi-spec-validator==0.7.2

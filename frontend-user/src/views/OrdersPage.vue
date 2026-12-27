@@ -38,7 +38,7 @@ watch([kind, inAction], () => document.getElementById('main')?.scrollTo(0, 0))
       <div class="orders-title">
         <h1>我的订单</h1>
         <div v-if="!inAction && kind === 'bookings'" class="orders-booking-links">
-          <RouterLink class="text-link" to="/service?tab=deposits">预约款记录</RouterLink>
+          <RouterLink class="text-link" to="/me/transactions">我的流水</RouterLink>
           <RouterLink class="orders-create"
             :to="{ path: '/orders', query: { ...route.query, kind: 'bookings', new: '1' } }">
             <OutlineIcon name="plus" :size="15" />预约看房

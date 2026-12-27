@@ -1,41 +1,3 @@
-/* 桌面全局框架：侧栏只挂载一次，页面内容在右下方滚动。 */
-body {
-  overflow: hidden;
-}
-.workspace-shell {
-  display: flex;
-  flex-direction: column;
-  height: 100dvh;
-  margin-left: var(--tenant-sidebar-width);
-  overflow: hidden;
-  background: var(--theme-canvas, #fff);
-}
-.workspace-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.workspace-main.is-feed {
-  overflow: hidden;
-}
-.workspace-shell .discovery-main {
-  margin-left: 0;
-  height: auto;
-}
-.workspace-main > .page {
-  min-height: 100%;
-}
-.discovery-nav-item.router-link-active {
-  background: var(--theme-accent-soft, #ededee);
-  font-weight: 700;
-}
-.discovery-nav-item[aria-label='首页'].router-link-active:not(.is-current),
-.discovery-nav-item[aria-label='消息']:not(.is-current),
-.discovery-nav-item[aria-label='我']:not(.is-current) {
-  background: transparent;
-}
 .activity-page {
   --activity-width: 860px;
   display: grid;
@@ -286,47 +248,22 @@ body {
 .activity-state svg {
   color: var(--theme-muted, #c2cfc9);
 }
-.follow-control {
-  flex-shrink: 0;
-  position: relative;
-  align-self: flex-start;
-  padding-top: 4px;
-}
-.follow-button {
-  min-width: 104px;
-  min-height: 38px;
-  padding: 5px 21px;
-  border: 1px solid var(--theme-border, #e5e8e6);
-  border-radius: 22px;
-  color: var(--theme-accent, #147d73);
-  background: var(--theme-surface, #fff);
-  font-size: 14px;
-  font-weight: 600;
-}
-.follow-button:hover {
-  border-color: var(--theme-accent, #b6d3c9);
-  background: var(--theme-accent-soft, #edf7f4);
-}
-.follow-button.is-following {
-  color: var(--theme-muted, #888);
-  background: var(--theme-raised, #fafafa);
-  font-weight: 400;
-}
-.follow-error {
-  display: block;
-  max-width: 180px;
-  padding-top: 5px;
-  color: var(--theme-danger, #a24435);
-  font-size: 11px;
-}
-.post-owner .follow-button {
-  min-width: 72px;
-  padding-inline: 13px;
-  font-size: 12px;
-}
 @media (max-width: 1190px) {
   .activity-toolbar,
   .activity-list {
     width: calc(100% - 64px);
   }
+}
+
+@media (max-width: 900px) {
+  .activity-page .activity-toolbar, .activity-page .activity-list { width: calc(100% - 32px); }
+  .activity-page .activity-toolbar { flex-wrap: wrap; gap: 10px; padding: 14px 0; }
+  .activity-toolbar .activity-tabs, .activity-toolbar .activity-tools { padding: 0; gap: 6px; }
+  .activity-toolbar .activity-tabs button { font-size: 14px; padding: 8px 12px; }
+}
+
+@media (max-width: 720px) {
+  .activity-page .activity-tools { margin-left: auto; gap: 16px; }
+  .activity-toolbar .activity-tabs { width: 100%; justify-content: space-between; }
+  .activity-toolbar .activity-tabs button { padding-inline: 8px; }
 }

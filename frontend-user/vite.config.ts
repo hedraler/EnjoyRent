@@ -6,7 +6,7 @@ const port = Number(process.env.ENJOY_BACKEND_PORT || '8088')
 if (!Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error('ENJOY_BACKEND_PORT 必须是 1 至 65535 之间的整数')
 const backend = `http://127.0.0.1:${port}`
-const agent = port === 18088 ? 'http://127.0.0.1:18019' : 'http://127.0.0.1:8019'
+const agent = [24100,24200].includes(port) ? backend : port === 18088 ? 'http://127.0.0.1:18019' : 'http://127.0.0.1:8019'
 const shared = fileURLToPath(new URL('../../rent-agent/web/src/', import.meta.url))
 
 export default defineConfig({

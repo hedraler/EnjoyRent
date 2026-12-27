@@ -4,7 +4,8 @@ import { preview } from 'vite'
 import { resolve } from 'node:path'
 
 const target = 'http://127.0.0.1:' + Number(process.argv[2])
-const server = await preview({
+const lab = target === 'http://127.0.0.1:24200' ? await (await import('./lab-live.mjs')).supervised('creator-content') : null
+const server = lab ? null : await preview({
   root: resolve('frontend-user'),
   configFile: false,
   preview: { host: '127.0.0.1', port: 0, proxy: { '/api': target, '/ws': { target, ws: true } } },
@@ -13,7 +14,8 @@ let browser
 try {
   browser = await chromium.launch({ channel: process.platform === 'win32' ? 'msedge' : undefined })
   const page = await browser.newPage({ viewport: { width: 1440, height: 960 } })
-  const base = 'http://127.0.0.1:' + server.httpServer.address().port
+  lab?.observe(page)
+  const base = lab?.base ?? 'http://127.0.0.1:' + server.httpServer.address().port
   await page.goto(base + '/creator/posts')
   await page.getByLabel('用户名', { exact: true }).fill(process.env.CREATOR_IT_USER)
   await page.getByLabel('密码', { exact: true }).fill(process.env.CREATOR_IT_PASS)
@@ -52,7 +54,8 @@ try {
       .locator('.cm-cover img')
       .evaluateAll((images) => Promise.all(images.map((image) => image.decode())))
     await page.screenshot({
-      path: resolve('.local/it-browser', `creator-content-availability-${viewport.width}.png`),
+      ...lab?.shield(page),
+      path: resolve(lab?.out ?? resolve('.local/it-browser'), `creator-content-availability-${viewport.width}.png`),
       animations: 'disabled',
     })
   }
@@ -63,5 +66,6 @@ try {
   await expect(page.getByRole('dialog')).toContainText('内容详情')
 } finally {
   await browser?.close()
-  await server.close()
+  await server?.close()
+  await lab?.finish()
 }

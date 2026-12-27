@@ -1,0 +1,9 @@
+{
+  "environment": "test",
+  "postgres": {"search": "test-search-snapshot-01"},
+  "discovery": true,
+  "targets": ["search"],
+  "vectors": "milvus",
+  "plan": "off",
+  "modelAccess": "offline"
+}

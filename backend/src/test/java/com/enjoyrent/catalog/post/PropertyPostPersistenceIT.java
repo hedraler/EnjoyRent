@@ -229,7 +229,7 @@ class PropertyPostPersistenceIT {
         jdbc.update("INSERT INTO property_post_like(property_id,user_id) VALUES(?,?)", propertyId, other.userId());
         assertThat(stats.version(propertyId)).isZero();
         var redisFactory = new LettuceConnectionFactory(System.getProperty("test.redis.host", "127.0.0.1"),
-                Integer.getInteger("test.redis.port", 16379));
+                com.enjoyrent.fixture.LocalRedis.port());
         redisFactory.afterPropertiesSet();
         var redis = new StringRedisTemplate(redisFactory);
         String prefix = "enjoy-rent:test:property-stats:" + UUID.randomUUID() + ":";

@@ -2,12 +2,11 @@
 import { chromium, expect } from '@playwright/test'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { baseURL, evidenceRoot, checkIsolation, uniqueRun, shield } from './lab-live.mjs'
 import { inspectReadingControls } from './windows-reading-controls.mjs'
 
-const baseURL = 'http://127.0.0.1:5273'
-const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-const folder = resolve(fileURLToPath(new URL('../../.local/user-reading/', import.meta.url)), stamp)
+await checkIsolation(baseURL)
+const folder = resolve(evidenceRoot, 'reading', uniqueRun())
 await mkdir(folder, { recursive: true })
 console.log('公开弹窗验收目录', folder)
 const sizes = [
@@ -135,7 +134,7 @@ async function checkDialog(page, theme, name, path, example) {
       issue({ width, height, errors: [...controls.errors, ...extras] })
     if ([320, 568, 812, 1024].includes(width) || extras.length || controls.errors.length) {
       const filename = [theme, name, width, height].join('-') + '.png'
-      await page.screenshot({ path: resolve(folder, filename), animations: 'disabled' })
+      await page.screenshot({ path: resolve(folder, filename), ...shield(page) })
       report.shots.push(filename)
     }
   }

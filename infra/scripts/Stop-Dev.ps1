@@ -1,11 +1,13 @@
-﻿[CmdletBinding()]
-param([switch]$KeepInfra, [switch]$OnlyTest)
+#Requires -Version 5.1
+[CmdletBinding()]
+param([switch]$KeepInfra, [switch]$OnlyTest, [ValidateSet('dev','test','both')][string]$Environment = 'both')
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/Processes.ps1"
-if (-not $OnlyTest -and -not $KeepInfra) { Assert-DevDockerTarget }
-& "$PSScriptRoot/Start-Assistant.ps1" -TestDatabase -WithFrontend -Stop
-Stop-DevProcess 'backend-test'
-if ($OnlyTest) { return }
-& "$PSScriptRoot/Start-Assistant.ps1" -Stop
-foreach ($service in 'admin','user','backend') { Stop-DevProcess $service }
-if (-not $KeepInfra) { & "$PSScriptRoot/Stop-Infra.ps1" }
+if ($OnlyTest) { $Environment = 'test' }
+if ($Environment -in @('test','both')) {
+    & "$PSScriptRoot/EnjoyRent.ps1" Stop -Environment test -KeepInfra:($KeepInfra -or $OnlyTest -or $Environment -eq 'both')
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+if ($Environment -in @('dev','both')) {
+    & "$PSScriptRoot/EnjoyRent.ps1" Stop -Environment dev -KeepInfra:$KeepInfra
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}

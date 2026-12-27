@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { post } from '../../api'
+import { ensureClick } from '../../promotion-clicks'
 import { positiveId } from '../../business-notices'
 import { stateName, type Booking } from '../../journey'
 import {
@@ -160,6 +161,8 @@ async function submit() {
         if (!unit.value || !validStart.value)
           throw new Error('请选择出租单元，看房时间须在 15 分钟后至 60 天内')
         const key = unit.value.unitId + '/' + start.value
+        await ensureClick(unit.value.unitId)
+        if (!active || key !== unit.value?.unitId + '/' + start.value) return
         if (submitted?.key !== key) submitted = { key, uuid: crypto.randomUUID() }
         result = await post<Booking>('/api/bookings', {
           unitId: unit.value.unitId,

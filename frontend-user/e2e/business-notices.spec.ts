@@ -6,6 +6,18 @@ import type { Booking } from '../src/journey'
 import type { LeaseContract, RentBill } from '../src/contracts'
 
 const clock = '2026-11-27T02:45:00Z'
+function options(billId: number, amountFen: number, creditFen: number, eligible = false) {
+  const payableFen = amountFen - creditFen
+  return {
+    billId, amountFen, creditFen, payableFen, page: 1, size: 20, serverTime: clock,
+    total: eligible ? 1 : 0, eligibleCount: eligible ? 1 : 0,
+    items: eligible ? [{
+      ticket: {id:66, campaignId:1, ownerId:52, ownerName:'许女士', name:'首租礼遇', thresholdFen:200000,
+        discountFen:20000, status:'AVAILABLE', useUntil:'2027-01-01T00:00:00Z'},
+      eligible:true, reasonCode:'ELIGIBLE', reason:'可用', actualDiscountFen:20000, payableFen:payableFen-20000,
+    }] : [],
+  }
+}
 const tenant = { id: 42, username: '林舟', roles: ['TENANT', 'OWNER', 'CREATOR'] }
 const photos = ['living-room', 'interior', 'bedroom'].map((name) =>
   readFileSync(`../docs/designs/creator-workspace-assets/${name}.jpg`),
@@ -212,7 +224,8 @@ async function fixture(page: Page, enabled = true, homeFields: Partial<NoticeHom
       contract.availableCreditFen = 0
       return send(contract)
     }
-    if (path === '/api/me/rent-bills/7421/coupons') return send([])
+    if (path === '/api/me/rent-bills/7421/coupon-options') return send(options(7421, first.amountFen, 5000))
+    if (path === '/api/me/rent-bills/7396/coupon-options') return send(options(7396, sixth.amountFen, 0))
     if (path === '/api/demo/rent-bills/7396/pay') {
       Object.assign(sixth, { status: 'PAID', paidAt: clock, paidFen: 185000 })
       return send(billContract)
@@ -279,9 +292,8 @@ test('通知中的首期优惠变更后须重新核对，不自动按原价付�
   await fixture(page)
   let valid = true
   const attempts: Record<string, unknown>[] = []
-  await page.route('**/api/me/rent-bills/7421/coupons', r => r.fulfill({json:{code:0,data:valid ? [
-    {id:66,campaignId:1,ownerId:52,ownerName:'许女士',name:'首租礼遇',thresholdFen:200000,discountFen:20000,status:'AVAILABLE',useUntil:'2027-01-01T00:00:00Z'},
-  ] : []}}))
+  await page.route('**/api/me/rent-bills/7421/coupon-options?*', r =>
+    r.fulfill({json:{code:0,data:options(7421,280000,5000,valid)}}))
   await page.route('**/api/demo/rent-bills/7421/pay', r => {
     attempts.push(r.request().postDataJSON()); valid=false
     return r.fulfill({status:409,json:{code:40901,message:'所选优惠券已变化或不适用于本账单，请重新核对'}})
@@ -291,7 +303,11 @@ test('通知中的首期优惠变更后须重新核对，不自动按原价付�
   await page.getByRole('checkbox').check()
   await page.getByRole('button',{name:'确认签署合同'}).click()
   await page.getByRole('link',{name:'去支付首期租金'}).click()
-  await page.getByLabel('选择首期优惠券').selectOption('66')
+  await expect(page.locator('.bill-toggle')).toContainText('1 张可用')
+  await page.locator('.bill-toggle').click()
+  const ticket = page.locator('.bill-pick[data-ticket="66"]')
+  await ticket.click()
+  await expect(ticket).toHaveAttribute('aria-pressed','true')
   await page.getByRole('button',{name:'确认模拟支付 ¥2,550.00'}).click()
   await expect(page.getByText('所选优惠券已变化或不适用于本账单，请重新核对')).toBeVisible()
   await expect(page.getByRole('button',{name:'确认模拟支付 ¥2,750.00'})).toBeDisabled()

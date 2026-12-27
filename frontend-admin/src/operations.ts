@@ -1,5 +1,5 @@
 import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { request } from './api'
+import { usePageRead } from './page-reads'
 import { emptyPage } from './journey'
 import { localTime } from './types'
 
@@ -113,6 +113,7 @@ export const actions: Record<string, string> = {
 export function destination(subject: { subjectType: string; subjectId: number }) {
   const urls: Record<string, string> = {
     POST: '/posts?id=',
+    PROPERTY: '/admin?tab=properties&id=',
     COOPERATION: '/cooperations?id=',
     ACCOUNT: '/accounts?id=',
     CASE: '/service?tab=cases&id=',
@@ -128,6 +129,7 @@ export function destination(subject: { subjectType: string; subjectId: number })
 
 /** Only the newest query can update a view, including its loading and error states. */
 export function useAdminQueue<T>(path: string, filters: () => Record<string, unknown>) {
+  const request = usePageRead()
   const result = shallowRef(emptyPage<T>())
   const loading = ref(true)
   const error = ref('')

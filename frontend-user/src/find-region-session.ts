@@ -12,7 +12,7 @@ export function rememberFindRegion({ province, city, district }: Region) {
   }
 }
 
-export function enterFind(link: Region) {
+export function enterFind(link: Region, explicitFilters = false) {
   let previous = lastRegion
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? 'null')
@@ -28,7 +28,8 @@ export function enterFind(link: Region) {
     // 损坏的记录不会阻止找房页加载。
   }
   const { province, city, district } = link
-  const hasLinkedRegion = Boolean(province || city || district)
+  // 带筛选条件的分享链接即使没有地区，也不能混入接收者的上次定位。
+  const hasLinkedRegion = explicitFilters || Boolean(province || city || district)
   const region = previous && !hasLinkedRegion ? previous : { province, city, district }
   // 即使地区全空，这条记录也表示已经进入过 Find。先占用首次机会，再开始异步定位。
   rememberFindRegion(region)

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { request } from '../api'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { eventsPath, overviewPath, usePageRead } from '../page-reads'
 import { localTime, type Page } from '../types'
 import { actions, subjectNames, destination } from '../operations'
 import OutlineIcon from '../components/OutlineIcon.vue'
@@ -24,6 +24,7 @@ interface Overview {
 }
 const summary = ref<Overview>()
 interface Recent {
+  service: string
   id: number
   action: string
   subjectType: string
@@ -31,6 +32,9 @@ interface Recent {
   createdAt: string
 }
 const recent = ref<Recent[]>([])
+const request = usePageRead()
+const lifetime = new AbortController()
+const recentBusy = ref(false)
 const recentError = ref('')
 const showAll = ref(false)
 const error = ref('')
@@ -60,27 +64,41 @@ const sorted = computed(() =>
 )
 const waiting = computed(() => sorted.value.filter(([key]) => summary.value?.[key]))
 const hidden = computed(() => queues.length - waiting.value.length)
-async function load() {
+async function loadRecent() {
+  if (recentBusy.value) return
+  recentBusy.value = true
+  recentError.value = ''
+  try {
+    const events = await request<Page<Recent>>(eventsPath, { signal: lifetime.signal })
+    if (!Array.isArray(events?.items)) throw new Error('操作记录格式无效')
+    recent.value = events.items
+  } catch {
+    recentError.value = '暂时无法读取最近操作。'
+  } finally {
+    recentBusy.value = false
+  }
+}
+async function loadSummary() {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  recentError.value = ''
   try {
-    const [counts, events] = await Promise.allSettled([
-      request<Overview>('/api/admin/overview'),
-      request<Page<Recent>>('/api/admin/operation-events?page=1&size=4'),
-    ])
-    if (counts.status === 'rejected') throw counts.reason
-    summary.value = counts.value
-    if (events.status === 'fulfilled') recent.value = events.value.items
-    else recentError.value = '暂时无法读取最近操作，请刷新重试。'
+    const counts = await request<Overview>(overviewPath, { signal: lifetime.signal })
+    if ([...queues, ...stats].some(([key]) => !Number.isSafeInteger(counts?.[key]) || counts[key] < 0))
+      throw new Error('统计数据不完整，请稍后重试。')
+    summary.value = counts
   } catch (e) {
     error.value = (e as Error).message
   } finally {
     busy.value = false
   }
 }
+function load() {
+  void loadSummary()
+  void loadRecent()
+}
 onMounted(load)
+onBeforeUnmount(() => lifetime.abort())
 </script>
 <template>
   <section class="container page operations">
@@ -136,12 +154,15 @@ onMounted(load)
             <h2>最近操作</h2>
             <RouterLink to="/service?tab=events">全部审计记录</RouterLink>
           </header>
-          <p v-if="recentError" class="error" role="alert">{{ recentError }}</p>
+          <p v-if="recentBusy" class="muted" role="status">正在加载最近操作…</p>
+          <p v-else-if="recentError" class="error" role="alert">{{ recentError }}
+            <button class="text-button" @click="loadRecent">重试最近操作</button>
+          </p>
           <p v-else-if="!recent.length" class="muted">还没有操作记录。</p>
           <RouterLink
             v-else
             v-for="event in recent"
-            :key="event.id"
+            :key="event.service + '-' + event.id"
             :to="destination(event) || '/service?tab=events'"
             class="recent-link"
           >

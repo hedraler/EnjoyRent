@@ -7,11 +7,6 @@
 **/node_modules/
 **/dist/
 *.log
-/docs/*
-!/docs/phase4-verification.md
-!/docs/phase4-inbox-desktop.png
-!/docs/project-cache-rocketmq-plan.md
-!/docs/rocketmq-decoupling-plan.md
 **/.vite/
 /infra/*
 !/infra/compose.redis-sentinel.yml
@@ -22,7 +17,6 @@
 !/infra/scripts/
 /infra/scripts/*
 !/infra/scripts/Test-SentinelTopology.py
-!/docs/cache-sentinel-sim.md
 !/infra/sql/
 /infra/sql/*
 !/infra/sql/migrate_phase4.sql
@@ -35,18 +29,8 @@
 !/infra/sql/enjoy_rent_tables_only.sql
 !/infra/sql/migrate_home_post_search.sql
 !/infra/sql/migrate_owner_coupons.sql
-!/docs/owner-coupons.md
-!/docs/owner-coupons-*.png
 !/infra/sql/migrate_phase3_posts.sql
-!/docs/home-post-search.md
-!/docs/home-post-search-desktop.png
-!/docs/home-post-search-mobile.png
-!/docs/home-search-benchmark/
 !/infra/sql/migrate_personal_profile.sql
-!/docs/personal-profile-verification.md
-!/docs/personal-profile-implemented.png
-!/docs/personal-profile-1280.png
-!/docs/personal-profile-visitor.png
 
 # Windows development and verification
 !/infra/compose.yml
@@ -59,25 +43,6 @@
 !/infra/scripts/database/
 !/infra/sql/migrate_phase3_outbox.sql
 !/infra/sql/migrate_workflow_due_indexes.sql
-!/docs/全项目完善任务清单.md
-!/docs/Windows本地开发环境部署指南.md
-!/docs/Docker中间件部署与维护.md
-!/docs/数据库初始化与恢复指南.md
-!/docs/开发与修复记录.md
-!/docs/完整测试验收报告.md
-!/docs/项目演示操作指南.md
-!/docs/后端业务验收.md
-!/docs/RocketMQ专项验收.md
-!/docs/管理端页面验收.md
-!/docs/用户端页面验收.md
-!/docs/跨角色浏览器验收.md
-!/docs/designs/
-/docs/designs/*
-!/docs/designs/creator-workspace-assets/
-/docs/designs/creator-workspace-assets/*
-!/docs/designs/creator-workspace-assets/bedroom.jpg
-!/docs/designs/creator-workspace-assets/interior.jpg
-!/docs/designs/creator-workspace-assets/living-room.jpg
 **/__pycache__/
 **/test-results/
 **/playwright-report/
@@ -101,13 +66,17 @@
 !/infra/sql/migrate_user_conversation_context.sql
 !/infra/sql/prepare_chat_scope_evidence.sql
 
-# Historical module acceptance records with updated local rerun instructions.
-!/docs/creator-workspace.md
-!/docs/phase1-cache-verification.md
-!/docs/phase3-verification.md
-!/docs/phase3-workflow-verification.md
-!/docs/property-cache-v2-verification.md
-!/docs/property-bloom-redisson-plan.md
-!/docs/redis-key-ttl-plan.md
-!/docs/rocketmq-phase1-verification.md
-!/docs/property-id-bloom.md
+# Keep local instructions, working notes and generated reports out of commits.
+/AGENTS.md
+/reports/
+/docs/*
+!/docs/apifox/
+/docs/apifox/*
+!/docs/apifox/enjoy-rent.openapi.json
+!/docs/designs/
+/docs/designs/*
+!/docs/designs/creator-workspace-assets/
+/docs/designs/creator-workspace-assets/*
+!/docs/designs/creator-workspace-assets/bedroom.jpg
+!/docs/designs/creator-workspace-assets/interior.jpg
+!/docs/designs/creator-workspace-assets/living-room.jpg

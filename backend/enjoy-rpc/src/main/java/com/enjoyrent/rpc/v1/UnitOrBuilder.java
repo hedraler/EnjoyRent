@@ -177,4 +177,19 @@ public interface UnitOrBuilder extends
    * @return The photoFileId.
    */
   long getPhotoFileId();
+
+  /**
+   * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+   * @return Whether the attributes field is set.
+   */
+  boolean hasAttributes();
+  /**
+   * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+   * @return The attributes.
+   */
+  com.enjoyrent.rpc.v1.RentalAttributes getAttributes();
+  /**
+   * <code>.enjoy.v1.RentalAttributes attributes = 16;</code>
+   */
+  com.enjoyrent.rpc.v1.RentalAttributesOrBuilder getAttributesOrBuilder();
 }

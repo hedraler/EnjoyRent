@@ -117,6 +117,11 @@ public final class Enjoy extends com.google.protobuf.GeneratedFile {
     com.google.protobuf.GeneratedMessage.FieldAccessorTable
       internal_static_enjoy_v1_Unit_fieldAccessorTable;
   static final com.google.protobuf.Descriptors.Descriptor
+    internal_static_enjoy_v1_RentalAttributes_descriptor;
+  static final 
+    com.google.protobuf.GeneratedMessage.FieldAccessorTable
+      internal_static_enjoy_v1_RentalAttributes_fieldAccessorTable;
+  static final com.google.protobuf.Descriptors.Descriptor
     internal_static_enjoy_v1_UnitIds_descriptor;
   static final 
     com.google.protobuf.GeneratedMessage.FieldAccessorTable
@@ -603,7 +608,7 @@ public final class Enjoy extends com.google.protobuf.GeneratedFile {
       "alled.KeysEntry\022%\n\010keywords\030\004 \003(\0132\023.enjo" +
       "y.v1.Candidate\022\036\n\021includes_keywords\030\005 \001(" +
       "\010H\000\210\001\001\032+\n\tKeysEntry\022\013\n\003key\030\001 \001(\003\022\r\n\005valu" +
-      "e\030\002 \001(\t:\0028\001B\024\n\022_includes_keywords\"\205\003\n\004Un" +
+      "e\030\002 \001(\t:\0028\001B\024\n\022_includes_keywords\"\265\003\n\004Un" +
       "it\022\023\n\013property_id\030\001 \001(\003\022\017\n\007unit_id\030\002 \001(\003" +
       "\022\020\n\010revision\030\003 \001(\003\022\r\n\005title\030\004 \001(\t\022\021\n\tuni" +
       "t_name\030\005 \001(\t\022\014\n\004city\030\006 \001(\t\022\020\n\010district\030\007" +
@@ -611,310 +616,320 @@ public final class Enjoy extends com.google.protobuf.GeneratedFile {
       "ode\030\t \001(\t\022\030\n\020monthly_rent_fen\030\n \001(\003\022\021\n\004a" +
       "rea\030\013 \001(\001H\001\210\001\001\022\023\n\006facing\030\014 \001(\tH\002\210\001\001\022\021\n\004b" +
       "ath\030\r \001(\010H\003\210\001\001\022\030\n\013description\030\016 \001(\tH\004\210\001\001" +
-      "\022\032\n\rphoto_file_id\030\017 \001(\003H\005\210\001\001B\014\n\n_communi" +
-      "tyB\007\n\005_areaB\t\n\007_facingB\007\n\005_bathB\016\n\014_desc" +
-      "riptionB\020\n\016_photo_file_id\"\030\n\007UnitIds\022\r\n\005" +
-      "items\030\001 \003(\003\"~\n\005Check\022\017\n\007unit_id\030\001 \001(\003\022\024\n" +
-      "\014availability\030\002 \001(\t\022\034\n\004unit\030\003 \001(\0132\016.enjo" +
-      "y.v1.Unit\022\034\n\017public_place_id\030\004 \001(\tH\000\210\001\001B" +
-      "\022\n\020_public_place_id\"(\n\006Checks\022\036\n\005items\030\001" +
-      " \003(\0132\017.enjoy.v1.Check\"\'\n\005Place\022\014\n\004name\030\001" +
-      " \001(\t\022\020\n\010district\030\002 \001(\t\"4\n\006Choice\022\n\n\002id\030\001" +
-      " \001(\t\022\014\n\004name\030\002 \001(\t\022\020\n\010district\030\003 \001(\t\";\n\006" +
-      "Places\022\016\n\006status\030\001 \001(\t\022!\n\007choices\030\002 \003(\0132" +
-      "\020.enjoy.v1.Choice\"D\n\006Origin\022\017\n\007unit_id\030\001" +
-      " \001(\003\022\020\n\010revision\030\002 \001(\003\022\027\n\017public_place_i" +
-      "d\030\003 \001(\t\"\265\003\n\007Commute\022$\n\013destination\030\001 \001(\013" +
-      "2\017.enjoy.v1.Place\022\020\n\010selected\030\002 \001(\t\022\013\n\003d" +
-      "ay\030\003 \001(\t\022\021\n\tdeparture\030\004 \001(\t\022\020\n\010strategy\030" +
-      "\005 \001(\t\022\r\n\005metro\030\006 \001(\010\022!\n\007origins\030\007 \003(\0132\020." +
-      "enjoy.v1.Origin\022\032\n\rlimit_seconds\030\010 \001(\005H\000" +
-      "\210\001\001\022\026\n\tcheck_all\030\t \001(\010H\001\210\001\001\022\032\n\rmax_trans" +
-      "fers\030\n \001(\005H\002\210\001\001\022\034\n\017max_walk_meters\030\013 \001(\005" +
-      "H\003\210\001\001\022\035\n\020max_walk_seconds\030\014 \001(\005H\004\210\001\001\022\027\n\n" +
-      "metro_line\030\r \001(\005H\005\210\001\001B\020\n\016_limit_secondsB" +
-      "\014\n\n_check_allB\020\n\016_max_transfersB\022\n\020_max_" +
-      "walk_metersB\023\n\021_max_walk_secondsB\r\n\013_met" +
-      "ro_line\"\363\001\n\003Leg\022\014\n\004mode\030\001 \001(\t\022\024\n\007seconds" +
-      "\030\002 \001(\005H\000\210\001\001\022\023\n\006meters\030\003 \001(\005H\001\210\001\001\022\021\n\004line" +
-      "\030\004 \001(\tH\002\210\001\001\022\026\n\tdirection\030\005 \001(\tH\003\210\001\001\022\022\n\005b" +
-      "oard\030\006 \001(\tH\004\210\001\001\022\023\n\006alight\030\007 \001(\tH\005\210\001\001\022\022\n\005" +
-      "stops\030\010 \001(\005H\006\210\001\001B\n\n\010_secondsB\t\n\007_metersB" +
-      "\007\n\005_lineB\014\n\n_directionB\010\n\006_boardB\t\n\007_ali" +
-      "ghtB\010\n\006_stops\"h\n\005Route\022\017\n\007seconds\030\001 \001(\005\022" +
-      "\023\n\006meters\030\002 \001(\005H\000\210\001\001\022\021\n\ttransfers\030\003 \001(\005\022" +
-      "\033\n\004legs\030\004 \003(\0132\r.enjoy.v1.LegB\t\n\007_meters\"" +
-      "]\n\010Estimate\022\017\n\007unit_id\030\001 \001(\003\022\020\n\010revision" +
-      "\030\002 \001(\003\022\016\n\006status\030\003 \001(\t\022\036\n\005route\030\004 \001(\0132\017." +
-      "enjoy.v1.Route\"B\n\tEstimates\022\022\n\nchecked_a" +
-      "t\030\001 \001(\t\022!\n\005items\030\002 \003(\0132\022.enjoy.v1.Estima" +
-      "te\"p\n\tSelection\022\023\n\013property_id\030\001 \001(\003\022\017\n\007" +
-      "unit_id\030\002 \001(\003\022\020\n\010revision\030\003 \001(\003\022\030\n\020month" +
-      "ly_rent_fen\030\004 \001(\003\022\021\n\tstarts_at\030\005 \001(\t\"M\n\006" +
-      "Window\022\020\n\010earliest\030\001 \001(\t\022\016\n\006latest\030\002 \001(\t" +
-      "\022\017\n\007fee_fen\030\003 \001(\003\022\020\n\010fee_note\030\004 \001(\t\"i\n\007C" +
-      "onfirm\022&\n\tselection\030\001 \001(\0132\023.enjoy.v1.Sel" +
-      "ection\022\022\n\nrequest_id\030\002 \001(\t\022\017\n\007fee_fen\030\003 " +
-      "\001(\003\022\021\n\tconfirmed\030\004 \001(\010\"\034\n\006Lookup\022\022\n\nrequ" +
-      "est_id\030\001 \001(\t\"r\n\007Receipt\022\n\n\002id\030\001 \001(\003\022\022\n\nr" +
-      "equest_id\030\002 \001(\t\022\023\n\013property_id\030\003 \001(\003\022\017\n\007" +
-      "unit_id\030\004 \001(\003\022\021\n\tstarts_at\030\005 \001(\t\022\016\n\006stat" +
-      "us\030\006 \001(\t\"\007\n\005Empty\"`\n\014ServiceProof\022\016\n\006iss" +
-      "uer\030\001 \001(\t\022\020\n\010audience\030\002 \001(\t\022\r\n\005nonce\030\003 \001" +
-      "(\t\022\022\n\nsent_at_ms\030\004 \001(\003\022\013\n\003mac\030\005 \001(\014\"\032\n\tC" +
-      "hallenge\022\r\n\005nonce\030\001 \001(\t\"2\n\tReadiness\022%\n\005" +
-      "proof\030\001 \001(\0132\026.enjoy.v1.ServiceProof\"\335\003\n\010" +
-      "ToolCall\022\020\n\010callback\030\001 \001(\t\022\r\n\005trace\030\002 \001(" +
-      "\t\022.\n\ncandidates\030\n \001(\0132\030.enjoy.v1.Candida" +
-      "teQueryH\000\022\"\n\007context\030\013 \001(\0132\017.enjoy.v1.Em" +
-      "ptyH\000\022\"\n\006recall\030\014 \001(\0132\020.enjoy.v1.RecallH" +
-      "\000\022\"\n\005check\030\r \001(\0132\021.enjoy.v1.UnitIdsH\000\022\"\n" +
-      "\007resolve\030\016 \001(\0132\017.enjoy.v1.PlaceH\000\022%\n\010est" +
-      "imate\030\017 \001(\0132\021.enjoy.v1.CommuteH\000\022!\n\006wind" +
-      "ow\030\020 \001(\0132\017.enjoy.v1.EmptyH\000\022&\n\007preview\030\021" +
-      " \001(\0132\023.enjoy.v1.SelectionH\000\022$\n\007confirm\030\022" +
-      " \001(\0132\021.enjoy.v1.ConfirmH\000\022\"\n\006lookup\030\023 \001(" +
-      "\0132\020.enjoy.v1.LookupH\000\022%\n\005proof\030\024 \001(\0132\026.e" +
-      "njoy.v1.ServiceProofB\007\n\005inputJ\004\010\003\020\n\"\215\004\n\t" +
-      "ToolReply\022\016\n\006status\030\001 \001(\005\022\r\n\005trace\030\002 \001(\t" +
-      "\022\024\n\007message\030\003 \001(\tH\001\210\001\001\022-\n\ncandidates\030\n \001" +
-      "(\0132\027.enjoy.v1.CandidateListH\000\022$\n\007context" +
-      "\030\013 \001(\0132\021.enjoy.v1.ContextH\000\022$\n\006recall\030\014 " +
-      "\001(\0132\022.enjoy.v1.RecalledH\000\022!\n\005check\030\r \001(\013" +
-      "2\020.enjoy.v1.ChecksH\000\022#\n\007resolve\030\016 \001(\0132\020." +
-      "enjoy.v1.PlacesH\000\022\'\n\010estimate\030\017 \001(\0132\023.en" +
-      "joy.v1.EstimatesH\000\022\"\n\006window\030\020 \001(\0132\020.enj" +
-      "oy.v1.WindowH\000\022#\n\007preview\030\021 \001(\0132\020.enjoy." +
-      "v1.WindowH\000\022$\n\007confirm\030\022 \001(\0132\021.enjoy.v1." +
-      "ReceiptH\000\022#\n\006lookup\030\023 \001(\0132\021.enjoy.v1.Rec" +
-      "eiptH\000\022%\n\005proof\030\024 \001(\0132\026.enjoy.v1.Service" +
-      "Proof\022\016\n\006absent\030\025 \001(\010B\010\n\006outputB\n\n\010_mess" +
-      "age\"\023\n\002Id\022\r\n\005value\030\001 \001(\003\"\022\n\003Ids\022\013\n\003ids\030\001" +
-      " \003(\003\"$\n\004Page\022\r\n\005after\030\001 \001(\003\022\r\n\005limit\030\002 \001" +
-      "(\005\"5\n\nFollowPage\022\014\n\004from\030\001 \001(\003\022\n\n\002to\030\002 \001" +
-      "(\003\022\r\n\005limit\030\003 \001(\005\"9\n\nAttachment\022\013\n\003ids\030\001" +
-      " \003(\003\022\r\n\005owner\030\002 \001(\003\022\017\n\007purpose\030\003 \001(\t\"\350\001\n" +
-      "\010Identity\022\017\n\007user_id\030\001 \001(\003\022\020\n\010username\030\002" +
-      " \001(\t\022\031\n\014display_name\030\003 \001(\tH\000\210\001\001\022\020\n\003bio\030\004" +
-      " \001(\tH\001\210\001\001\022\033\n\016avatar_file_id\030\005 \001(\003H\002\210\001\001\022\017" +
-      "\n\007enabled\030\006 \001(\010\022\r\n\005roles\030\007 \003(\t\022\021\n\tjoined" +
-      "_at\030\010 \001(\t\022\020\n\010revision\030\t \001(\003B\017\n\r_display_" +
-      "nameB\006\n\004_bioB\021\n\017_avatar_file_id\"/\n\nIdent" +
-      "ities\022!\n\005items\030\001 \003(\0132\022.enjoy.v1.Identity" +
-      "\"J\n\rVerifiedOwner\022\017\n\007user_id\030\001 \001(\003\022\030\n\013ve" +
-      "rified_id\030\002 \001(\003H\000\210\001\001B\016\n\014_verified_id\"0\n\006" +
-      "Owners\022&\n\005items\030\001 \003(\0132\027.enjoy.v1.Verifie" +
-      "dOwner\"?\n\016HousingRequest\022\r\n\005owner\030\001 \001(\003\022" +
-      "\r\n\005proof\030\002 \001(\003\022\017\n\007address\030\003 \001(\t\"\\\n\006Permi" +
-      "t\022\026\n\016application_id\030\001 \001(\003\022\026\n\016verified_ow" +
-      "ner\030\002 \001(\003\022\025\n\010existing\030\003 \001(\003H\000\210\001\001B\013\n\t_exi" +
-      "sting\"B\n\006Cursor\022\023\n\006before\030\001 \001(\tH\000\210\001\001\022\n\n\002" +
-      "id\030\002 \001(\003\022\014\n\004size\030\003 \001(\005B\t\n\007_before\"\203\002\n\nAu" +
-      "ditEvent\022\017\n\007service\030\001 \001(\t\022\n\n\002id\030\002 \001(\003\022\032\n" +
-      "\ractor_user_id\030\003 \001(\003H\000\210\001\001\022\027\n\nactor_kind\030" +
-      "\004 \001(\tH\001\210\001\001\022\031\n\014subject_type\030\005 \001(\tH\002\210\001\001\022\022\n" +
-      "\nsubject_id\030\006 \001(\003\022\016\n\006action\030\007 \001(\t\022\023\n\006det" +
-      "ail\030\010 \001(\tH\003\210\001\001\022\022\n\ncreated_at\030\t \001(\tB\020\n\016_a" +
-      "ctor_user_idB\r\n\013_actor_kindB\017\n\r_subject_" +
-      "typeB\t\n\007_detail\"@\n\nAuditBatch\022#\n\005items\030\001" +
-      " \003(\0132\024.enjoy.v1.AuditEvent\022\r\n\005total\030\002 \001(" +
-      "\003\"\216\001\n\006Option\022\n\n\002id\030\001 \001(\003\022\021\n\004name\030\002 \001(\tH\000" +
-      "\210\001\001\022\022\n\005title\030\003 \001(\tH\001\210\001\001\022\024\n\007address\030\004 \001(\t" +
-      "H\002\210\001\001\022\022\n\005photo\030\005 \001(\003H\003\210\001\001B\007\n\005_nameB\010\n\006_t" +
-      "itleB\n\n\010_addressB\010\n\006_photo\"*\n\007Options\022\037\n" +
-      "\005items\030\001 \003(\0132\020.enjoy.v1.Option\"6\n\007Contac" +
-      "t\022\016\n\006tenant\030\001 \001(\003\022\017\n\007message\030\002 \001(\003\022\n\n\002at" +
-      "\030\003 \001(\t\",\n\010Contacts\022 \n\005items\030\001 \003(\0132\021.enjo" +
-      "y.v1.Contact\"I\n\007Revenue\022\016\n\006reward\030\001 \001(\003\022" +
-      "\017\n\007creator\030\002 \001(\003\022\013\n\003net\030\003 \001(\003\022\020\n\010revisio" +
-      "n\030\004 \001(\003\",\n\010Revenues\022 \n\005items\030\001 \003(\0132\021.enj" +
-      "oy.v1.Revenue\"\217\002\n\007Listing\022\n\n\002id\030\001 \001(\003\022\r\n" +
-      "\005owner\030\002 \001(\003\022\026\n\towner_ref\030\003 \001(\003H\000\210\001\001\022\017\n\007" +
-      "version\030\004 \001(\003\022\020\n\010revision\030\005 \001(\005\022\017\n\007visib" +
-      "le\030\006 \001(\010\022\030\n\013rental_mode\030\007 \001(\tH\001\210\001\001\022\025\n\010sn" +
-      "apshot\030\010 \001(\tH\002\210\001\001\022\r\n\005units\030\t \003(\003\022\020\n\010occu" +
-      "pied\030\n \003(\003\022\024\n\007updated\030\013 \001(\tH\003\210\001\001B\014\n\n_own" +
-      "er_refB\016\n\014_rental_modeB\013\n\t_snapshotB\n\n\010_" +
-      "updated\",\n\010Listings\022 \n\005items\030\001 \003(\0132\021.enj" +
-      "oy.v1.Listing\">\n\rInventoryPage\022\013\n\003ids\030\001 " +
-      "\003(\003\022 \n\005homes\030\002 \003(\0132\021.enjoy.v1.Listing\"\036\n" +
-      "\tOperation\022\021\n\toperation\030\001 \001(\t\"\202\001\n\016Invent" +
-      "oryState\022\021\n\toperation\030\001 \001(\t\022\r\n\005phase\030\002 \001" +
-      "(\t\022\014\n\004unit\030\003 \001(\003\022\r\n\005actor\030\004 \001(\003\022\024\n\007purpo" +
-      "se\030\005 \001(\tH\000\210\001\001\022\017\n\007version\030\006 \001(\003B\n\n\010_purpo" +
-      "se\"+\n\007Address\022\024\n\007address\030\001 \001(\tH\000\210\001\001B\n\n\010_" +
-      "address\"\025\n\004Flag\022\r\n\005value\030\001 \001(\010\"\032\n\tRowVal" +
-      "ues\022\r\n\005items\030\001 \003(\003\"0\n\nVisibility\022\"\n\005item" +
-      "s\030\001 \003(\0132\023.enjoy.v1.RowValues\"w\n\013DisplayH" +
-      "ome\022\n\n\002id\030\001 \001(\003\022\017\n\007version\030\002 \001(\003\022\017\n\007visi" +
-      "ble\030\003 \001(\010\022\022\n\005title\030\004 \001(\tH\000\210\001\001\022\022\n\005photo\030\005" +
-      " \001(\003H\001\210\001\001B\010\n\006_titleB\010\n\006_photo\"4\n\014Display" +
-      "Homes\022$\n\005items\030\001 \003(\0132\025.enjoy.v1.DisplayH" +
-      "ome\"\235\001\n\013DisplayPost\022\n\n\002id\030\001 \001(\003\022\022\n\005title" +
-      "\030\002 \001(\tH\000\210\001\001\022\021\n\004body\030\003 \001(\tH\001\210\001\001\022\022\n\005photo\030" +
-      "\004 \001(\003H\002\210\001\001\022\016\n\006author\030\005 \001(\003\022\021\n\004name\030\006 \001(\t" +
-      "H\003\210\001\001B\010\n\006_titleB\007\n\005_bodyB\010\n\006_photoB\007\n\005_n" +
-      "ame\"4\n\014DisplayPosts\022$\n\005items\030\001 \003(\0132\025.enj" +
-      "oy.v1.DisplayPost\"\223\001\n\016DisplayComment\022\n\n\002" +
-      "id\030\001 \001(\003\022\023\n\013property_id\030\002 \001(\003\022\017\n\007version" +
-      "\030\003 \001(\003\022\025\n\010reply_to\030\004 \001(\003H\000\210\001\001\022\017\n\007deleted" +
-      "\030\005 \001(\010\022\021\n\004body\030\006 \001(\tH\001\210\001\001B\013\n\t_reply_toB\007" +
-      "\n\005_body\"3\n\010Comments\022\'\n\005items\030\001 \003(\0132\030.enj" +
-      "oy.v1.DisplayComment\"C\n\006Follow\022\014\n\004from\030\001" +
-      " \001(\003\022\n\n\002to\030\002 \001(\003\022\016\n\006active\030\003 \001(\010\022\017\n\007vers" +
-      "ion\030\004 \001(\003\"*\n\007Follows\022\037\n\005items\030\001 \003(\0132\020.en" +
-      "joy.v1.Follow\"j\n\010Interest\022\n\n\002id\030\001 \001(\003\022\016\n" +
-      "\006author\030\002 \001(\003\022\022\n\005owner\030\003 \001(\003H\000\210\001\001\022\026\n\town" +
-      "er_ref\030\004 \001(\003H\001\210\001\001B\010\n\006_ownerB\014\n\n_owner_re" +
-      "f\".\n\tInterests\022!\n\005items\030\001 \003(\0132\022.enjoy.v1" +
-      ".Interest\")\n\007Parties\022\r\n\005owner\030\001 \001(\003\022\017\n\007c" +
-      "reator\030\002 \001(\003\"*\n\tRevisions\022\r\n\005count\030\001 \001(\003" +
-      "\022\016\n\006digest\030\002 \001(\t\"O\n\rIndexBoundary\022\026\n\016eve" +
-      "nt_position\030\001 \001(\003\022&\n\trevisions\030\002 \001(\0132\023.e" +
-      "njoy.v1.Revisions\"(\n\tVersioned\022\n\n\002id\030\001 \001" +
-      "(\003\022\017\n\007version\030\002 \001(\003\"Q\n\nPostWindow\022\'\n\ncan" +
-      "didates\030\001 \003(\0132\023.enjoy.v1.Versioned\022\014\n\004sk" +
-      "ip\030\002 \001(\005\022\014\n\004take\030\003 \001(\005\"\271\005\n\004Post\022\n\n\002id\030\001 " +
-      "\001(\003\022\026\n\016author_user_id\030\002 \001(\003\022\r\n\005title\030\003 \001" +
-      "(\t\022\014\n\004body\030\004 \001(\t\022\026\n\016photo_file_ids\030\005 \003(\003" +
-      "\022\033\n\016cooperation_id\030\006 \001(\003H\000\210\001\001\022\024\n\007unit_id" +
-      "\030\007 \001(\003H\001\210\001\001\022\030\n\013property_id\030\010 \001(\003H\002\210\001\001\022\023\n" +
-      "\013card_active\030\t \001(\010\022\016\n\006status\030\n \001(\t\022\017\n\007ve" +
-      "rsion\030\013 \001(\003\022\022\n\ncreated_at\030\014 \001(\t\022\025\n\010provi" +
-      "nce\030\r \001(\tH\003\210\001\001\022\021\n\004city\030\016 \001(\tH\004\210\001\001\022\025\n\010dis" +
-      "trict\030\017 \001(\tH\005\210\001\001\022\030\n\013rental_mode\030\020 \001(\tH\006\210" +
-      "\001\001\022\026\n\tcommunity\030\021 \001(\tH\007\210\001\001\022\026\n\tunit_name\030" +
-      "\022 \001(\tH\010\210\001\001\022\026\n\tunit_area\030\023 \001(\tH\t\210\001\001\022\035\n\020mo" +
-      "nthly_rent_fen\030\024 \001(\003H\n\210\001\001\022\023\n\013post_viewed" +
-      "\030\025 \001(\010\022\027\n\017property_viewed\030\026 \001(\010\022\034\n\017autho" +
-      "r_username\030\027 \001(\tH\013\210\001\001B\021\n\017_cooperation_id" +
-      "B\n\n\010_unit_idB\016\n\014_property_idB\013\n\t_provinc" +
-      "eB\007\n\005_cityB\013\n\t_districtB\016\n\014_rental_modeB" +
-      "\014\n\n_communityB\014\n\n_unit_nameB\014\n\n_unit_are" +
-      "aB\023\n\021_monthly_rent_fenB\022\n\020_author_userna" +
-      "me\"5\n\005Cards\022\r\n\005total\030\001 \001(\005\022\035\n\005cards\030\002 \003(" +
-      "\0132\016.enjoy.v1.Post\"H\n\013PostVersion\022\n\n\002id\030\001" +
-      " \001(\003\022\017\n\007version\030\002 \001(\003\022\034\n\004card\030\003 \001(\0132\016.en" +
-      "joy.v1.Post\"4\n\014PostVersions\022$\n\005items\030\001 \003" +
-      "(\0132\025.enjoy.v1.PostVersion\"d\n\016PortfolioQu" +
-      "ery\022\023\n\006search\030\001 \001(\tH\000\210\001\001\022\017\n\002id\030\002 \001(\003H\001\210\001" +
-      "\001\022\014\n\004page\030\003 \001(\005\022\014\n\004size\030\004 \001(\005B\t\n\007_search" +
-      "B\005\n\003_id\"u\n\006Sample\022\n\n\002id\030\001 \001(\003\022\r\n\005title\030\002" +
-      " \001(\t\022\014\n\004body\030\003 \001(\t\022\033\n\016photo_ids_json\030\004 \001" +
-      "(\tH\000\210\001\001\022\022\n\ncreated_at\030\005 \001(\tB\021\n\017_photo_id" +
-      "s_json\";\n\tPortfolio\022\037\n\005items\030\001 \003(\0132\020.enj" +
-      "oy.v1.Sample\022\r\n\005total\030\002 \001(\003\"\261\001\n\006Source\022\020" +
-      "\n\010touch_id\030\001 \001(\003\022\017\n\007post_id\030\002 \001(\003\022\026\n\016coo" +
-      "peration_id\030\003 \001(\003\022\027\n\017creator_user_id\030\004 \001" +
-      "(\003\022\023\n\013arrival_fen\030\005 \001(\003\022\020\n\010deal_fen\030\006 \001(" +
-      "\003\022\025\n\rfee_per_mille\030\007 \001(\005\022\025\n\rrules_versio" +
-      "n\030\010 \001(\t\"O\n\013Attribution\022\016\n\006tenant\030\001 \001(\003\022\014" +
-      "\n\004unit\030\002 \001(\003\022\"\n\010original\030\003 \001(\0132\020.enjoy.v" +
-      "1.Source\";\n\010Decision\022 \n\006source\030\001 \001(\0132\020.e" +
-      "njoy.v1.Source\022\r\n\005valid\030\002 \001(\010\"\236\001\n\013Wallet" +
-      "Query\022\013\n\003key\030\001 \001(\t\022\016\n\006action\030\002 \001(\t\022\r\n\005ow" +
-      "ner\030\003 \001(\003\022\017\n\007creator\030\004 \001(\003\022\023\n\013reservatio" +
-      "n\030\005 \001(\003\022\024\n\007purpose\030\006 \001(\tH\000\210\001\001\022\016\n\006amount\030" +
-      "\007 \001(\003\022\013\n\003fee\030\010 \001(\003B\n\n\010_purpose\"T\n\014FundsR" +
-      "eceipt\022\013\n\003key\030\001 \001(\t\022\r\n\005state\030\002 \001(\t\022\030\n\013re" +
-      "servation\030\003 \001(\003H\000\210\001\001B\016\n\014_reservation\"\231\001\n" +
-      "\007Posting\022\n\n\002id\030\001 \001(\003\022\014\n\004user\030\002 \001(\003\022\014\n\004ki" +
-      "nd\030\003 \001(\t\022\025\n\rbusiness_type\030\004 \001(\t\022\024\n\014busin" +
-      "ess_key\030\005 \001(\t\022\027\n\017available_delta\030\006 \001(\003\022\024" +
-      "\n\014frozen_delta\030\007 \001(\003\022\n\n\002at\030\010 \001(\t\",\n\010Post" +
-      "ings\022 \n\005items\030\001 \003(\0132\021.enjoy.v1.Posting\"\360" +
-      "\013\n\rBusinessQuery\022\022\n\ndelegation\030\001 \001(\t\022(\n\014" +
-      "admin_events\030\n \001(\0132\020.enjoy.v1.CursorH\000\022," +
-      "\n\013attribution\030\013 \001(\0132\025.enjoy.v1.Attributi" +
-      "onH\000\022\'\n\rcomments_page\030\014 \001(\0132\016.enjoy.v1.P" +
-      "ageH\000\022,\n\023comments_visibility\030\r \001(\0132\r.enj" +
-      "oy.v1.IdsH\000\022+\n\023cooperation_parties\030\016 \001(\013" +
-      "2\014.enjoy.v1.IdH\000\022+\n\013files_check\030\017 \001(\0132\024." +
-      "enjoy.v1.AttachmentH\000\022,\n\014follows_page\030\020 " +
-      "\001(\0132\024.enjoy.v1.FollowPageH\000\022\"\n\nhomes_hos" +
-      "t\030\021 \001(\0132\014.enjoy.v1.IdH\000\022$\n\nhomes_page\030\022 " +
-      "\001(\0132\016.enjoy.v1.PageH\000\022)\n\020homes_visibilit" +
-      "y\030\023 \001(\0132\r.enjoy.v1.IdsH\000\0222\n\016housing_perm" +
-      "it\030\024 \001(\0132\030.enjoy.v1.HousingRequestH\000\0220\n\021" +
-      "inventory_address\030\025 \001(\0132\023.enjoy.v1.Opera" +
-      "tionH\000\022(\n\017inventory_homes\030\026 \001(\0132\r.enjoy." +
-      "v1.IdsH\000\022(\n\016inventory_page\030\027 \001(\0132\016.enjoy" +
-      ".v1.PageH\000\022/\n\020inventory_status\030\030 \001(\0132\023.e" +
-      "njoy.v1.OperationH\000\022-\n\023inventory_unit_pa" +
-      "ge\030\031 \001(\0132\016.enjoy.v1.PageH\000\022(\n\017inventory_" +
-      "units\030\032 \001(\0132\r.enjoy.v1.IdsH\000\022)\n\020moderati" +
-      "on_posts\030\033 \001(\0132\r.enjoy.v1.IdsH\000\022#\n\010overv" +
-      "iew\030\034 \001(\0132\017.enjoy.v1.EmptyH\000\022-\n\tportfoli" +
-      "o\030\035 \001(\0132\030.enjoy.v1.PortfolioQueryH\000\022$\n\013p" +
-      "osts_cards\030\036 \001(\0132\r.enjoy.v1.IdsH\000\022*\n\017sea" +
-      "rch_boundary\030\037 \001(\0132\017.enjoy.v1.EmptyH\000\022\'\n" +
-      "\016search_current\030  \001(\0132\r.enjoy.v1.IdsH\000\022&" +
-      "\n\014search_posts\030! \001(\0132\016.enjoy.v1.PageH\000\022-" +
-      "\n\rsearch_window\030\" \001(\0132\024.enjoy.v1.PostWin" +
-      "dowH\000\022#\n\013users_owner\030# \001(\0132\014.enjoy.v1.Id" +
-      "H\000\022%\n\014users_owners\030$ \001(\0132\r.enjoy.v1.IdsH" +
-      "\000\022$\n\nusers_page\030% \001(\0132\016.enjoy.v1.PageH\000\022" +
-      ")\n\017wallet_postings\030& \001(\0132\016.enjoy.v1.Page" +
-      "H\000\022.\n\rwallet_status\030\' \001(\0132\025.enjoy.v1.Wal" +
-      "letQueryH\000\022+\n\022workspace_contacts\030( \001(\0132\r" +
-      ".enjoy.v1.IdsH\000\022+\n\021workspace_options\030) \001" +
-      "(\0132\016.enjoy.v1.PageH\000\022\'\n\017workspace_owned\030" +
-      "* \001(\0132\014.enjoy.v1.IdH\000\022+\n\021workspace_reven" +
-      "ue\030+ \001(\0132\016.enjoy.v1.PageH\000B\007\n\005inputJ\004\010\002\020" +
-      "\n\"\202\r\n\rBusinessReply\022\016\n\006status\030\001 \001(\005\022\024\n\007m" +
-      "essage\030\002 \001(\tH\001\210\001\001\022,\n\014admin_events\030\n \001(\0132" +
-      "\024.enjoy.v1.AuditBatchH\000\022)\n\013attribution\030\013" +
-      " \001(\0132\022.enjoy.v1.DecisionH\000\022+\n\rcomments_p" +
-      "age\030\014 \001(\0132\022.enjoy.v1.CommentsH\000\0223\n\023comme" +
-      "nts_visibility\030\r \001(\0132\024.enjoy.v1.Visibili" +
-      "tyH\000\0220\n\023cooperation_parties\030\016 \001(\0132\021.enjo" +
-      "y.v1.PartiesH\000\022&\n\013files_check\030\017 \001(\0132\017.en" +
-      "joy.v1.EmptyH\000\022)\n\014follows_page\030\020 \001(\0132\021.e" +
-      "njoy.v1.FollowsH\000\022\"\n\nhomes_host\030\021 \001(\0132\014." +
-      "enjoy.v1.IdH\000\022,\n\nhomes_page\030\022 \001(\0132\026.enjo" +
-      "y.v1.DisplayHomesH\000\0220\n\020homes_visibility\030" +
-      "\023 \001(\0132\024.enjoy.v1.VisibilityH\000\022*\n\016housing" +
-      "_permit\030\024 \001(\0132\020.enjoy.v1.PermitH\000\022.\n\021inv" +
-      "entory_address\030\025 \001(\0132\021.enjoy.v1.AddressH" +
-      "\000\022-\n\017inventory_homes\030\026 \001(\0132\022.enjoy.v1.Li" +
-      "stingsH\000\022,\n\016inventory_page\030\027 \001(\0132\022.enjoy" +
-      ".v1.ListingsH\000\0224\n\020inventory_status\030\030 \001(\013" +
-      "2\030.enjoy.v1.InventoryStateH\000\0226\n\023inventor" +
-      "y_unit_page\030\031 \001(\0132\027.enjoy.v1.InventoryPa" +
-      "geH\000\022-\n\017inventory_units\030\032 \001(\0132\022.enjoy.v1" +
-      ".ListingsH\000\022/\n\020moderation_posts\030\033 \001(\0132\023." +
-      "enjoy.v1.InterestsH\000\022\'\n\010overview\030\034 \001(\0132\023" +
-      ".enjoy.v1.RowValuesH\000\022(\n\tportfolio\030\035 \001(\013" +
-      "2\023.enjoy.v1.PortfolioH\000\022-\n\013posts_cards\030\036" +
-      " \001(\0132\026.enjoy.v1.DisplayPostsH\000\0222\n\017search" +
-      "_boundary\030\037 \001(\0132\027.enjoy.v1.IndexBoundary" +
-      "H\000\0220\n\016search_current\030  \001(\0132\026.enjoy.v1.Po" +
-      "stVersionsH\000\022.\n\014search_posts\030! \001(\0132\026.enj" +
-      "oy.v1.PostVersionsH\000\022(\n\rsearch_window\030\" " +
-      "\001(\0132\017.enjoy.v1.CardsH\000\022.\n\013users_owner\030# " +
-      "\001(\0132\027.enjoy.v1.VerifiedOwnerH\000\022(\n\014users_" +
-      "owners\030$ \001(\0132\020.enjoy.v1.OwnersH\000\022*\n\nuser" +
-      "s_page\030% \001(\0132\024.enjoy.v1.IdentitiesH\000\022-\n\017" +
-      "wallet_postings\030& \001(\0132\022.enjoy.v1.Posting" +
-      "sH\000\022/\n\rwallet_status\030\' \001(\0132\026.enjoy.v1.Fu" +
-      "ndsReceiptH\000\0220\n\022workspace_contacts\030( \001(\013" +
-      "2\022.enjoy.v1.ContactsH\000\022.\n\021workspace_opti" +
-      "ons\030) \001(\0132\021.enjoy.v1.OptionsH\000\022)\n\017worksp" +
-      "ace_owned\030* \001(\0132\016.enjoy.v1.FlagH\000\022/\n\021wor" +
-      "kspace_revenue\030+ \001(\0132\022.enjoy.v1.Revenues" +
-      "H\000B\010\n\006outputB\n\n\010_messageJ\004\010\003\020\n2B\n\013OwnerW" +
-      "allet\0223\n\nReadBudget\022\023.enjoy.v1.OwnerRead" +
-      "\032\020.enjoy.v1.Budget2B\n\rOwnerProperty\0221\n\tR" +
-      "eadHomes\022\023.enjoy.v1.OwnerRead\032\017.enjoy.v1" +
-      ".Homes2E\n\016OwnerPromotion\0223\n\nReadOffers\022\023" +
-      ".enjoy.v1.OwnerRead\032\020.enjoy.v1.Offers2\243\001" +
-      "\n\nAgentTools\0221\n\005Ready\022\023.enjoy.v1.Challen" +
-      "ge\032\023.enjoy.v1.Readiness\022/\n\004Read\022\022.enjoy." +
-      "v1.ToolCall\032\023.enjoy.v1.ToolReply\0221\n\006Subm" +
-      "it\022\022.enjoy.v1.ToolCall\032\023.enjoy.v1.ToolRe" +
-      "ply2J\n\rBusinessReads\0229\n\005Query\022\027.enjoy.v1" +
-      ".BusinessQuery\032\027.enjoy.v1.BusinessReplyB" +
-      "\030\n\024com.enjoyrent.rpc.v1P\001b\006proto3"
+      "\022\032\n\rphoto_file_id\030\017 \001(\003H\005\210\001\001\022.\n\nattribut" +
+      "es\030\020 \001(\0132\032.enjoy.v1.RentalAttributesB\014\n\n" +
+      "_communityB\007\n\005_areaB\t\n\007_facingB\007\n\005_bathB" +
+      "\016\n\014_descriptionB\020\n\016_photo_file_id\"\310\002\n\020Re" +
+      "ntalAttributes\022\022\n\005rooms\030\001 \001(\005H\000\210\001\001\022\022\n\005ha" +
+      "lls\030\002 \001(\005H\001\210\001\001\022\027\n\npet_policy\030\003 \001(\tH\002\210\001\001\022" +
+      "\021\n\004desk\030\004 \001(\010H\003\210\001\001\022\022\n\005light\030\005 \001(\010H\004\210\001\001\022\021" +
+      "\n\004lift\030\006 \001(\010H\005\210\001\001\022\022\n\005metro\030\007 \001(\010H\006\210\001\001\022\022\n" +
+      "\005green\030\010 \001(\010H\007\210\001\001\022\022\n\005quiet\030\t \001(\010H\010\210\001\001\022\024\n" +
+      "\007balcony\030\n \001(\010H\t\210\001\001B\010\n\006_roomsB\010\n\006_hallsB" +
+      "\r\n\013_pet_policyB\007\n\005_deskB\010\n\006_lightB\007\n\005_li" +
+      "ftB\010\n\006_metroB\010\n\006_greenB\010\n\006_quietB\n\n\010_bal" +
+      "cony\"\030\n\007UnitIds\022\r\n\005items\030\001 \003(\003\"~\n\005Check\022" +
+      "\017\n\007unit_id\030\001 \001(\003\022\024\n\014availability\030\002 \001(\t\022\034" +
+      "\n\004unit\030\003 \001(\0132\016.enjoy.v1.Unit\022\034\n\017public_p" +
+      "lace_id\030\004 \001(\tH\000\210\001\001B\022\n\020_public_place_id\"(" +
+      "\n\006Checks\022\036\n\005items\030\001 \003(\0132\017.enjoy.v1.Check" +
+      "\"\'\n\005Place\022\014\n\004name\030\001 \001(\t\022\020\n\010district\030\002 \001(" +
+      "\t\"4\n\006Choice\022\n\n\002id\030\001 \001(\t\022\014\n\004name\030\002 \001(\t\022\020\n" +
+      "\010district\030\003 \001(\t\";\n\006Places\022\016\n\006status\030\001 \001(" +
+      "\t\022!\n\007choices\030\002 \003(\0132\020.enjoy.v1.Choice\"D\n\006" +
+      "Origin\022\017\n\007unit_id\030\001 \001(\003\022\020\n\010revision\030\002 \001(" +
+      "\003\022\027\n\017public_place_id\030\003 \001(\t\"\265\003\n\007Commute\022$" +
+      "\n\013destination\030\001 \001(\0132\017.enjoy.v1.Place\022\020\n\010" +
+      "selected\030\002 \001(\t\022\013\n\003day\030\003 \001(\t\022\021\n\tdeparture" +
+      "\030\004 \001(\t\022\020\n\010strategy\030\005 \001(\t\022\r\n\005metro\030\006 \001(\010\022" +
+      "!\n\007origins\030\007 \003(\0132\020.enjoy.v1.Origin\022\032\n\rli" +
+      "mit_seconds\030\010 \001(\005H\000\210\001\001\022\026\n\tcheck_all\030\t \001(" +
+      "\010H\001\210\001\001\022\032\n\rmax_transfers\030\n \001(\005H\002\210\001\001\022\034\n\017ma" +
+      "x_walk_meters\030\013 \001(\005H\003\210\001\001\022\035\n\020max_walk_sec" +
+      "onds\030\014 \001(\005H\004\210\001\001\022\027\n\nmetro_line\030\r \001(\005H\005\210\001\001" +
+      "B\020\n\016_limit_secondsB\014\n\n_check_allB\020\n\016_max" +
+      "_transfersB\022\n\020_max_walk_metersB\023\n\021_max_w" +
+      "alk_secondsB\r\n\013_metro_line\"\363\001\n\003Leg\022\014\n\004mo" +
+      "de\030\001 \001(\t\022\024\n\007seconds\030\002 \001(\005H\000\210\001\001\022\023\n\006meters" +
+      "\030\003 \001(\005H\001\210\001\001\022\021\n\004line\030\004 \001(\tH\002\210\001\001\022\026\n\tdirect" +
+      "ion\030\005 \001(\tH\003\210\001\001\022\022\n\005board\030\006 \001(\tH\004\210\001\001\022\023\n\006al" +
+      "ight\030\007 \001(\tH\005\210\001\001\022\022\n\005stops\030\010 \001(\005H\006\210\001\001B\n\n\010_" +
+      "secondsB\t\n\007_metersB\007\n\005_lineB\014\n\n_directio" +
+      "nB\010\n\006_boardB\t\n\007_alightB\010\n\006_stops\"h\n\005Rout" +
+      "e\022\017\n\007seconds\030\001 \001(\005\022\023\n\006meters\030\002 \001(\005H\000\210\001\001\022" +
+      "\021\n\ttransfers\030\003 \001(\005\022\033\n\004legs\030\004 \003(\0132\r.enjoy" +
+      ".v1.LegB\t\n\007_meters\"]\n\010Estimate\022\017\n\007unit_i" +
+      "d\030\001 \001(\003\022\020\n\010revision\030\002 \001(\003\022\016\n\006status\030\003 \001(" +
+      "\t\022\036\n\005route\030\004 \001(\0132\017.enjoy.v1.Route\"B\n\tEst" +
+      "imates\022\022\n\nchecked_at\030\001 \001(\t\022!\n\005items\030\002 \003(" +
+      "\0132\022.enjoy.v1.Estimate\"p\n\tSelection\022\023\n\013pr" +
+      "operty_id\030\001 \001(\003\022\017\n\007unit_id\030\002 \001(\003\022\020\n\010revi" +
+      "sion\030\003 \001(\003\022\030\n\020monthly_rent_fen\030\004 \001(\003\022\021\n\t" +
+      "starts_at\030\005 \001(\t\"M\n\006Window\022\020\n\010earliest\030\001 " +
+      "\001(\t\022\016\n\006latest\030\002 \001(\t\022\017\n\007fee_fen\030\003 \001(\003\022\020\n\010" +
+      "fee_note\030\004 \001(\t\"i\n\007Confirm\022&\n\tselection\030\001" +
+      " \001(\0132\023.enjoy.v1.Selection\022\022\n\nrequest_id\030" +
+      "\002 \001(\t\022\017\n\007fee_fen\030\003 \001(\003\022\021\n\tconfirmed\030\004 \001(" +
+      "\010\"\034\n\006Lookup\022\022\n\nrequest_id\030\001 \001(\t\"r\n\007Recei" +
+      "pt\022\n\n\002id\030\001 \001(\003\022\022\n\nrequest_id\030\002 \001(\t\022\023\n\013pr" +
+      "operty_id\030\003 \001(\003\022\017\n\007unit_id\030\004 \001(\003\022\021\n\tstar" +
+      "ts_at\030\005 \001(\t\022\016\n\006status\030\006 \001(\t\"\007\n\005Empty\"`\n\014" +
+      "ServiceProof\022\016\n\006issuer\030\001 \001(\t\022\020\n\010audience" +
+      "\030\002 \001(\t\022\r\n\005nonce\030\003 \001(\t\022\022\n\nsent_at_ms\030\004 \001(" +
+      "\003\022\013\n\003mac\030\005 \001(\014\"\032\n\tChallenge\022\r\n\005nonce\030\001 \001" +
+      "(\t\"2\n\tReadiness\022%\n\005proof\030\001 \001(\0132\026.enjoy.v" +
+      "1.ServiceProof\"\335\003\n\010ToolCall\022\020\n\010callback\030" +
+      "\001 \001(\t\022\r\n\005trace\030\002 \001(\t\022.\n\ncandidates\030\n \001(\013" +
+      "2\030.enjoy.v1.CandidateQueryH\000\022\"\n\007context\030" +
+      "\013 \001(\0132\017.enjoy.v1.EmptyH\000\022\"\n\006recall\030\014 \001(\013" +
+      "2\020.enjoy.v1.RecallH\000\022\"\n\005check\030\r \001(\0132\021.en" +
+      "joy.v1.UnitIdsH\000\022\"\n\007resolve\030\016 \001(\0132\017.enjo" +
+      "y.v1.PlaceH\000\022%\n\010estimate\030\017 \001(\0132\021.enjoy.v" +
+      "1.CommuteH\000\022!\n\006window\030\020 \001(\0132\017.enjoy.v1.E" +
+      "mptyH\000\022&\n\007preview\030\021 \001(\0132\023.enjoy.v1.Selec" +
+      "tionH\000\022$\n\007confirm\030\022 \001(\0132\021.enjoy.v1.Confi" +
+      "rmH\000\022\"\n\006lookup\030\023 \001(\0132\020.enjoy.v1.LookupH\000" +
+      "\022%\n\005proof\030\024 \001(\0132\026.enjoy.v1.ServiceProofB" +
+      "\007\n\005inputJ\004\010\003\020\n\"\215\004\n\tToolReply\022\016\n\006status\030\001" +
+      " \001(\005\022\r\n\005trace\030\002 \001(\t\022\024\n\007message\030\003 \001(\tH\001\210\001" +
+      "\001\022-\n\ncandidates\030\n \001(\0132\027.enjoy.v1.Candida" +
+      "teListH\000\022$\n\007context\030\013 \001(\0132\021.enjoy.v1.Con" +
+      "textH\000\022$\n\006recall\030\014 \001(\0132\022.enjoy.v1.Recall" +
+      "edH\000\022!\n\005check\030\r \001(\0132\020.enjoy.v1.ChecksH\000\022" +
+      "#\n\007resolve\030\016 \001(\0132\020.enjoy.v1.PlacesH\000\022\'\n\010" +
+      "estimate\030\017 \001(\0132\023.enjoy.v1.EstimatesH\000\022\"\n" +
+      "\006window\030\020 \001(\0132\020.enjoy.v1.WindowH\000\022#\n\007pre" +
+      "view\030\021 \001(\0132\020.enjoy.v1.WindowH\000\022$\n\007confir" +
+      "m\030\022 \001(\0132\021.enjoy.v1.ReceiptH\000\022#\n\006lookup\030\023" +
+      " \001(\0132\021.enjoy.v1.ReceiptH\000\022%\n\005proof\030\024 \001(\013" +
+      "2\026.enjoy.v1.ServiceProof\022\016\n\006absent\030\025 \001(\010" +
+      "B\010\n\006outputB\n\n\010_message\"\023\n\002Id\022\r\n\005value\030\001 " +
+      "\001(\003\"\022\n\003Ids\022\013\n\003ids\030\001 \003(\003\"$\n\004Page\022\r\n\005after" +
+      "\030\001 \001(\003\022\r\n\005limit\030\002 \001(\005\"5\n\nFollowPage\022\014\n\004f" +
+      "rom\030\001 \001(\003\022\n\n\002to\030\002 \001(\003\022\r\n\005limit\030\003 \001(\005\"9\n\n" +
+      "Attachment\022\013\n\003ids\030\001 \003(\003\022\r\n\005owner\030\002 \001(\003\022\017" +
+      "\n\007purpose\030\003 \001(\t\"\350\001\n\010Identity\022\017\n\007user_id\030" +
+      "\001 \001(\003\022\020\n\010username\030\002 \001(\t\022\031\n\014display_name\030" +
+      "\003 \001(\tH\000\210\001\001\022\020\n\003bio\030\004 \001(\tH\001\210\001\001\022\033\n\016avatar_f" +
+      "ile_id\030\005 \001(\003H\002\210\001\001\022\017\n\007enabled\030\006 \001(\010\022\r\n\005ro" +
+      "les\030\007 \003(\t\022\021\n\tjoined_at\030\010 \001(\t\022\020\n\010revision" +
+      "\030\t \001(\003B\017\n\r_display_nameB\006\n\004_bioB\021\n\017_avat" +
+      "ar_file_id\"/\n\nIdentities\022!\n\005items\030\001 \003(\0132" +
+      "\022.enjoy.v1.Identity\"J\n\rVerifiedOwner\022\017\n\007" +
+      "user_id\030\001 \001(\003\022\030\n\013verified_id\030\002 \001(\003H\000\210\001\001B" +
+      "\016\n\014_verified_id\"0\n\006Owners\022&\n\005items\030\001 \003(\013" +
+      "2\027.enjoy.v1.VerifiedOwner\"?\n\016HousingRequ" +
+      "est\022\r\n\005owner\030\001 \001(\003\022\r\n\005proof\030\002 \001(\003\022\017\n\007add" +
+      "ress\030\003 \001(\t\"\\\n\006Permit\022\026\n\016application_id\030\001" +
+      " \001(\003\022\026\n\016verified_owner\030\002 \001(\003\022\025\n\010existing" +
+      "\030\003 \001(\003H\000\210\001\001B\013\n\t_existing\"B\n\006Cursor\022\023\n\006be" +
+      "fore\030\001 \001(\tH\000\210\001\001\022\n\n\002id\030\002 \001(\003\022\014\n\004size\030\003 \001(" +
+      "\005B\t\n\007_before\"\203\002\n\nAuditEvent\022\017\n\007service\030\001" +
+      " \001(\t\022\n\n\002id\030\002 \001(\003\022\032\n\ractor_user_id\030\003 \001(\003H" +
+      "\000\210\001\001\022\027\n\nactor_kind\030\004 \001(\tH\001\210\001\001\022\031\n\014subject" +
+      "_type\030\005 \001(\tH\002\210\001\001\022\022\n\nsubject_id\030\006 \001(\003\022\016\n\006" +
+      "action\030\007 \001(\t\022\023\n\006detail\030\010 \001(\tH\003\210\001\001\022\022\n\ncre" +
+      "ated_at\030\t \001(\tB\020\n\016_actor_user_idB\r\n\013_acto" +
+      "r_kindB\017\n\r_subject_typeB\t\n\007_detail\"@\n\nAu" +
+      "ditBatch\022#\n\005items\030\001 \003(\0132\024.enjoy.v1.Audit" +
+      "Event\022\r\n\005total\030\002 \001(\003\"\216\001\n\006Option\022\n\n\002id\030\001 " +
+      "\001(\003\022\021\n\004name\030\002 \001(\tH\000\210\001\001\022\022\n\005title\030\003 \001(\tH\001\210" +
+      "\001\001\022\024\n\007address\030\004 \001(\tH\002\210\001\001\022\022\n\005photo\030\005 \001(\003H" +
+      "\003\210\001\001B\007\n\005_nameB\010\n\006_titleB\n\n\010_addressB\010\n\006_" +
+      "photo\"*\n\007Options\022\037\n\005items\030\001 \003(\0132\020.enjoy." +
+      "v1.Option\"6\n\007Contact\022\016\n\006tenant\030\001 \001(\003\022\017\n\007" +
+      "message\030\002 \001(\003\022\n\n\002at\030\003 \001(\t\",\n\010Contacts\022 \n" +
+      "\005items\030\001 \003(\0132\021.enjoy.v1.Contact\"I\n\007Reven" +
+      "ue\022\016\n\006reward\030\001 \001(\003\022\017\n\007creator\030\002 \001(\003\022\013\n\003n" +
+      "et\030\003 \001(\003\022\020\n\010revision\030\004 \001(\003\",\n\010Revenues\022 " +
+      "\n\005items\030\001 \003(\0132\021.enjoy.v1.Revenue\"\217\002\n\007Lis" +
+      "ting\022\n\n\002id\030\001 \001(\003\022\r\n\005owner\030\002 \001(\003\022\026\n\towner" +
+      "_ref\030\003 \001(\003H\000\210\001\001\022\017\n\007version\030\004 \001(\003\022\020\n\010revi" +
+      "sion\030\005 \001(\005\022\017\n\007visible\030\006 \001(\010\022\030\n\013rental_mo" +
+      "de\030\007 \001(\tH\001\210\001\001\022\025\n\010snapshot\030\010 \001(\tH\002\210\001\001\022\r\n\005" +
+      "units\030\t \003(\003\022\020\n\010occupied\030\n \003(\003\022\024\n\007updated" +
+      "\030\013 \001(\tH\003\210\001\001B\014\n\n_owner_refB\016\n\014_rental_mod" +
+      "eB\013\n\t_snapshotB\n\n\010_updated\",\n\010Listings\022 " +
+      "\n\005items\030\001 \003(\0132\021.enjoy.v1.Listing\">\n\rInve" +
+      "ntoryPage\022\013\n\003ids\030\001 \003(\003\022 \n\005homes\030\002 \003(\0132\021." +
+      "enjoy.v1.Listing\"\036\n\tOperation\022\021\n\toperati" +
+      "on\030\001 \001(\t\"\202\001\n\016InventoryState\022\021\n\toperation" +
+      "\030\001 \001(\t\022\r\n\005phase\030\002 \001(\t\022\014\n\004unit\030\003 \001(\003\022\r\n\005a" +
+      "ctor\030\004 \001(\003\022\024\n\007purpose\030\005 \001(\tH\000\210\001\001\022\017\n\007vers" +
+      "ion\030\006 \001(\003B\n\n\010_purpose\"+\n\007Address\022\024\n\007addr" +
+      "ess\030\001 \001(\tH\000\210\001\001B\n\n\010_address\"\025\n\004Flag\022\r\n\005va" +
+      "lue\030\001 \001(\010\"\032\n\tRowValues\022\r\n\005items\030\001 \003(\003\"0\n" +
+      "\nVisibility\022\"\n\005items\030\001 \003(\0132\023.enjoy.v1.Ro" +
+      "wValues\"w\n\013DisplayHome\022\n\n\002id\030\001 \001(\003\022\017\n\007ve" +
+      "rsion\030\002 \001(\003\022\017\n\007visible\030\003 \001(\010\022\022\n\005title\030\004 " +
+      "\001(\tH\000\210\001\001\022\022\n\005photo\030\005 \001(\003H\001\210\001\001B\010\n\006_titleB\010" +
+      "\n\006_photo\"4\n\014DisplayHomes\022$\n\005items\030\001 \003(\0132" +
+      "\025.enjoy.v1.DisplayHome\"\235\001\n\013DisplayPost\022\n" +
+      "\n\002id\030\001 \001(\003\022\022\n\005title\030\002 \001(\tH\000\210\001\001\022\021\n\004body\030\003" +
+      " \001(\tH\001\210\001\001\022\022\n\005photo\030\004 \001(\003H\002\210\001\001\022\016\n\006author\030" +
+      "\005 \001(\003\022\021\n\004name\030\006 \001(\tH\003\210\001\001B\010\n\006_titleB\007\n\005_b" +
+      "odyB\010\n\006_photoB\007\n\005_name\"4\n\014DisplayPosts\022$" +
+      "\n\005items\030\001 \003(\0132\025.enjoy.v1.DisplayPost\"\223\001\n" +
+      "\016DisplayComment\022\n\n\002id\030\001 \001(\003\022\023\n\013property_" +
+      "id\030\002 \001(\003\022\017\n\007version\030\003 \001(\003\022\025\n\010reply_to\030\004 " +
+      "\001(\003H\000\210\001\001\022\017\n\007deleted\030\005 \001(\010\022\021\n\004body\030\006 \001(\tH" +
+      "\001\210\001\001B\013\n\t_reply_toB\007\n\005_body\"3\n\010Comments\022\'" +
+      "\n\005items\030\001 \003(\0132\030.enjoy.v1.DisplayComment\"" +
+      "C\n\006Follow\022\014\n\004from\030\001 \001(\003\022\n\n\002to\030\002 \001(\003\022\016\n\006a" +
+      "ctive\030\003 \001(\010\022\017\n\007version\030\004 \001(\003\"*\n\007Follows\022" +
+      "\037\n\005items\030\001 \003(\0132\020.enjoy.v1.Follow\"j\n\010Inte" +
+      "rest\022\n\n\002id\030\001 \001(\003\022\016\n\006author\030\002 \001(\003\022\022\n\005owne" +
+      "r\030\003 \001(\003H\000\210\001\001\022\026\n\towner_ref\030\004 \001(\003H\001\210\001\001B\010\n\006" +
+      "_ownerB\014\n\n_owner_ref\".\n\tInterests\022!\n\005ite" +
+      "ms\030\001 \003(\0132\022.enjoy.v1.Interest\")\n\007Parties\022" +
+      "\r\n\005owner\030\001 \001(\003\022\017\n\007creator\030\002 \001(\003\"*\n\tRevis" +
+      "ions\022\r\n\005count\030\001 \001(\003\022\016\n\006digest\030\002 \001(\t\"O\n\rI" +
+      "ndexBoundary\022\026\n\016event_position\030\001 \001(\003\022&\n\t" +
+      "revisions\030\002 \001(\0132\023.enjoy.v1.Revisions\"(\n\t" +
+      "Versioned\022\n\n\002id\030\001 \001(\003\022\017\n\007version\030\002 \001(\003\"Q" +
+      "\n\nPostWindow\022\'\n\ncandidates\030\001 \003(\0132\023.enjoy" +
+      ".v1.Versioned\022\014\n\004skip\030\002 \001(\005\022\014\n\004take\030\003 \001(" +
+      "\005\"\271\005\n\004Post\022\n\n\002id\030\001 \001(\003\022\026\n\016author_user_id" +
+      "\030\002 \001(\003\022\r\n\005title\030\003 \001(\t\022\014\n\004body\030\004 \001(\t\022\026\n\016p" +
+      "hoto_file_ids\030\005 \003(\003\022\033\n\016cooperation_id\030\006 " +
+      "\001(\003H\000\210\001\001\022\024\n\007unit_id\030\007 \001(\003H\001\210\001\001\022\030\n\013proper" +
+      "ty_id\030\010 \001(\003H\002\210\001\001\022\023\n\013card_active\030\t \001(\010\022\016\n" +
+      "\006status\030\n \001(\t\022\017\n\007version\030\013 \001(\003\022\022\n\ncreate" +
+      "d_at\030\014 \001(\t\022\025\n\010province\030\r \001(\tH\003\210\001\001\022\021\n\004cit" +
+      "y\030\016 \001(\tH\004\210\001\001\022\025\n\010district\030\017 \001(\tH\005\210\001\001\022\030\n\013r" +
+      "ental_mode\030\020 \001(\tH\006\210\001\001\022\026\n\tcommunity\030\021 \001(\t" +
+      "H\007\210\001\001\022\026\n\tunit_name\030\022 \001(\tH\010\210\001\001\022\026\n\tunit_ar" +
+      "ea\030\023 \001(\tH\t\210\001\001\022\035\n\020monthly_rent_fen\030\024 \001(\003H" +
+      "\n\210\001\001\022\023\n\013post_viewed\030\025 \001(\010\022\027\n\017property_vi" +
+      "ewed\030\026 \001(\010\022\034\n\017author_username\030\027 \001(\tH\013\210\001\001" +
+      "B\021\n\017_cooperation_idB\n\n\010_unit_idB\016\n\014_prop" +
+      "erty_idB\013\n\t_provinceB\007\n\005_cityB\013\n\t_distri" +
+      "ctB\016\n\014_rental_modeB\014\n\n_communityB\014\n\n_uni" +
+      "t_nameB\014\n\n_unit_areaB\023\n\021_monthly_rent_fe" +
+      "nB\022\n\020_author_username\"5\n\005Cards\022\r\n\005total\030" +
+      "\001 \001(\005\022\035\n\005cards\030\002 \003(\0132\016.enjoy.v1.Post\"H\n\013" +
+      "PostVersion\022\n\n\002id\030\001 \001(\003\022\017\n\007version\030\002 \001(\003" +
+      "\022\034\n\004card\030\003 \001(\0132\016.enjoy.v1.Post\"4\n\014PostVe" +
+      "rsions\022$\n\005items\030\001 \003(\0132\025.enjoy.v1.PostVer" +
+      "sion\"d\n\016PortfolioQuery\022\023\n\006search\030\001 \001(\tH\000" +
+      "\210\001\001\022\017\n\002id\030\002 \001(\003H\001\210\001\001\022\014\n\004page\030\003 \001(\005\022\014\n\004si" +
+      "ze\030\004 \001(\005B\t\n\007_searchB\005\n\003_id\"u\n\006Sample\022\n\n\002" +
+      "id\030\001 \001(\003\022\r\n\005title\030\002 \001(\t\022\014\n\004body\030\003 \001(\t\022\033\n" +
+      "\016photo_ids_json\030\004 \001(\tH\000\210\001\001\022\022\n\ncreated_at" +
+      "\030\005 \001(\tB\021\n\017_photo_ids_json\";\n\tPortfolio\022\037" +
+      "\n\005items\030\001 \003(\0132\020.enjoy.v1.Sample\022\r\n\005total" +
+      "\030\002 \001(\003\"\261\001\n\006Source\022\020\n\010touch_id\030\001 \001(\003\022\017\n\007p" +
+      "ost_id\030\002 \001(\003\022\026\n\016cooperation_id\030\003 \001(\003\022\027\n\017" +
+      "creator_user_id\030\004 \001(\003\022\023\n\013arrival_fen\030\005 \001" +
+      "(\003\022\020\n\010deal_fen\030\006 \001(\003\022\025\n\rfee_per_mille\030\007 " +
+      "\001(\005\022\025\n\rrules_version\030\010 \001(\t\"O\n\013Attributio" +
+      "n\022\016\n\006tenant\030\001 \001(\003\022\014\n\004unit\030\002 \001(\003\022\"\n\010origi" +
+      "nal\030\003 \001(\0132\020.enjoy.v1.Source\";\n\010Decision\022" +
+      " \n\006source\030\001 \001(\0132\020.enjoy.v1.Source\022\r\n\005val" +
+      "id\030\002 \001(\010\"\236\001\n\013WalletQuery\022\013\n\003key\030\001 \001(\t\022\016\n" +
+      "\006action\030\002 \001(\t\022\r\n\005owner\030\003 \001(\003\022\017\n\007creator\030" +
+      "\004 \001(\003\022\023\n\013reservation\030\005 \001(\003\022\024\n\007purpose\030\006 " +
+      "\001(\tH\000\210\001\001\022\016\n\006amount\030\007 \001(\003\022\013\n\003fee\030\010 \001(\003B\n\n" +
+      "\010_purpose\"T\n\014FundsReceipt\022\013\n\003key\030\001 \001(\t\022\r" +
+      "\n\005state\030\002 \001(\t\022\030\n\013reservation\030\003 \001(\003H\000\210\001\001B" +
+      "\016\n\014_reservation\"\231\001\n\007Posting\022\n\n\002id\030\001 \001(\003\022" +
+      "\014\n\004user\030\002 \001(\003\022\014\n\004kind\030\003 \001(\t\022\025\n\rbusiness_" +
+      "type\030\004 \001(\t\022\024\n\014business_key\030\005 \001(\t\022\027\n\017avai" +
+      "lable_delta\030\006 \001(\003\022\024\n\014frozen_delta\030\007 \001(\003\022" +
+      "\n\n\002at\030\010 \001(\t\",\n\010Postings\022 \n\005items\030\001 \003(\0132\021" +
+      ".enjoy.v1.Posting\"\360\013\n\rBusinessQuery\022\022\n\nd" +
+      "elegation\030\001 \001(\t\022(\n\014admin_events\030\n \001(\0132\020." +
+      "enjoy.v1.CursorH\000\022,\n\013attribution\030\013 \001(\0132\025" +
+      ".enjoy.v1.AttributionH\000\022\'\n\rcomments_page" +
+      "\030\014 \001(\0132\016.enjoy.v1.PageH\000\022,\n\023comments_vis" +
+      "ibility\030\r \001(\0132\r.enjoy.v1.IdsH\000\022+\n\023cooper" +
+      "ation_parties\030\016 \001(\0132\014.enjoy.v1.IdH\000\022+\n\013f" +
+      "iles_check\030\017 \001(\0132\024.enjoy.v1.AttachmentH\000" +
+      "\022,\n\014follows_page\030\020 \001(\0132\024.enjoy.v1.Follow" +
+      "PageH\000\022\"\n\nhomes_host\030\021 \001(\0132\014.enjoy.v1.Id" +
+      "H\000\022$\n\nhomes_page\030\022 \001(\0132\016.enjoy.v1.PageH\000" +
+      "\022)\n\020homes_visibility\030\023 \001(\0132\r.enjoy.v1.Id" +
+      "sH\000\0222\n\016housing_permit\030\024 \001(\0132\030.enjoy.v1.H" +
+      "ousingRequestH\000\0220\n\021inventory_address\030\025 \001" +
+      "(\0132\023.enjoy.v1.OperationH\000\022(\n\017inventory_h" +
+      "omes\030\026 \001(\0132\r.enjoy.v1.IdsH\000\022(\n\016inventory" +
+      "_page\030\027 \001(\0132\016.enjoy.v1.PageH\000\022/\n\020invento" +
+      "ry_status\030\030 \001(\0132\023.enjoy.v1.OperationH\000\022-" +
+      "\n\023inventory_unit_page\030\031 \001(\0132\016.enjoy.v1.P" +
+      "ageH\000\022(\n\017inventory_units\030\032 \001(\0132\r.enjoy.v" +
+      "1.IdsH\000\022)\n\020moderation_posts\030\033 \001(\0132\r.enjo" +
+      "y.v1.IdsH\000\022#\n\010overview\030\034 \001(\0132\017.enjoy.v1." +
+      "EmptyH\000\022-\n\tportfolio\030\035 \001(\0132\030.enjoy.v1.Po" +
+      "rtfolioQueryH\000\022$\n\013posts_cards\030\036 \001(\0132\r.en" +
+      "joy.v1.IdsH\000\022*\n\017search_boundary\030\037 \001(\0132\017." +
+      "enjoy.v1.EmptyH\000\022\'\n\016search_current\030  \001(\013" +
+      "2\r.enjoy.v1.IdsH\000\022&\n\014search_posts\030! \001(\0132" +
+      "\016.enjoy.v1.PageH\000\022-\n\rsearch_window\030\" \001(\013" +
+      "2\024.enjoy.v1.PostWindowH\000\022#\n\013users_owner\030" +
+      "# \001(\0132\014.enjoy.v1.IdH\000\022%\n\014users_owners\030$ " +
+      "\001(\0132\r.enjoy.v1.IdsH\000\022$\n\nusers_page\030% \001(\013" +
+      "2\016.enjoy.v1.PageH\000\022)\n\017wallet_postings\030& " +
+      "\001(\0132\016.enjoy.v1.PageH\000\022.\n\rwallet_status\030\'" +
+      " \001(\0132\025.enjoy.v1.WalletQueryH\000\022+\n\022workspa" +
+      "ce_contacts\030( \001(\0132\r.enjoy.v1.IdsH\000\022+\n\021wo" +
+      "rkspace_options\030) \001(\0132\016.enjoy.v1.PageH\000\022" +
+      "\'\n\017workspace_owned\030* \001(\0132\014.enjoy.v1.IdH\000" +
+      "\022+\n\021workspace_revenue\030+ \001(\0132\016.enjoy.v1.P" +
+      "ageH\000B\007\n\005inputJ\004\010\002\020\n\"\202\r\n\rBusinessReply\022\016" +
+      "\n\006status\030\001 \001(\005\022\024\n\007message\030\002 \001(\tH\001\210\001\001\022,\n\014" +
+      "admin_events\030\n \001(\0132\024.enjoy.v1.AuditBatch" +
+      "H\000\022)\n\013attribution\030\013 \001(\0132\022.enjoy.v1.Decis" +
+      "ionH\000\022+\n\rcomments_page\030\014 \001(\0132\022.enjoy.v1." +
+      "CommentsH\000\0223\n\023comments_visibility\030\r \001(\0132" +
+      "\024.enjoy.v1.VisibilityH\000\0220\n\023cooperation_p" +
+      "arties\030\016 \001(\0132\021.enjoy.v1.PartiesH\000\022&\n\013fil" +
+      "es_check\030\017 \001(\0132\017.enjoy.v1.EmptyH\000\022)\n\014fol" +
+      "lows_page\030\020 \001(\0132\021.enjoy.v1.FollowsH\000\022\"\n\n" +
+      "homes_host\030\021 \001(\0132\014.enjoy.v1.IdH\000\022,\n\nhome" +
+      "s_page\030\022 \001(\0132\026.enjoy.v1.DisplayHomesH\000\0220" +
+      "\n\020homes_visibility\030\023 \001(\0132\024.enjoy.v1.Visi" +
+      "bilityH\000\022*\n\016housing_permit\030\024 \001(\0132\020.enjoy" +
+      ".v1.PermitH\000\022.\n\021inventory_address\030\025 \001(\0132" +
+      "\021.enjoy.v1.AddressH\000\022-\n\017inventory_homes\030" +
+      "\026 \001(\0132\022.enjoy.v1.ListingsH\000\022,\n\016inventory" +
+      "_page\030\027 \001(\0132\022.enjoy.v1.ListingsH\000\0224\n\020inv" +
+      "entory_status\030\030 \001(\0132\030.enjoy.v1.Inventory" +
+      "StateH\000\0226\n\023inventory_unit_page\030\031 \001(\0132\027.e" +
+      "njoy.v1.InventoryPageH\000\022-\n\017inventory_uni" +
+      "ts\030\032 \001(\0132\022.enjoy.v1.ListingsH\000\022/\n\020modera" +
+      "tion_posts\030\033 \001(\0132\023.enjoy.v1.InterestsH\000\022" +
+      "\'\n\010overview\030\034 \001(\0132\023.enjoy.v1.RowValuesH\000" +
+      "\022(\n\tportfolio\030\035 \001(\0132\023.enjoy.v1.Portfolio" +
+      "H\000\022-\n\013posts_cards\030\036 \001(\0132\026.enjoy.v1.Displ" +
+      "ayPostsH\000\0222\n\017search_boundary\030\037 \001(\0132\027.enj" +
+      "oy.v1.IndexBoundaryH\000\0220\n\016search_current\030" +
+      "  \001(\0132\026.enjoy.v1.PostVersionsH\000\022.\n\014searc" +
+      "h_posts\030! \001(\0132\026.enjoy.v1.PostVersionsH\000\022" +
+      "(\n\rsearch_window\030\" \001(\0132\017.enjoy.v1.CardsH" +
+      "\000\022.\n\013users_owner\030# \001(\0132\027.enjoy.v1.Verifi" +
+      "edOwnerH\000\022(\n\014users_owners\030$ \001(\0132\020.enjoy." +
+      "v1.OwnersH\000\022*\n\nusers_page\030% \001(\0132\024.enjoy." +
+      "v1.IdentitiesH\000\022-\n\017wallet_postings\030& \001(\013" +
+      "2\022.enjoy.v1.PostingsH\000\022/\n\rwallet_status\030" +
+      "\' \001(\0132\026.enjoy.v1.FundsReceiptH\000\0220\n\022works" +
+      "pace_contacts\030( \001(\0132\022.enjoy.v1.ContactsH" +
+      "\000\022.\n\021workspace_options\030) \001(\0132\021.enjoy.v1." +
+      "OptionsH\000\022)\n\017workspace_owned\030* \001(\0132\016.enj" +
+      "oy.v1.FlagH\000\022/\n\021workspace_revenue\030+ \001(\0132" +
+      "\022.enjoy.v1.RevenuesH\000B\010\n\006outputB\n\n\010_mess" +
+      "ageJ\004\010\003\020\n2B\n\013OwnerWallet\0223\n\nReadBudget\022\023" +
+      ".enjoy.v1.OwnerRead\032\020.enjoy.v1.Budget2B\n" +
+      "\rOwnerProperty\0221\n\tReadHomes\022\023.enjoy.v1.O" +
+      "wnerRead\032\017.enjoy.v1.Homes2E\n\016OwnerPromot" +
+      "ion\0223\n\nReadOffers\022\023.enjoy.v1.OwnerRead\032\020" +
+      ".enjoy.v1.Offers2\243\001\n\nAgentTools\0221\n\005Ready" +
+      "\022\023.enjoy.v1.Challenge\032\023.enjoy.v1.Readine" +
+      "ss\022/\n\004Read\022\022.enjoy.v1.ToolCall\032\023.enjoy.v" +
+      "1.ToolReply\0221\n\006Submit\022\022.enjoy.v1.ToolCal" +
+      "l\032\023.enjoy.v1.ToolReply2J\n\rBusinessReads\022" +
+      "9\n\005Query\022\027.enjoy.v1.BusinessQuery\032\027.enjo" +
+      "y.v1.BusinessReplyB\030\n\024com.enjoyrent.rpc." +
+      "v1P\001b\006proto3"
     };
     descriptor = com.google.protobuf.Descriptors.FileDescriptor
       .internalBuildGeneratedFileFrom(descriptorData,
@@ -1027,501 +1042,507 @@ public final class Enjoy extends com.google.protobuf.GeneratedFile {
     internal_static_enjoy_v1_Unit_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Unit_descriptor,
-        new java.lang.String[] { "PropertyId", "UnitId", "Revision", "Title", "UnitName", "City", "District", "Community", "RentalMode", "MonthlyRentFen", "Area", "Facing", "Bath", "Description", "PhotoFileId", });
-    internal_static_enjoy_v1_UnitIds_descriptor =
+        new java.lang.String[] { "PropertyId", "UnitId", "Revision", "Title", "UnitName", "City", "District", "Community", "RentalMode", "MonthlyRentFen", "Area", "Facing", "Bath", "Description", "PhotoFileId", "Attributes", });
+    internal_static_enjoy_v1_RentalAttributes_descriptor =
       getDescriptor().getMessageType(17);
+    internal_static_enjoy_v1_RentalAttributes_fieldAccessorTable = new
+      com.google.protobuf.GeneratedMessage.FieldAccessorTable(
+        internal_static_enjoy_v1_RentalAttributes_descriptor,
+        new java.lang.String[] { "Rooms", "Halls", "PetPolicy", "Desk", "Light", "Lift", "Metro", "Green", "Quiet", "Balcony", });
+    internal_static_enjoy_v1_UnitIds_descriptor =
+      getDescriptor().getMessageType(18);
     internal_static_enjoy_v1_UnitIds_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_UnitIds_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Check_descriptor =
-      getDescriptor().getMessageType(18);
+      getDescriptor().getMessageType(19);
     internal_static_enjoy_v1_Check_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Check_descriptor,
         new java.lang.String[] { "UnitId", "Availability", "Unit", "PublicPlaceId", });
     internal_static_enjoy_v1_Checks_descriptor =
-      getDescriptor().getMessageType(19);
+      getDescriptor().getMessageType(20);
     internal_static_enjoy_v1_Checks_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Checks_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Place_descriptor =
-      getDescriptor().getMessageType(20);
+      getDescriptor().getMessageType(21);
     internal_static_enjoy_v1_Place_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Place_descriptor,
         new java.lang.String[] { "Name", "District", });
     internal_static_enjoy_v1_Choice_descriptor =
-      getDescriptor().getMessageType(21);
+      getDescriptor().getMessageType(22);
     internal_static_enjoy_v1_Choice_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Choice_descriptor,
         new java.lang.String[] { "Id", "Name", "District", });
     internal_static_enjoy_v1_Places_descriptor =
-      getDescriptor().getMessageType(22);
+      getDescriptor().getMessageType(23);
     internal_static_enjoy_v1_Places_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Places_descriptor,
         new java.lang.String[] { "Status", "Choices", });
     internal_static_enjoy_v1_Origin_descriptor =
-      getDescriptor().getMessageType(23);
+      getDescriptor().getMessageType(24);
     internal_static_enjoy_v1_Origin_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Origin_descriptor,
         new java.lang.String[] { "UnitId", "Revision", "PublicPlaceId", });
     internal_static_enjoy_v1_Commute_descriptor =
-      getDescriptor().getMessageType(24);
+      getDescriptor().getMessageType(25);
     internal_static_enjoy_v1_Commute_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Commute_descriptor,
         new java.lang.String[] { "Destination", "Selected", "Day", "Departure", "Strategy", "Metro", "Origins", "LimitSeconds", "CheckAll", "MaxTransfers", "MaxWalkMeters", "MaxWalkSeconds", "MetroLine", });
     internal_static_enjoy_v1_Leg_descriptor =
-      getDescriptor().getMessageType(25);
+      getDescriptor().getMessageType(26);
     internal_static_enjoy_v1_Leg_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Leg_descriptor,
         new java.lang.String[] { "Mode", "Seconds", "Meters", "Line", "Direction", "Board", "Alight", "Stops", });
     internal_static_enjoy_v1_Route_descriptor =
-      getDescriptor().getMessageType(26);
+      getDescriptor().getMessageType(27);
     internal_static_enjoy_v1_Route_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Route_descriptor,
         new java.lang.String[] { "Seconds", "Meters", "Transfers", "Legs", });
     internal_static_enjoy_v1_Estimate_descriptor =
-      getDescriptor().getMessageType(27);
+      getDescriptor().getMessageType(28);
     internal_static_enjoy_v1_Estimate_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Estimate_descriptor,
         new java.lang.String[] { "UnitId", "Revision", "Status", "Route", });
     internal_static_enjoy_v1_Estimates_descriptor =
-      getDescriptor().getMessageType(28);
+      getDescriptor().getMessageType(29);
     internal_static_enjoy_v1_Estimates_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Estimates_descriptor,
         new java.lang.String[] { "CheckedAt", "Items", });
     internal_static_enjoy_v1_Selection_descriptor =
-      getDescriptor().getMessageType(29);
+      getDescriptor().getMessageType(30);
     internal_static_enjoy_v1_Selection_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Selection_descriptor,
         new java.lang.String[] { "PropertyId", "UnitId", "Revision", "MonthlyRentFen", "StartsAt", });
     internal_static_enjoy_v1_Window_descriptor =
-      getDescriptor().getMessageType(30);
+      getDescriptor().getMessageType(31);
     internal_static_enjoy_v1_Window_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Window_descriptor,
         new java.lang.String[] { "Earliest", "Latest", "FeeFen", "FeeNote", });
     internal_static_enjoy_v1_Confirm_descriptor =
-      getDescriptor().getMessageType(31);
+      getDescriptor().getMessageType(32);
     internal_static_enjoy_v1_Confirm_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Confirm_descriptor,
         new java.lang.String[] { "Selection", "RequestId", "FeeFen", "Confirmed", });
     internal_static_enjoy_v1_Lookup_descriptor =
-      getDescriptor().getMessageType(32);
+      getDescriptor().getMessageType(33);
     internal_static_enjoy_v1_Lookup_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Lookup_descriptor,
         new java.lang.String[] { "RequestId", });
     internal_static_enjoy_v1_Receipt_descriptor =
-      getDescriptor().getMessageType(33);
+      getDescriptor().getMessageType(34);
     internal_static_enjoy_v1_Receipt_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Receipt_descriptor,
         new java.lang.String[] { "Id", "RequestId", "PropertyId", "UnitId", "StartsAt", "Status", });
     internal_static_enjoy_v1_Empty_descriptor =
-      getDescriptor().getMessageType(34);
+      getDescriptor().getMessageType(35);
     internal_static_enjoy_v1_Empty_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Empty_descriptor,
         new java.lang.String[] { });
     internal_static_enjoy_v1_ServiceProof_descriptor =
-      getDescriptor().getMessageType(35);
+      getDescriptor().getMessageType(36);
     internal_static_enjoy_v1_ServiceProof_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_ServiceProof_descriptor,
         new java.lang.String[] { "Issuer", "Audience", "Nonce", "SentAtMs", "Mac", });
     internal_static_enjoy_v1_Challenge_descriptor =
-      getDescriptor().getMessageType(36);
+      getDescriptor().getMessageType(37);
     internal_static_enjoy_v1_Challenge_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Challenge_descriptor,
         new java.lang.String[] { "Nonce", });
     internal_static_enjoy_v1_Readiness_descriptor =
-      getDescriptor().getMessageType(37);
+      getDescriptor().getMessageType(38);
     internal_static_enjoy_v1_Readiness_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Readiness_descriptor,
         new java.lang.String[] { "Proof", });
     internal_static_enjoy_v1_ToolCall_descriptor =
-      getDescriptor().getMessageType(38);
+      getDescriptor().getMessageType(39);
     internal_static_enjoy_v1_ToolCall_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_ToolCall_descriptor,
         new java.lang.String[] { "Callback", "Trace", "Candidates", "Context", "Recall", "Check", "Resolve", "Estimate", "Window", "Preview", "Confirm", "Lookup", "Proof", "Input", });
     internal_static_enjoy_v1_ToolReply_descriptor =
-      getDescriptor().getMessageType(39);
+      getDescriptor().getMessageType(40);
     internal_static_enjoy_v1_ToolReply_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_ToolReply_descriptor,
         new java.lang.String[] { "Status", "Trace", "Message", "Candidates", "Context", "Recall", "Check", "Resolve", "Estimate", "Window", "Preview", "Confirm", "Lookup", "Proof", "Absent", "Output", });
     internal_static_enjoy_v1_Id_descriptor =
-      getDescriptor().getMessageType(40);
+      getDescriptor().getMessageType(41);
     internal_static_enjoy_v1_Id_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Id_descriptor,
         new java.lang.String[] { "Value", });
     internal_static_enjoy_v1_Ids_descriptor =
-      getDescriptor().getMessageType(41);
+      getDescriptor().getMessageType(42);
     internal_static_enjoy_v1_Ids_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Ids_descriptor,
         new java.lang.String[] { "Ids", });
     internal_static_enjoy_v1_Page_descriptor =
-      getDescriptor().getMessageType(42);
+      getDescriptor().getMessageType(43);
     internal_static_enjoy_v1_Page_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Page_descriptor,
         new java.lang.String[] { "After", "Limit", });
     internal_static_enjoy_v1_FollowPage_descriptor =
-      getDescriptor().getMessageType(43);
+      getDescriptor().getMessageType(44);
     internal_static_enjoy_v1_FollowPage_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_FollowPage_descriptor,
         new java.lang.String[] { "From", "To", "Limit", });
     internal_static_enjoy_v1_Attachment_descriptor =
-      getDescriptor().getMessageType(44);
+      getDescriptor().getMessageType(45);
     internal_static_enjoy_v1_Attachment_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Attachment_descriptor,
         new java.lang.String[] { "Ids", "Owner", "Purpose", });
     internal_static_enjoy_v1_Identity_descriptor =
-      getDescriptor().getMessageType(45);
+      getDescriptor().getMessageType(46);
     internal_static_enjoy_v1_Identity_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Identity_descriptor,
         new java.lang.String[] { "UserId", "Username", "DisplayName", "Bio", "AvatarFileId", "Enabled", "Roles", "JoinedAt", "Revision", });
     internal_static_enjoy_v1_Identities_descriptor =
-      getDescriptor().getMessageType(46);
+      getDescriptor().getMessageType(47);
     internal_static_enjoy_v1_Identities_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Identities_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_VerifiedOwner_descriptor =
-      getDescriptor().getMessageType(47);
+      getDescriptor().getMessageType(48);
     internal_static_enjoy_v1_VerifiedOwner_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_VerifiedOwner_descriptor,
         new java.lang.String[] { "UserId", "VerifiedId", });
     internal_static_enjoy_v1_Owners_descriptor =
-      getDescriptor().getMessageType(48);
+      getDescriptor().getMessageType(49);
     internal_static_enjoy_v1_Owners_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Owners_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_HousingRequest_descriptor =
-      getDescriptor().getMessageType(49);
+      getDescriptor().getMessageType(50);
     internal_static_enjoy_v1_HousingRequest_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_HousingRequest_descriptor,
         new java.lang.String[] { "Owner", "Proof", "Address", });
     internal_static_enjoy_v1_Permit_descriptor =
-      getDescriptor().getMessageType(50);
+      getDescriptor().getMessageType(51);
     internal_static_enjoy_v1_Permit_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Permit_descriptor,
         new java.lang.String[] { "ApplicationId", "VerifiedOwner", "Existing", });
     internal_static_enjoy_v1_Cursor_descriptor =
-      getDescriptor().getMessageType(51);
+      getDescriptor().getMessageType(52);
     internal_static_enjoy_v1_Cursor_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Cursor_descriptor,
         new java.lang.String[] { "Before", "Id", "Size", });
     internal_static_enjoy_v1_AuditEvent_descriptor =
-      getDescriptor().getMessageType(52);
+      getDescriptor().getMessageType(53);
     internal_static_enjoy_v1_AuditEvent_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_AuditEvent_descriptor,
         new java.lang.String[] { "Service", "Id", "ActorUserId", "ActorKind", "SubjectType", "SubjectId", "Action", "Detail", "CreatedAt", });
     internal_static_enjoy_v1_AuditBatch_descriptor =
-      getDescriptor().getMessageType(53);
+      getDescriptor().getMessageType(54);
     internal_static_enjoy_v1_AuditBatch_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_AuditBatch_descriptor,
         new java.lang.String[] { "Items", "Total", });
     internal_static_enjoy_v1_Option_descriptor =
-      getDescriptor().getMessageType(54);
+      getDescriptor().getMessageType(55);
     internal_static_enjoy_v1_Option_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Option_descriptor,
         new java.lang.String[] { "Id", "Name", "Title", "Address", "Photo", });
     internal_static_enjoy_v1_Options_descriptor =
-      getDescriptor().getMessageType(55);
+      getDescriptor().getMessageType(56);
     internal_static_enjoy_v1_Options_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Options_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Contact_descriptor =
-      getDescriptor().getMessageType(56);
+      getDescriptor().getMessageType(57);
     internal_static_enjoy_v1_Contact_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Contact_descriptor,
         new java.lang.String[] { "Tenant", "Message", "At", });
     internal_static_enjoy_v1_Contacts_descriptor =
-      getDescriptor().getMessageType(57);
+      getDescriptor().getMessageType(58);
     internal_static_enjoy_v1_Contacts_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Contacts_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Revenue_descriptor =
-      getDescriptor().getMessageType(58);
+      getDescriptor().getMessageType(59);
     internal_static_enjoy_v1_Revenue_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Revenue_descriptor,
         new java.lang.String[] { "Reward", "Creator", "Net", "Revision", });
     internal_static_enjoy_v1_Revenues_descriptor =
-      getDescriptor().getMessageType(59);
+      getDescriptor().getMessageType(60);
     internal_static_enjoy_v1_Revenues_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Revenues_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Listing_descriptor =
-      getDescriptor().getMessageType(60);
+      getDescriptor().getMessageType(61);
     internal_static_enjoy_v1_Listing_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Listing_descriptor,
         new java.lang.String[] { "Id", "Owner", "OwnerRef", "Version", "Revision", "Visible", "RentalMode", "Snapshot", "Units", "Occupied", "Updated", });
     internal_static_enjoy_v1_Listings_descriptor =
-      getDescriptor().getMessageType(61);
+      getDescriptor().getMessageType(62);
     internal_static_enjoy_v1_Listings_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Listings_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_InventoryPage_descriptor =
-      getDescriptor().getMessageType(62);
+      getDescriptor().getMessageType(63);
     internal_static_enjoy_v1_InventoryPage_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_InventoryPage_descriptor,
         new java.lang.String[] { "Ids", "Homes", });
     internal_static_enjoy_v1_Operation_descriptor =
-      getDescriptor().getMessageType(63);
+      getDescriptor().getMessageType(64);
     internal_static_enjoy_v1_Operation_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Operation_descriptor,
         new java.lang.String[] { "Operation", });
     internal_static_enjoy_v1_InventoryState_descriptor =
-      getDescriptor().getMessageType(64);
+      getDescriptor().getMessageType(65);
     internal_static_enjoy_v1_InventoryState_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_InventoryState_descriptor,
         new java.lang.String[] { "Operation", "Phase", "Unit", "Actor", "Purpose", "Version", });
     internal_static_enjoy_v1_Address_descriptor =
-      getDescriptor().getMessageType(65);
+      getDescriptor().getMessageType(66);
     internal_static_enjoy_v1_Address_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Address_descriptor,
         new java.lang.String[] { "Address", });
     internal_static_enjoy_v1_Flag_descriptor =
-      getDescriptor().getMessageType(66);
+      getDescriptor().getMessageType(67);
     internal_static_enjoy_v1_Flag_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Flag_descriptor,
         new java.lang.String[] { "Value", });
     internal_static_enjoy_v1_RowValues_descriptor =
-      getDescriptor().getMessageType(67);
+      getDescriptor().getMessageType(68);
     internal_static_enjoy_v1_RowValues_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_RowValues_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Visibility_descriptor =
-      getDescriptor().getMessageType(68);
+      getDescriptor().getMessageType(69);
     internal_static_enjoy_v1_Visibility_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Visibility_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_DisplayHome_descriptor =
-      getDescriptor().getMessageType(69);
+      getDescriptor().getMessageType(70);
     internal_static_enjoy_v1_DisplayHome_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_DisplayHome_descriptor,
         new java.lang.String[] { "Id", "Version", "Visible", "Title", "Photo", });
     internal_static_enjoy_v1_DisplayHomes_descriptor =
-      getDescriptor().getMessageType(70);
+      getDescriptor().getMessageType(71);
     internal_static_enjoy_v1_DisplayHomes_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_DisplayHomes_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_DisplayPost_descriptor =
-      getDescriptor().getMessageType(71);
+      getDescriptor().getMessageType(72);
     internal_static_enjoy_v1_DisplayPost_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_DisplayPost_descriptor,
         new java.lang.String[] { "Id", "Title", "Body", "Photo", "Author", "Name", });
     internal_static_enjoy_v1_DisplayPosts_descriptor =
-      getDescriptor().getMessageType(72);
+      getDescriptor().getMessageType(73);
     internal_static_enjoy_v1_DisplayPosts_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_DisplayPosts_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_DisplayComment_descriptor =
-      getDescriptor().getMessageType(73);
+      getDescriptor().getMessageType(74);
     internal_static_enjoy_v1_DisplayComment_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_DisplayComment_descriptor,
         new java.lang.String[] { "Id", "PropertyId", "Version", "ReplyTo", "Deleted", "Body", });
     internal_static_enjoy_v1_Comments_descriptor =
-      getDescriptor().getMessageType(74);
+      getDescriptor().getMessageType(75);
     internal_static_enjoy_v1_Comments_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Comments_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Follow_descriptor =
-      getDescriptor().getMessageType(75);
+      getDescriptor().getMessageType(76);
     internal_static_enjoy_v1_Follow_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Follow_descriptor,
         new java.lang.String[] { "From", "To", "Active", "Version", });
     internal_static_enjoy_v1_Follows_descriptor =
-      getDescriptor().getMessageType(76);
+      getDescriptor().getMessageType(77);
     internal_static_enjoy_v1_Follows_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Follows_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Interest_descriptor =
-      getDescriptor().getMessageType(77);
+      getDescriptor().getMessageType(78);
     internal_static_enjoy_v1_Interest_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Interest_descriptor,
         new java.lang.String[] { "Id", "Author", "Owner", "OwnerRef", });
     internal_static_enjoy_v1_Interests_descriptor =
-      getDescriptor().getMessageType(78);
+      getDescriptor().getMessageType(79);
     internal_static_enjoy_v1_Interests_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Interests_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_Parties_descriptor =
-      getDescriptor().getMessageType(79);
+      getDescriptor().getMessageType(80);
     internal_static_enjoy_v1_Parties_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Parties_descriptor,
         new java.lang.String[] { "Owner", "Creator", });
     internal_static_enjoy_v1_Revisions_descriptor =
-      getDescriptor().getMessageType(80);
+      getDescriptor().getMessageType(81);
     internal_static_enjoy_v1_Revisions_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Revisions_descriptor,
         new java.lang.String[] { "Count", "Digest", });
     internal_static_enjoy_v1_IndexBoundary_descriptor =
-      getDescriptor().getMessageType(81);
+      getDescriptor().getMessageType(82);
     internal_static_enjoy_v1_IndexBoundary_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_IndexBoundary_descriptor,
         new java.lang.String[] { "EventPosition", "Revisions", });
     internal_static_enjoy_v1_Versioned_descriptor =
-      getDescriptor().getMessageType(82);
+      getDescriptor().getMessageType(83);
     internal_static_enjoy_v1_Versioned_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Versioned_descriptor,
         new java.lang.String[] { "Id", "Version", });
     internal_static_enjoy_v1_PostWindow_descriptor =
-      getDescriptor().getMessageType(83);
+      getDescriptor().getMessageType(84);
     internal_static_enjoy_v1_PostWindow_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_PostWindow_descriptor,
         new java.lang.String[] { "Candidates", "Skip", "Take", });
     internal_static_enjoy_v1_Post_descriptor =
-      getDescriptor().getMessageType(84);
+      getDescriptor().getMessageType(85);
     internal_static_enjoy_v1_Post_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Post_descriptor,
         new java.lang.String[] { "Id", "AuthorUserId", "Title", "Body", "PhotoFileIds", "CooperationId", "UnitId", "PropertyId", "CardActive", "Status", "Version", "CreatedAt", "Province", "City", "District", "RentalMode", "Community", "UnitName", "UnitArea", "MonthlyRentFen", "PostViewed", "PropertyViewed", "AuthorUsername", });
     internal_static_enjoy_v1_Cards_descriptor =
-      getDescriptor().getMessageType(85);
+      getDescriptor().getMessageType(86);
     internal_static_enjoy_v1_Cards_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Cards_descriptor,
         new java.lang.String[] { "Total", "Cards", });
     internal_static_enjoy_v1_PostVersion_descriptor =
-      getDescriptor().getMessageType(86);
+      getDescriptor().getMessageType(87);
     internal_static_enjoy_v1_PostVersion_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_PostVersion_descriptor,
         new java.lang.String[] { "Id", "Version", "Card", });
     internal_static_enjoy_v1_PostVersions_descriptor =
-      getDescriptor().getMessageType(87);
+      getDescriptor().getMessageType(88);
     internal_static_enjoy_v1_PostVersions_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_PostVersions_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_PortfolioQuery_descriptor =
-      getDescriptor().getMessageType(88);
+      getDescriptor().getMessageType(89);
     internal_static_enjoy_v1_PortfolioQuery_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_PortfolioQuery_descriptor,
         new java.lang.String[] { "Search", "Id", "Page", "Size", });
     internal_static_enjoy_v1_Sample_descriptor =
-      getDescriptor().getMessageType(89);
+      getDescriptor().getMessageType(90);
     internal_static_enjoy_v1_Sample_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Sample_descriptor,
         new java.lang.String[] { "Id", "Title", "Body", "PhotoIdsJson", "CreatedAt", });
     internal_static_enjoy_v1_Portfolio_descriptor =
-      getDescriptor().getMessageType(90);
+      getDescriptor().getMessageType(91);
     internal_static_enjoy_v1_Portfolio_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Portfolio_descriptor,
         new java.lang.String[] { "Items", "Total", });
     internal_static_enjoy_v1_Source_descriptor =
-      getDescriptor().getMessageType(91);
+      getDescriptor().getMessageType(92);
     internal_static_enjoy_v1_Source_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Source_descriptor,
         new java.lang.String[] { "TouchId", "PostId", "CooperationId", "CreatorUserId", "ArrivalFen", "DealFen", "FeePerMille", "RulesVersion", });
     internal_static_enjoy_v1_Attribution_descriptor =
-      getDescriptor().getMessageType(92);
+      getDescriptor().getMessageType(93);
     internal_static_enjoy_v1_Attribution_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Attribution_descriptor,
         new java.lang.String[] { "Tenant", "Unit", "Original", });
     internal_static_enjoy_v1_Decision_descriptor =
-      getDescriptor().getMessageType(93);
+      getDescriptor().getMessageType(94);
     internal_static_enjoy_v1_Decision_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Decision_descriptor,
         new java.lang.String[] { "Source", "Valid", });
     internal_static_enjoy_v1_WalletQuery_descriptor =
-      getDescriptor().getMessageType(94);
+      getDescriptor().getMessageType(95);
     internal_static_enjoy_v1_WalletQuery_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_WalletQuery_descriptor,
         new java.lang.String[] { "Key", "Action", "Owner", "Creator", "Reservation", "Purpose", "Amount", "Fee", });
     internal_static_enjoy_v1_FundsReceipt_descriptor =
-      getDescriptor().getMessageType(95);
+      getDescriptor().getMessageType(96);
     internal_static_enjoy_v1_FundsReceipt_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_FundsReceipt_descriptor,
         new java.lang.String[] { "Key", "State", "Reservation", });
     internal_static_enjoy_v1_Posting_descriptor =
-      getDescriptor().getMessageType(96);
+      getDescriptor().getMessageType(97);
     internal_static_enjoy_v1_Posting_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Posting_descriptor,
         new java.lang.String[] { "Id", "User", "Kind", "BusinessType", "BusinessKey", "AvailableDelta", "FrozenDelta", "At", });
     internal_static_enjoy_v1_Postings_descriptor =
-      getDescriptor().getMessageType(97);
+      getDescriptor().getMessageType(98);
     internal_static_enjoy_v1_Postings_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_Postings_descriptor,
         new java.lang.String[] { "Items", });
     internal_static_enjoy_v1_BusinessQuery_descriptor =
-      getDescriptor().getMessageType(98);
+      getDescriptor().getMessageType(99);
     internal_static_enjoy_v1_BusinessQuery_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_BusinessQuery_descriptor,
         new java.lang.String[] { "Delegation", "AdminEvents", "Attribution", "CommentsPage", "CommentsVisibility", "CooperationParties", "FilesCheck", "FollowsPage", "HomesHost", "HomesPage", "HomesVisibility", "HousingPermit", "InventoryAddress", "InventoryHomes", "InventoryPage", "InventoryStatus", "InventoryUnitPage", "InventoryUnits", "ModerationPosts", "Overview", "Portfolio", "PostsCards", "SearchBoundary", "SearchCurrent", "SearchPosts", "SearchWindow", "UsersOwner", "UsersOwners", "UsersPage", "WalletPostings", "WalletStatus", "WorkspaceContacts", "WorkspaceOptions", "WorkspaceOwned", "WorkspaceRevenue", "Input", });
     internal_static_enjoy_v1_BusinessReply_descriptor =
-      getDescriptor().getMessageType(99);
+      getDescriptor().getMessageType(100);
     internal_static_enjoy_v1_BusinessReply_fieldAccessorTable = new
       com.google.protobuf.GeneratedMessage.FieldAccessorTable(
         internal_static_enjoy_v1_BusinessReply_descriptor,

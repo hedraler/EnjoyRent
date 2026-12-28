@@ -2,6 +2,7 @@ package com.enjoyrent.common.business;
 
 import com.enjoyrent.transport.Inventory.Listing;
 import java.math.BigDecimal;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.*;
 import tools.jackson.databind.ObjectMapper;
 
@@ -12,7 +13,8 @@ public final class PublicRental {
     public record Unit(long propertyId, long unitId, long revision, String title, String unitName,
                        String city, String district, String community, String rentalMode,
                        long monthlyRentFen, BigDecimal area, String facing, Boolean bath,
-                       String description, Long photoFileId) {}
+                       String description, Long photoFileId,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) RentalAttributes attributes) {}
 
     public static Map<Long,Unit> available(ObjectMapper json,Listing home,Collection<Long> ids){
         if(!home.visible())return Map.of();
@@ -32,7 +34,8 @@ public final class PublicRental {
                     input.path("city").asString(),input.path("district").asString(),input.path("community").asString(),
                     home.rentalMode(),item.path("monthlyRentFen").asLong(),item.path("area").decimalValue(),
                     details.path("orientation").asString(null),bath==null?null:"PRIVATE".equals(bath),description,
-                    photos.isEmpty()?null:photos.get(0).asLong());
+                    photos.isEmpty()?null:photos.get(0).asLong(),
+                    RentalAttributes.read(details.path("attributes")));
             if(result.put(id,unit)!=null)throw new IllegalStateException("公开快照单元重复");
         }
         return result;

@@ -216,3 +216,8 @@ body:has(.unit-shell):has(.feed-post-modal[open]) { overflow: hidden; }
 button.unit-star { margin-left:auto; min-height:44px; padding:4px 8px; gap:6px; background:transparent; color:var(--unit-ink); border-color:transparent; }
 button.unit-star:hover { background:var(--cream); }
 button.unit-star[aria-pressed="true"] path { fill:var(--theme-warning,#f1bc54); }
+
+.unit-declarations { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--unit-line); }
+.unit-declarations h3 { color: var(--unit-brand); font-size: 16px; }
+.unit-declarations p { margin-block: 6px; font-size: 17px; line-height: 1.7; overflow-wrap: anywhere; }
+.unit-declarations small { color: var(--unit-muted); font-size: 14px; line-height: 1.6; }

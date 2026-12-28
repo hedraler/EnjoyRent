@@ -8,7 +8,7 @@ import org.apache.dubbo.rpc.TriRpcStatus;
 import java.util.Set;
 import java.util.List;
 
-/** IDL export only. A Windows deployment on IPv6 loopback. Discovery remains owned by ServiceTargets. */
+/** IDL export only. One explicit local address family per deployment. Discovery remains owned by ServiceTargets. */
 public final class TripleServer implements AutoCloseable {
     private final DubboBootstrap bootstrap;
     private final ProtocolConfig protocol;
@@ -32,10 +32,13 @@ public final class TripleServer implements AutoCloseable {
         System.setProperty("dubbo.application.qos-enable","false");
         // ProtocolConfig.host validates DNS-style names. Pin the actual bind and
         // advertised IP explicitly, before initializing Dubbo.
+        String loopback=RpcLoopback.selected().bind();
         for(String name:List.of("TRI_DUBBO_IP_TO_BIND","TRI_DUBBO_IP_TO_REGISTRY")){
-            if(System.getenv(name)!=null && !"::1".equals(System.getenv(name)))
+            if(System.getenv(name)!=null && !loopback.equals(System.getenv(name)))
                 throw new IllegalArgumentException("Non-loopback RPC override");
-            System.setProperty(name,"::1");
+            if(System.getProperty(name)!=null && !loopback.equals(System.getProperty(name)))
+                throw new IllegalArgumentException("Conflicting RPC address");
+            System.setProperty(name,loopback);
         }
         var app=new ApplicationConfig("enjoy-"+directory.env()+"-"+directory.self()+"-"+http);
         app.setQosEnable(false);

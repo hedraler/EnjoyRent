@@ -14,7 +14,7 @@ export default defineConfig({
   // Shared source is compiled by the host. A second Vue runtime would break injected state.
   resolve: { dedupe: ['vue', 'lucide-vue-next'] },
   server: {
-    fs: { allow: ['.', shared] },
+    fs: { allow: ['.', shared, fileURLToPath(new URL('../frontend-shared/', import.meta.url))] },
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,

@@ -10,6 +10,8 @@ import org.springframework.stereotype.Service;
 import tools.jackson.databind.ObjectMapper;
 
 import java.math.BigDecimal;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.enjoyrent.common.business.RentalAttributes;
 import java.util.*;
 import java.util.concurrent.*;
 import org.springframework.http.HttpStatus;
@@ -33,7 +35,8 @@ public class AssistantCatalog {
     public record Unit(long propertyId, long unitId, long revision, String title, String unitName,
                        String city, String district, String community, String rentalMode,
                        long monthlyRentFen, BigDecimal area, String facing, Boolean bath,
-                       String description, Long photoFileId) {}
+                       String description, Long photoFileId,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) RentalAttributes attributes) {}
 
     /** 键集分页，即使一页内都是已撤销单元，也继续扫描后续编号。 */
     public record Inventory(List<Unit> items, Long next) {}
@@ -135,7 +138,7 @@ public class AssistantCatalog {
             for(var row:PublicRental.available(json,home,ids).values()){
                 var unit=new Unit(row.propertyId(),row.unitId(),row.revision(),row.title(),row.unitName(),
                         row.city(),row.district(),row.community(),row.rentalMode(),row.monthlyRentFen(),
-                        row.area(),row.facing(),row.bath(),row.description(),row.photoFileId());
+                        row.area(),row.facing(),row.bath(),row.description(),row.photoFileId(),row.attributes());
                 String place=json.readTree(home.snapshot()).path("input").path("publicPlaceId").asString("");
                 String expected="hz-"+home.id()+"-v"+home.version();
                 found.put(row.unitId(),new Check(row.unitId(),"AVAILABLE",unit,

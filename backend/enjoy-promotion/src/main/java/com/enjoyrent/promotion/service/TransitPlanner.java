@@ -9,7 +9,6 @@ import static com.enjoyrent.promotion.service.TransitHttp.Operation.*;
 
 /** Coordinates exist only during one request. Both time and details come from one complete itinerary. */
 final class TransitPlanner {
-    private static final Pattern DIRECTION=Pattern.compile("^(.+?)[(（][^()（）]*--([^()（）]+)[)）]$");
     private static final Pattern POINT=Pattern.compile("1(?:19|20|21)\\.\\d{1,8},(?:29|30|31)\\.\\d{1,8}");
     private final TransitHttp http;
     TransitPlanner(TransitHttp http){this.http=http;}
@@ -70,12 +69,39 @@ final class TransitPlanner {
         for (var leg : route.legs()) {
             if (!"metro".equals(leg.mode())) continue;
             if (input.metroLine() == null) return true;
-            if (leg.line() != null && leg.line().matches(
-                    "(?:(?:杭州)?(?:地铁|轨道交通))?" + input.metroLine() + "号线(?:[（(].*[）)])?")) {
-                return true;
-            }
+            if (leg.line() != null && identifier(input.metroLine()).contains(leg.line())) return true;
         }
         return false;
+    }
+
+    // Equality with complete, typed line identifiers. Neither arbitrary station
+    // names nor user text are inputs. A branch is a different service.
+    private static Set<String> identifier(int number) {
+        String id = number + "号线";
+        return Set.of(id, "地铁" + id, "轨道交通" + id, "杭州地铁" + id, "杭州轨道交通" + id);
+    }
+
+    private record Display(String service, String terminus) {}
+
+    // The v5 itinerary adapter separates the display-only pair of terminals.
+    // A partial or ambiguous suffix is never stripped to make the service match.
+    private static Display display(String name) {
+        var original = new Display(name, null);
+        int end = name.length() - 1;
+        char open = switch (name.charAt(end)) {
+            case ')' -> '(';
+            case '）' -> '（';
+            default -> 0;
+        };
+        if (open == 0) return original;
+        int start = name.lastIndexOf(open);
+        if (start <= 0) return original;
+        String pair = name.substring(start + 1, end);
+        int sep = pair.indexOf("--");
+        if (sep < 1 || sep != pair.lastIndexOf("--") || sep + 2 >= pair.length()
+                || pair.substring(0, sep).isBlank() || pair.substring(sep + 2).isBlank()
+                || pair.chars().anyMatch(c -> "()（）".indexOf(c) >= 0)) return original;
+        return new Display(name.substring(0, start), pair.substring(sep + 2));
     }
 
     // The provider accepts at most six fractional digits in the route request.
@@ -146,13 +172,18 @@ final class TransitPlanner {
                 String label=clean(bus.path("name")),board=clean(bus.path("departure_stop").path("name")),
                         alight=clean(bus.path("arrival_stop").path("name"));
                 if(label==null || board==null || alight==null)return null;
-                String mode=bus.path("type").asString("").contains("地铁")?"metro":"bus";
-                String direction=clean(bus.path("direction"));
-                var match=DIRECTION.matcher(label);
-                if(match.matches()){
-                    label=match.group(1);
-                    if(direction==null)direction=match.group(2);
-                }
+                // The provider's categorical field is independent of its passenger-facing name.
+                String mode = switch (bus.path("type").asString("")) {
+                    case "地铁线路", "地铁", "市内地铁" -> "metro";
+                    case "公交线路", "公交", "普通公交", "市区线路", "市郊线路", "夜班线路",
+                         "社区线路", "旅游专线", "快速公交", "机场巴士", "空调公交" -> "bus";
+                    default -> null;
+                };
+                if (mode == null) return null;
+                var display = display(label);
+                label = display.service();
+                String direction = clean(bus.path("direction"));
+                if (direction == null) direction = display.terminus();
                 var via=number(bus.path("via_num"));
                 legs.add(new Leg(mode,seconds(bus),number(bus.path("distance")),label,direction,board,alight,
                         via==null?null:via+1));
@@ -165,10 +196,14 @@ final class TransitPlanner {
     private static Integer seconds(JsonNode node){return number(node.path("cost").path("duration"));}
     private static Integer number(JsonNode field){
         String value=field.asString("");
-        return value.matches("\\d{1,6}")?Integer.valueOf(value):null;
+        if (value.isEmpty() || value.length() > 6
+                || !value.chars().allMatch(c -> c >= '0' && c <= '9')) return null;
+        return Integer.valueOf(value);
     }
     private static String clean(JsonNode field){
         String value=field.asString("").strip();
-        return value.isEmpty() || value.length()>90 || value.matches("(?s).*[<>\\p{Cntrl}].*") ? null : value;
+        if (value.isEmpty() || value.length() > 90 || value.chars().anyMatch(
+                c -> c == '<' || c == '>' || Character.isISOControl(c))) return null;
+        return value;
     }
 }

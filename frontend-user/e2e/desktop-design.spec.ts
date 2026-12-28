@@ -927,3 +927,85 @@ test('房源详情优先读取出租状态和房东名片，状态返回后查�
     history.release()
   }
 })
+
+for (const width of [1440, 390, 320]) {
+  test(`出租单元补充资料按房间保存，保留未知、否和零值 ${width}`, async ({ page }, testInfo) => {
+    const calls = await fixture(page)
+    await page.setViewportSize({ width, height: width < 400 ? 844 : 1040 })
+    await page.goto('/owner/properties/7/edit')
+    expect(await page.evaluate(() => window.innerWidth)).toBe(width)
+    const section = page.locator('.unit-attributes').first()
+    await expect.poll(() => section.evaluate(el => el.getBoundingClientRect().width)).toBeLessThan(width)
+    const summary = section.locator('summary')
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await expect(section.getByLabel('卧室数')).toBeVisible()
+    await page.keyboard.press('Tab')
+    await expect(section.getByLabel('卧室数')).toBeFocused()
+    await section.getByLabel('卧室数').selectOption({ label: '2 室' })
+    await section.getByLabel('客厅数').selectOption({ label: '0 厅' })
+    await section.getByLabel('养宠政策').selectOption('NO_CATS')
+    await section.getByLabel('书桌').selectOption({ label: '无书桌' })
+    await section.getByLabel('阳台').selectOption({ label: '有阳台' })
+    await expect(section.getByLabel('电梯').locator('option:checked')).toHaveText('待补充')
+    await expect(page.locator('.unit-attributes').last().getByLabel('阳台')).not.toBeVisible()
+    await expect.poll(() => section.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1)
+    await summary.focus()
+    await summary.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
+    const all = section.getByRole('combobox')
+    await expect(all).toHaveCount(10)
+    for (let i = 0; i < 10; i++) {
+      await page.keyboard.press('Tab')
+      const field = all.nth(i)
+      await expect(field).toBeFocused()
+      await expect.poll(() => field.evaluate(el => {
+        const box = el.getBoundingClientRect()
+        return document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el
+      })).toBe(true)
+    }
+    await summary.focus()
+    await summary.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }))
+    await page.screenshot({ path: testInfo.outputPath('declarations-' + width + '.png') })
+    await page.getByRole('checkbox', { name: '确认沿用原地区' }).check()
+    await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+    await expect(page).toHaveURL('/owner/properties')
+    const saved = calls.find(call => call.method === 'PUT' && call.path === '/api/owner/properties/7')!
+    const units = (saved.body as { content: { units: { details: Record<string, unknown> }[] } }).content.units
+    expect(units[0]!.details.attributes).toEqual({ rooms: 2, halls: 0, petPolicy: 'NO_CATS', desk: false, balcony: true })
+    expect(units[1]!.details).not.toHaveProperty('attributes')
+  })
+}
+
+test('已审核资料只属于选中的房间，未填资料的旧房间不显示声明', async ({ page }) => {
+  await fixture(page)
+  const a = property.units[0]!
+  const unit = { ...a, details: { ...a.details, attributes: { rooms: 1, halls: 0, desk: false, petPolicy: 'NO_CATS' } } }
+  await page.route('**/api/properties/7/units/101', route => route.fulfill({
+    json: { code: 0, data: { ...property, propertyId: 7, unit, otherRooms: [] } },
+  }))
+  await page.goto('/homes/7?unitId=101')
+  await expect(page.locator('.unit-declarations p')).toHaveText('1室0厅 · 不允许养猫 · 无书桌')
+  await page.goto('/homes/7?unitId=102')
+  await expect(page.locator('.unit-facilities')).toBeVisible()
+  await expect(page.locator('.unit-declarations')).toHaveCount(0)
+})
+
+test('再次编辑保留所见资料，清除最后一项时省略空字段', async ({page}) => {
+  const calls = await fixture(page)
+  const units = owned.units.map((u, i) => ({ ...u, details: { ...u.details, attributes: i ? { quiet: false } : { halls: 0 } } }))
+  await page.route('**/api/owner/properties/7', route => route.request().method() === 'PUT' ? route.fallback()
+    : route.fulfill({ json: { code: 0, data: { ...owned, units } } }))
+  await page.goto('/owner/properties/7/edit')
+  const section = page.locator('.unit-attributes').first()
+  await section.locator('summary').click()
+  await expect(section.getByLabel('客厅数').locator('option:checked')).toHaveText('0 厅')
+  await section.getByLabel('客厅数').selectOption({label: '待补充'})
+  await page.getByRole('checkbox', { name: '确认沿用原地区' }).check()
+  await page.getByRole('button', { name: '保存草稿', exact: true }).click()
+  await expect(page).toHaveURL('/owner/properties')
+  const saved = calls.find(call => call.method === 'PUT' && call.path === '/api/owner/properties/7')!
+  const sent = (saved.body as { content: { units: { details: Record<string, unknown> }[] } }).content.units
+  expect(sent[0]!.details).not.toHaveProperty('attributes')
+  expect(sent[1]!.details.attributes).toEqual({quiet: false})
+})

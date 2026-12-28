@@ -506,3 +506,17 @@ for (const width of [1440, 390]) {
     expect(requests.every((url) => !url.searchParams.has('q') && !url.searchParams.has('keyword'))).toBe(true)
   })
 }
+
+test('房源审核按出租单元显示声明，只展示已填写的内容', async ({page}) => {
+  await fixture(page)
+  const units = owned.units.map((u, index) => index ? u :
+    { ...u, details: { attributes: { halls: 0, rooms: 1, quiet: false, balcony: true, petPolicy: 'NO_CATS' } } })
+  const item = { ...owned, units, status: 'PENDING', published: false }
+  await page.route('**/api/admin/properties?**', route => route.fulfill({
+    json: { code: 0, data: { items: [item], page: 1, size: 10, total: 1 } },
+  }))
+  await page.goto('/admin')
+  await page.getByRole('button', { name: '房源资料', exact: true }).click()
+  await expect(page.locator('.review-attributes')).toHaveCount(1)
+  await expect(page.locator('.review-attributes')).toHaveText('1室0厅 · 不允许养猫 · 有阳台 · 环境不安静')
+})

@@ -52,7 +52,7 @@ def _validate(env, config):
     if ("wallet" in pg) != ("trade" in pg):
         raise RuntimeError("Switch wallet and trade together")
     if type(config["discovery"]) is not bool or not isinstance(destinations, list) or any(
-        name not in lab.SERVICES for name in destinations
+        name not in (*lab.SERVICES, "agent") for name in destinations
     ) or len(set(destinations)) != len(destinations) or (destinations and not config["discovery"]):
         raise RuntimeError("Invalid service discovery targets")
     if config["vectors"] not in MODES or config["plan"] not in {"off", "exact", "half", "float32"}:

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { post, put, request } from '../api'
 import type { HousingApplication, Page, Property, PropertyContent, Unit } from '../types'
 import { facilityLabels, sharedFacilities } from '../unit-details'
+import { compactAttributes, editableAttributes, features, petOptions } from '../../../frontend-shared/rental-attributes'
 import FileUploader from '../components/FileUploader.vue'
 import MaterialPreview from '../components/MaterialPreview.vue'
 import RegionPicker from '../components/RegionPicker.vue'
@@ -21,7 +22,8 @@ const useOriginalRegion = ref(false)
 function editableUnit(unit: Unit) {
   const { code, name, area, monthlyRentFen, details } = unit
   return { code, name, area, monthlyRentFen, details: {
-    ...details, photoFileIds: [...(details?.photoFileIds ?? [])], wifi: details?.wifi ?? null,
+    ...details, attributes: editableAttributes(details?.attributes),
+    photoFileIds: [...(details?.photoFileIds ?? [])], wifi: details?.wifi ?? null,
     toilet: details?.toilet ?? null, shower: details?.shower ?? null, washer: details?.washer ?? null,
   } }
 }
@@ -148,6 +150,10 @@ async function save() {
     if (!confirmedRegion && !matchRegion(region.value).district) throw new Error('请选择完整的省、市和区县')
     const payload = {
       ...content,
+      units: content.units.map(unit => ({
+        ...unit,
+        details: { ...unit.details, attributes: compactAttributes(unit.details.attributes) },
+      })),
       ...(confirmedRegion ?? region.value),
     }
     if (editing.value)
@@ -287,6 +293,37 @@ async function save() {
                 <option :value="null">待补充</option><option :value="true">已接入</option><option :value="false">未接入</option>
               </select></label>
             </div>
+            <details class="unit-attributes">
+              <summary>户型、养宠与配套<span>选填</span></summary>
+              <p class="hint">只填写这{{ content.rentalMode === 'ROOM' ? '间房' : '套房' }}的情况。审核通过后，租客可以按这些条件找房。拿不准的项目请保留“待补充”。</p>
+              <div class="attribute-grid">
+                <label>卧室数
+                  <select v-model="unit.details.attributes.rooms">
+                    <option :value="null">待补充</option>
+                    <option v-for="n in 9" :key="n" :value="n">{{ n }} 室</option>
+                  </select>
+                </label>
+                <label>客厅数
+                  <select v-model="unit.details.attributes.halls">
+                    <option :value="null">待补充</option>
+                    <option v-for="n in 5" :key="n" :value="n - 1">{{ n - 1 }} 厅</option>
+                  </select>
+                </label>
+                <label>养宠政策
+                  <select v-model="unit.details.attributes.petPolicy">
+                    <option :value="null">待补充</option>
+                    <option v-for="(label, code) in petOptions" :key="code" :value="code">{{ label }}</option>
+                  </select>
+                </label>
+                <label v-for="item in features" :key="item.key">{{ item.name }}
+                  <select v-model="unit.details.attributes[item.key]">
+                    <option :value="null">待补充</option>
+                    <option :value="true">{{ item.yes }}</option>
+                    <option :value="false">{{ item.no }}</option>
+                  </select>
+                </label>
+              </div>
+            </details>
             <label>单元介绍<textarea v-model.trim="unit.details.description" rows="3" maxlength="2000" /></label>
             <FileUploader v-model="unit.details.photoFileIds" purpose="PUBLIC_IMAGE" label="上传本单元照片（公开）"
               :max="10" @busy="roomUpload(unit.code, $event)" />
@@ -370,6 +407,43 @@ async function save() {
 </template>
 
 <style scoped>
+.unit-attributes {
+  margin-block: 14px;
+  border-block: 1px solid var(--line, #d9e4de);
+}
+.unit-attributes summary {
+  padding: 13px 2px;
+  color: var(--green, #186952);
+  font-weight: 650;
+  cursor: pointer;
+}
+.unit-attributes summary:focus-visible {
+  outline: 2px solid var(--green, #186952);
+  outline-offset: 3px;
+}
+.unit-attributes summary span {
+  margin-left: 10px;
+  color: var(--theme-muted, #50645b);
+  font-weight: 400;
+  font-size: 0.85em;
+}
+.unit-attributes .hint { margin: 0 0 14px; line-height: 1.6; }
+.attribute-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 12px 16px;
+  margin-bottom: 16px;
+}
+.attribute-grid :is(label, select) { min-width: 0; width: 100%; }
+.unit-attributes :is(summary, select) { scroll-margin-block: 92px 150px; }
+@media (max-width: 700px) {
+  .attribute-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  .attribute-grid select { padding-inline: 8px 4px; font-size: 14px; }
+  .attribute-grid label:nth-child(3) { grid-column: 1 / -1; }
+}
 .legacy-region {
   display: grid;
   gap: 8px;

@@ -12,6 +12,7 @@ import {
   type Page,
   type Property,
 } from '../types'
+import { attributeLabels } from '../../../frontend-shared/rental-attributes'
 import MaterialPreview from '../components/MaterialPreview.vue'
 import PaginationBar from '../components/PaginationBar.vue'
 import RevisionHistory from '../components/RevisionHistory.vue'
@@ -651,6 +652,9 @@ onMounted(() => load())
                 <td>
                   {{ unit.name }}
                   <p class="hint">{{ unit.code }}</p>
+                  <p v-if="unit.details?.attributes" class="hint review-attributes">
+                    {{ attributeLabels(unit.details.attributes).join(' · ') }}
+                  </p>
                 </td>
                 <td>{{ unit.area }} ㎡</td>
                 <td>¥{{ money(unit.monthlyRentFen) }} / 月</td>

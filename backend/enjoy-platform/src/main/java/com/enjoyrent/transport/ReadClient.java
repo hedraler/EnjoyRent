@@ -133,13 +133,51 @@ public final class ReadClient implements AutoCloseable {
         return ((BusinessReads)proxy).queryAsync(b.build());
     }
 
-    <T> T read(String service, URI url,Object request,Class<T> result,Trust.Identity actor,String trace,long deadline)
-            throws InterruptedException {
+    private Target target(String service,URI url) {
         String path=url.getPath();
         if(!"127.0.0.1".equals(url.getHost()) || !"http".equals(url.getScheme()) || !handles(service,path))
             throw new SecurityException("Unsafe internal target");
+        return new Target(api(path),TripleServer.port(directory.env(),url.getPort()));
+    }
+
+    /** One configured, permitted route per logical pool and interface. Never a business request. */
+    List<String> preparationPaths(String service) {
+        record Link(String pool,Class<?> api) {}
+        var links=new LinkedHashMap<Link,String>();
+        for(String path:new TreeSet<>(allowed)){
+            if(handles(service,path)){
+                String pool=com.enjoyrent.discovery.ServiceTargets.pool(service,path);
+                links.putIfAbsent(new Link(pool,api(path)),path);
+            }
+        }
+        return List.copyOf(links.values());
+    }
+
+    /** Prepare the reference only. No delegation, actor, query, circuit state or call permit.
+     * A concurrent real read may win. Never hold a map lock while preparing the idle reference. */
+    void prepare(String service,URI url) {
+        Target selected=target(service,url);
+        prepare(refs,closing,selected,this::build);
+    }
+
+    static void prepare(ConcurrentMap<Target,Channel> refs,AtomicBoolean closing,Target selected,
+                        java.util.function.Function<Target,ReferenceConfig<?>> factory) {
+        if(closing.get() || refs.containsKey(selected))return;
+        Channel idle=new Channel(factory.apply(selected));
+        if(closing.get() || refs.putIfAbsent(selected,idle)!=null){
+            idle.retire(true);
+            return;
+        }
+        if(closing.get()){
+            refs.computeIfPresent(selected,(k,v)->v==idle?v.retire(true):v);
+        }
+    }
+
+    <T> T read(String service, URI url,Object request,Class<T> result,Trust.Identity actor,String trace,long deadline)
+            throws InterruptedException {
+        String path=url.getPath();
+        var target=target(service,url);
         var route=ReadRoutes.ALL.get(path);
-        var target=new Target(api(path),TripleServer.port(directory.env(),url.getPort()));
         Limit limit=limits.computeIfAbsent(service,k->new Limit());
         if(limit.openUntil!=0 && System.nanoTime()<limit.openUntil)throw unavailable("熔断");
         if(!limit.slots.tryAcquire())throw unavailable("读取繁忙");

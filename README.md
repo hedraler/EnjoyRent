@@ -72,3 +72,16 @@ mvn.cmd -B -ntp -f .\backend\pom.xml package
 - **服务通信** · [Dubbo Triple 与 Protobuf](backend/enjoy-rpc/src/main/proto/enjoy.proto) 支持 Java 服务间查询和 Python gRPC 工具调用。
 - **房东工作台** · 开启[并发查询](backend/enjoy-trade/src/main/java/com/enjoyrent/owner/workspace/WorkspaceReads.java)后，房源、推广和钱包分别使用有界线程池，共享请求截止时间。
 - **预约通知** · [事务发件箱](backend/enjoy-trade/src/main/java/com/enjoyrent/booking/mq/BookingOutbox.java) 记录看房申请获批后的通知和付款超时任务，由 RocketMQ 异步投递。
+
+## dev-hk 的 Agent 调用链
+
+在启用了 Nacos 动态发现的环境中，前端始终访问网关的 `/api/agent/v1/**`。[ServiceTargets](backend/enjoy-discovery/src/main/java/com/enjoyrent/discovery/ServiceTargets.java) 将请求路由到 `lb://enjoy-agent`，只接受当前环境中声明 `ms-role=multi-agent`、`ms-api=agent-v1` 的完整应用实例。Agent 在回环地址上动态分配端口，重启或增减副本后无需修改前端地址。
+
+一次找房会经过两个方向的校验。
+
+1. 网关把会话请求转发给 Agent，通过 SSE 返回进度、审核后的正文与正式房源卡片。
+2. 获准的工具调用通过 Triple 回到 [ToolGateway](backend/enjoy-gateway/src/main/java/com/enjoyrent/edge/ToolGateway.java)。网关逐次检查调用证明、委托和路由，读取索引上下文、召回候选并核验房源。服务端成功响应与客户端收到签名结果需要分别核对。
+
+网关在发布就绪状态前用 [ToolCodec](backend/enjoy-gateway/src/main/java/com/enjoyrent/edge/ToolCodec.java) 在内存中验证编解码，并初始化 HTTP 客户端。用户服务的 [ReadPreparation](backend/enjoy-platform/src/main/java/com/enjoyrent/transport/ReadPreparation.java) 在服务发现后创建六路管理员读取引用。这些准备动作不带用户身份，也不查询业务数据。实际读取仍受权限和截止时间约束。
+
+排查时先核对 Nacos 中的应用实例与元数据，再检查网关的 `rpc_tool_codec_ready` 和用户服务的 `rpc_preconnect_complete` 事件。用同一请求号关联浏览器、网关与工具回执。可参阅 [发现测试](backend/enjoy-discovery/src/test/java/com/enjoyrent/discovery/ServiceTargetsTest.java)、[协议测试](backend/enjoy-gateway/src/test/java/com/enjoyrent/edge/ToolCodecTest.java) 与 [管理员读取测试](backend/enjoy-user/src/test/java/com/enjoyrent/admin/AuditDiscoveryTest.java)。

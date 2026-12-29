@@ -16,7 +16,7 @@ public class AuditController {
     private final AuditReader reader;
     private final InternalClient rpc;
     private final AdminReads reads;
-    private static final List<String> REMOTE = List.of("property", "promotion", "trade", "wallet", "message", "search");
+    static final List<String> REMOTE = List.of("property", "promotion", "trade", "wallet", "message", "search");
     private static final Comparator<Event> ORDER=Comparator.comparing(Event::createdAt)
             .thenComparingLong(Event::id).thenComparing(Event::service).reversed();
 

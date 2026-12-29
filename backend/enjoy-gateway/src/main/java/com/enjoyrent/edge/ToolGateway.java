@@ -4,7 +4,6 @@ import com.enjoyrent.rpc.*;
 import com.enjoyrent.rpc.v1.*;
 import com.enjoyrent.transport.ServiceDirectory;
 import com.enjoyrent.transport.Trust;
-import com.google.protobuf.Message;
 import io.netty.channel.ChannelOption;
 import org.apache.dubbo.rpc.RpcContext;
 import org.apache.dubbo.rpc.TriRpcStatus;
@@ -42,7 +41,8 @@ public final class ToolGateway extends DubboAgentToolsTriple.AgentToolsImplBase 
     private final Trust trust;
     private final TripleServer server;
     private final WebClient client;
-    private final Wire wire;
+    private final ToolCodec codec;
+    private final HttpClient local;
     private final ObjectMapper mapper;
     private final AtomicBoolean accepting=new AtomicBoolean();
     private final int port;
@@ -53,11 +53,11 @@ public final class ToolGateway extends DubboAgentToolsTriple.AgentToolsImplBase 
             throw new IllegalArgumentException("Gateway only");
         this.port=port;
         this.mapper=mapper;
-        this.wire=new Wire(mapper);
+        this.codec=new ToolCodec(mapper);
         this.trust=trust;
         proofs=new ToolProof(directory.env(),key,TripleServer.port(directory.env(),port));
         server=new TripleServer(directory,port);
-        var local=HttpClient.create(pool).option(ChannelOption.CONNECT_TIMEOUT_MILLIS,500)
+        local=HttpClient.create(pool).option(ChannelOption.CONNECT_TIMEOUT_MILLIS,500)
                 .followRedirect(false).disableRetry(true).responseTimeout(Duration.ofSeconds(5));
         client=WebClient.builder().baseUrl("http://127.0.0.1:"+port)
                 .codecs(c->c.defaultCodecs().maxInMemorySize(4*1024*1024))
@@ -65,6 +65,10 @@ public final class ToolGateway extends DubboAgentToolsTriple.AgentToolsImplBase 
     }
     @EventListener(ApplicationReadyEvent.class)
     public void start(){
+        // Load codecs and Netty's local resources before advertising Ready. No tenant or I/O.
+        codec.checkSearch();
+        local.warmup().block(Duration.ofSeconds(10));
+        log.info("rpc_tool_codec_ready operations=CONTEXT,RECALL,CHECK");
         server.expose(AgentTools.class,this);
         server.start();
         accepting.set(true);
@@ -119,8 +123,7 @@ public final class ToolGateway extends DubboAgentToolsTriple.AgentToolsImplBase 
             var call=client.method(get?HttpMethod.GET:HttpMethod.POST).uri(path)
                     .header("X-Er-Agent-Callback",input.getCallback());
             if(!get){
-                Message body=(Message)input.getField(ToolCall.getDescriptor().findFieldByNumber(tag));
-                call.contentType(MediaType.APPLICATION_JSON).bodyValue(mapper.writeValueAsBytes(wire.value(body)));
+                call.contentType(MediaType.APPLICATION_JSON).bodyValue(codec.body(input));
             }
             var future=call.exchangeToMono(r->r.toEntity(byte[].class)).timeout(Duration.ofMillis(5500)).toFuture();
             var cancel=RpcContext.getCancellationContext();
@@ -141,8 +144,7 @@ public final class ToolGateway extends DubboAgentToolsTriple.AgentToolsImplBase 
                     if(input.hasLookup() && (data.isNull() || data.isMissingNode()))reply.setAbsent(true);
                     else {
                         if(data.isNull() || data.isMissingNode())throw new IllegalStateException("Missing result");
-                        wire.set(reply,tag,data);
-                        if(input.hasRecall())reply.getRecallBuilder().setIncludesKeywords(data.has("keywords"));
+                        codec.populate(reply,tag,data);
                     }
                 }else reply.setMessage(envelope.path("message").asString("请重新核对条件。"));
             }
